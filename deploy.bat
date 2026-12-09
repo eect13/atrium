@@ -1,2 +1,3 @@
 @echo off
-call "%~dp0deploy\windows\deploy.bat"
+cd /d "%~dp0"
+node scripts\deploy.mjs

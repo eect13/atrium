@@ -1,5 +1,5 @@
 /** Calendar A widget pieces (Card 161): Up next + today's free/busy, as pure helpers. */
-import { isAllDayEvent, manilaAt } from "../format.ts";
+import { isAllDayEvent, isoDate, manilaAt, manilaParts } from "../core/format.ts";
 
 type Ev = { id: string; title: string; start: string; end: string; allDay?: boolean };
 
@@ -29,14 +29,22 @@ export type Block = { from: number; to: number };
 export const BAND_FROM = 8;
 export const BAND_TO = 20;
 
+function localHourOnDay(iso: string, dayKey: string): number {
+  const d = new Date(iso);
+  const dk = isoDate(d);
+  if (dk < dayKey) return 0;
+  if (dk > dayKey) return 24;
+  const p = manilaParts(d);
+  return p.hour + p.minute / 60;
+}
+
 /** Busy blocks (hours, fractional, desk zone) clipped to [fromH, toH] on `dayKey`; merged. */
 export function busyBlocks(events: readonly Ev[], dayKey: string, fromH = BAND_FROM, toH = BAND_TO): { blocks: (Block & { id: string; clipFrom: boolean; clipTo: boolean })[]; merged: Block[] } {
-  const base = manilaAt(dayKey, 0).getTime();
   const lo = fromH;
   const hi = toH;
   const blocks = events
     .filter((e) => !isAllDayEvent(e))
-    .map((e) => ({ id: e.id, from: (new Date(e.start).getTime() - base) / 3_600_000, to: (new Date(e.end).getTime() - base) / 3_600_000 }))
+    .map((e) => ({ id: e.id, from: localHourOnDay(e.start, dayKey), to: localHourOnDay(e.end, dayKey) }))
     .filter((b) => b.to > lo && b.from < hi)
     .map((b) => ({ ...b, from: Math.max(lo, b.from), to: Math.min(hi, b.to), clipFrom: b.from < lo, clipTo: b.to > hi }))
     .sort((a, b) => a.from - b.from);
@@ -50,14 +58,15 @@ export function busyBlocks(events: readonly Ev[], dayKey: string, fromH = BAND_F
 }
 
 /**
- * Card 168 (b): timed events that fall wholly outside the band (before `fromH` / after `toH`),
- * so the strip can say "‹ N" / "N ›" instead of clipping them away silently.
+ * Timed events that fall wholly outside the band (before `fromH` / after `toH`),
+ * DST-safe via local wall-clock parts.
  */
 export function outsideBand<E extends Ev>(events: readonly E[], dayKey: string, fromH = BAND_FROM, toH = BAND_TO): { before: E[]; after: E[] } {
-  const base = manilaAt(dayKey, 0).getTime();
-  const hours = (iso: string) => (new Date(iso).getTime() - base) / 3_600_000;
   const timed = events.filter((e) => !isAllDayEvent(e)).toSorted((a, b) => a.start.localeCompare(b.start));
-  return { before: timed.filter((e) => hours(e.end) <= fromH), after: timed.filter((e) => hours(e.start) >= toH) };
+  return {
+    before: timed.filter((e) => localHourOnDay(e.end, dayKey) <= fromH),
+    after: timed.filter((e) => localHourOnDay(e.start, dayKey) >= toH),
+  };
 }
 
 /** Longest free window from `startH` (now, or the strip start) to the strip end. */

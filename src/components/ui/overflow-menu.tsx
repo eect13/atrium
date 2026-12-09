@@ -4,10 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/react-dom";
 import { MoreHorizontal } from "lucide-react";
-import { cn } from "@/lib/utils";
-import type { MenuItem } from "@/lib/menu-groups";
-import { inNativeFloat, openNativeMenu, type NativeMenuHandle } from "@/lib/native-menu";
-import { MENU_PANEL, focusFirstRow, menuKeys } from "@/lib/menu-keys";
+import { cn } from "@/lib/core/utils";
+import type { MenuItem } from "@/lib/core/menu-groups";
+import { inNativeFloat, openNativeMenu, type NativeMenuHandle } from "@/lib/desktop/native-menu";
+import { MENU_PANEL, focusFirstRow, menuKeys } from "@/lib/core/menu-keys";
 
 export type OverflowItem = MenuItem;
 

@@ -5,9 +5,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const layer = readFileSync(join(root, "src/components/desktop-layer.tsx"), "utf8");
-const pad = readFileSync(join(root, "src/components/note-pad.tsx"), "utf8");
-const board = readFileSync(join(root, "src/components/views/notes-view.tsx"), "utf8");
+const layer = readFileSync(join(root, "src/components/floats/desktop-layer.tsx"), "utf8");
+const pad = readFileSync(join(root, "src/components/notes/note-pad.tsx"), "utf8");
+const board = readFileSync(join(root, "src/components/notes/notes-view.tsx"), "utf8");
 
 test("a floated note scrolls the body inside the column so it cannot cover the pencil", () => {
   const column = layer.indexOf('className="flex h-full min-h-0 flex-col"');

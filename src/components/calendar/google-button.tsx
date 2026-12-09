@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 
 /**
  * "Sign in with Google" per Google's branding guidelines (pill, standard four-colour G on a

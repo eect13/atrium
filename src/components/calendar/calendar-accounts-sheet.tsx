@@ -10,14 +10,13 @@ import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { GoogleSignInButton } from "@/components/calendar/google-button";
-import { CAT_PALETTE, catFgToken, catToken } from "@/lib/event-cats";
-import { fmtTime } from "@/lib/format";
-import { fetchIcsUrl } from "@/lib/feeds";
-import { parseICSAsync } from "@/lib/parse-ics-async";
-import { useAtrium } from "@/lib/store";
+import { CAT_PALETTE, catFgToken, catToken } from "@/lib/calendar/event-cats";
+import { fmtTime } from "@/lib/core/format";
+import { fetchIcsUrl } from "@/lib/feed/feeds";
+import { parseICSAsync } from "@/lib/calendar/parse-ics-async";
+import { useAtrium } from "@/lib/state/store";
 import { calendarColourOf, isWritableRole } from "@/lib/calendar/source";
 import { LEGACY_ICS, maskIcsUrl, type IcsSourceMeta } from "@/lib/calendar/ics-source";
-import { retryLabel } from "@/lib/calendar/claim-errors";
 import {
   addIcsSource,
   cancelConnect,
@@ -25,20 +24,21 @@ import {
   connectGoogle,
   discardPending,
   disconnectGoogle,
+  hasGoogleClientConfig,
   icsSourcesWithLegacy,
   refreshIcsSource,
   removeIcsSource,
-  submitHandoffCode,
   setCalendarColour,
+  setGoogleOAuthConfig,
   syncNow,
   toggleGoogleCalendar,
   updateIcsSource,
   useCalAccounts,
   type Banner,
 } from "@/lib/calendar/accounts";
-import type { GCalDesk } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import { features } from "@/lib/features";
+import type { GCalDesk } from "@/lib/core/types";
+import { cn } from "@/lib/core/utils";
+import { features } from "@/lib/core/features";
 import { importCalendarFile } from "@/lib/calendar/ics-import";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
@@ -117,94 +117,67 @@ export function SyncBanner({ kind, at, pending = 0, onRetry, onSignIn, onAllow }
   );
 }
 
-/** Card 167 B2 / Card 168: the browser shows a code; the user types it here. Card 176 L7 messages. */
-function HandoffCode() {
-  const h = useCalAccounts((s) => s.handoff);
-  const email = useCalAccounts((s) => s.email);
-  const [code, setCode] = useState("");
-  const [now, setNow] = useState(() => Date.now());
-  const input = useRef<HTMLInputElement | null>(null);
-  const waiting = Boolean(h?.retryAt && h.retryAt > now);
+/** Local-only Google Desktop OAuth Client ID setup (zero Vercel/Postgres server required). */
+function GoogleOAuthSetup() {
+  const clientId = useCalAccounts((s) => s.googleClientId);
+  const clientSecret = useCalAccounts((s) => s.googleClientSecret);
+  const configured = hasGoogleClientConfig();
+  const [open, setOpen] = useState(!configured);
+  const [draftId, setDraftId] = useState(clientId);
+  const [draftSecret, setDraftSecret] = useState(clientSecret);
+
   useEffect(() => {
-    if (!h?.retryAt) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [h?.retryAt]);
-  useEffect(() => {
-    if (h?.fail === "bad_code") input.current?.select();
-  }, [h?.fail, h?.error]);
-  if (!h) return null;
-  const submit = async () => {
-    const err = await submitHandoffCode(code);
-    if (!err) toast("Google connected");
-  };
-  const startAgain = () => {
-    setCode("");
-    void connectGoogle({ loginHint: email ?? undefined }).catch(() => toast("Couldn't start Google sign-in"));
-  };
-  const restart = h.fail === "expired" || h.fail === "used" || h.fail === "unknown";
-  const retry = h.fail === "offline" || h.fail === "unknown";
+    setDraftId(clientId);
+    setDraftSecret(clientSecret);
+  }, [clientId, clientSecret]);
+
   return (
-    <div className="rounded-2xl bg-muted p-3" role="group" aria-labelledby="handoff-title">
-      <p id="handoff-title" className="text-sm font-semibold">
-        Enter the code shown in your browser
-      </p>
-      <p className="mt-0.5 text-xs text-muted-foreground">Sign in to Google in the browser window. It shows a 6-character code like K7Q-4M2. Only type a code from a sign-in you started here.</p>
-      <form
-        className="mt-3 flex flex-col gap-2 sm:flex-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!waiting) void submit();
-        }}
+    <div className="mt-3 rounded-xl border border-border/80 bg-muted/50 p-3">
+      <button
+        type="button"
+        className="flex min-h-11 w-full items-center justify-between text-left text-xs font-medium text-foreground"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
       >
-        <Input
-          ref={input}
-          className="h-14 font-mono text-[28px] uppercase tracking-[0.3em] sm:max-w-[14rem]"
-          aria-label="Code from your browser"
-          autoComplete="one-time-code"
-          autoCapitalize="characters"
-          spellCheck={false}
-          maxLength={8}
-          placeholder="•••-•••"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          aria-invalid={Boolean(h.error)}
-          aria-describedby={[h.error ? "handoff-error" : "", waiting ? "handoff-wait" : ""].filter(Boolean).join(" ") || undefined}
-        />
-        <div className="flex gap-2">
-          <Button type="submit" className="h-11 flex-1" disabled={h.busy || waiting || code.replace(/[\s-]/g, "").length !== 6} aria-describedby={waiting ? "handoff-wait" : undefined}>
-            {h.busy ? <Spinner /> : null}
-            Connect
+        <span>{configured ? "Google OAuth app settings" : "Set up Google OAuth (local-only, no server)"}</span>
+        <span className="text-muted-foreground">{open ? "Hide" : "Edit"}</span>
+      </button>
+      {open ? (
+        <form
+          className="mt-2 space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setGoogleOAuthConfig(draftId, draftSecret);
+            toast(draftId.trim() ? "Google OAuth settings saved" : "Google OAuth settings cleared");
+            if (draftId.trim()) setOpen(false);
+          }}
+        >
+          <p className="text-xs text-muted-foreground">
+            Create a Desktop app OAuth client in Google Cloud Console (Calendar API enabled, consent screen set to In production so tokens stay valid). Tokens stay sealed on this device.
+          </p>
+          <Input
+            value={draftId}
+            onChange={(e) => setDraftId(e.target.value)}
+            placeholder="xxxx.apps.googleusercontent.com"
+            aria-label="Google OAuth Client ID"
+            className="h-11 font-mono text-xs"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <Input
+            type="password"
+            value={draftSecret}
+            onChange={(e) => setDraftSecret(e.target.value)}
+            placeholder="Client secret (optional for PKCE, required by Google Desktop clients)"
+            aria-label="Google OAuth Client Secret"
+            className="h-11 font-mono text-xs"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <Button type="submit" variant="outline" className="h-11">
+            Save OAuth settings
           </Button>
-          <Button type="button" variant="outline" className="h-11 flex-1" onClick={cancelConnect}>
-            Cancel
-          </Button>
-        </div>
-      </form>
-      {h.error ? (
-        <p id="handoff-error" role="alert" className="mt-2 text-xs text-destructive">
-          {h.error}
-        </p>
-      ) : null}
-      {waiting && h.retryAt ? (
-        <p id="handoff-wait" className="mt-1 text-xs tabular-nums text-muted-foreground">
-          {retryLabel(h.retryAt - now)}
-        </p>
-      ) : null}
-      {retry || restart ? (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {retry ? (
-            <Button type="button" className="h-11" disabled={h.busy} onClick={() => void submit()}>
-              Try again
-            </Button>
-          ) : null}
-          {restart ? (
-            <Button type="button" variant={h.fail === "unknown" ? "outline" : "default"} className="h-11" onClick={startAgain}>
-              Start again
-            </Button>
-          ) : null}
-        </div>
+        </form>
       ) : null}
     </div>
   );
@@ -321,8 +294,8 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
   const [busy, setBusy] = useState<string | null>(null);
   const file = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
-    if (open) void refreshStatus();
-  }, [open]);
+    if (open && g) void refreshStatus();
+  }, [open, g]);
   const status = acc.status;
   // B3: a server "disconnected" keeps the account (and its events) visible with the banner.
   const connected = Boolean(acc.email);
@@ -412,7 +385,6 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
           {g ? (
           <Section title="Google">
             {banner ? <SyncBanner kind={banner} at={at} pending={acc.pending.length} onRetry={() => void syncNow()} onSignIn={() => void signIn(acc.email ?? undefined)} onAllow={() => void signIn(acc.email ?? undefined)} /> : null}
-            {connected && acc.handoff ? <div className="mb-3"><HandoffCode /></div> : null}
             {connected ? (
               <div>
                 <div className="flex items-center gap-3">
@@ -452,14 +424,12 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
                   </div>
                 )}
               </div>
-            ) : acc.handoff ? (
-              <HandoffCode />
             ) : acc.connecting ? (
               <div className="flex items-center gap-3 rounded-2xl bg-muted p-3" role="status">
                 <Spinner className="size-5" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">Waiting for Google…</p>
-                  <p className="text-xs text-muted-foreground">Finish signing in in the Google window, then come back here.</p>
+                  <p className="text-xs text-muted-foreground">Finish signing in in your browser — Atrium connects automatically.</p>
                 </div>
                 <Button variant="outline" className="h-11" onClick={cancelConnect}>
                   Cancel
@@ -467,19 +437,21 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
               </div>
             ) : unconfigured ? (
               <div className="rounded-2xl bg-muted p-3" role="status">
-                <p className="text-sm font-medium">Google Calendar isn't set up on this server yet</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Sign-in stays off until these settings exist: {status.missing.join(", ")}.</p>
+                <p className="text-sm font-medium">Google Calendar needs an OAuth Client ID</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Add your Google Desktop Client ID below to sign in directly from this device.</p>
+                <GoogleOAuthSetup />
               </div>
             ) : unreachable ? (
               <div className="rounded-2xl bg-muted p-3" role="status">
-                <p className="text-sm font-medium">Can't reach Atrium's calendar service</p>
+                <p className="text-sm font-medium">Could not reach Google</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">Check your connection, then open this sheet again.</p>
               </div>
             ) : (
               <div>
-                <p className="text-sm">See and edit your Google calendars here, next to imported ones.</p>
-                <GoogleSignInButton className="mt-3" disabled={!status} onClick={() => void signIn()} />
-                <p className="mt-2 text-xs text-muted-foreground">Atrium asks Google to see and edit your calendars. You choose which ones show.</p>
+                <p className="text-sm">See and edit your Google calendars directly from this device — no cloud relay.</p>
+                <GoogleSignInButton className="mt-3" disabled={!hasGoogleClientConfig()} onClick={() => void signIn()} />
+                <p className="mt-2 text-xs text-muted-foreground">Atrium opens your browser once and stores the refresh token sealed in your OS keystore.</p>
+                <GoogleOAuthSetup />
               </div>
             )}
           </Section>

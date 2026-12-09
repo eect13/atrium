@@ -1,2 +1,3 @@
 @echo off
-call "%~dp0deploy\android\apk.bat"
+cd /d "%~dp0"
+node scripts\pack-android.mjs

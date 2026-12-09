@@ -4,12 +4,11 @@ import { useRef } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
-import { FloatBtn } from "@/components/desk-chrome";
-import { cn } from "@/lib/utils";
-import { groupItems } from "@/lib/menu-groups";
-import { useAtrium } from "@/lib/store";
-import { features } from "@/lib/features";
-import type { CalMode } from "@/lib/types";
+import { FloatBtn } from "@/components/floats/desk-chrome";
+import { cn } from "@/lib/core/utils";
+import { groupItems } from "@/lib/core/menu-groups";
+import { features } from "@/lib/core/features";
+import type { CalMode } from "@/lib/core/types";
 
 const MODES = ["month", "week", "day", "agenda"] as const;
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";

@@ -4,7 +4,7 @@
  * whole default-type event you organize, into a calendar you can write to. Nothing is deleted
  * before Google confirms. Deleting an event you organize that has guests asks whether to tell them.
  */
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
 
 export function moveBlock(e: CalendarEvent, to: string, writableIds: string[]): string | null {
   // Card 181: leaving Google (to Atrium) deletes it there, so an unknown organiser blocks that too.

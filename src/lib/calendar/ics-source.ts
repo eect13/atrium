@@ -1,5 +1,5 @@
 /** ICS file / secret iCal address: read-only by design (Card 163). */
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
 import { READ_ONLY, ReadOnlyCalendarError, type CalendarMeta, type CalendarSource, type ListEventsResult } from "./source.ts";
 
 export type IcsSourceMeta = { id: string; kind: "ical" | "ics"; name: string; url?: string; refreshedAt?: string; importedAt?: string; colour?: string; shown?: boolean };

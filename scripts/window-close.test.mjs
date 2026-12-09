@@ -24,11 +24,12 @@ test("windows that listen for close-requested may destroy themselves", () => {
   assert.ok(listens.length > 0, "expected a close-requested listener in src/");
   // Card 192: window permissions live in the desktop-only capability; the listeners are desktop-gated
   // (nativeWindows() in native-float / native-session), and mobile.json grants no window permissions.
-  const cap = JSON.parse(readFileSync(join(root, "src-tauri/capabilities/desktop.json"), "utf8"));
-  assert.deepEqual(cap.platforms, ["linux", "macOS", "windows"]);
-  assert.ok(cap.windows.includes("*") || cap.windows.includes("main"), "capability must cover the main window");
-  assert.ok(
-    cap.permissions.includes("core:window:allow-destroy"),
-    `onCloseRequested is used in ${listens.map((p) => p.slice(root.length + 1)).join(", ")} but core:window:allow-destroy is not granted`,
-  );
+  for (const file of ["desktop-main.json", "desktop-floats.json"]) {
+    const cap = JSON.parse(readFileSync(join(root, "src-tauri/capabilities", file), "utf8"));
+    assert.deepEqual(cap.platforms, ["linux", "macOS", "windows"]);
+    assert.ok(
+      cap.permissions.includes("core:window:allow-destroy"),
+      `onCloseRequested is used in ${listens.map((p) => p.slice(root.length + 1)).join(", ")} but core:window:allow-destroy is not granted in ${file}`,
+    );
+  }
 });

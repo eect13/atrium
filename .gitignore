@@ -1,24 +1,13 @@
 node_modules
-.vercel
-.output
 dist
-screenshots
-artifacts
-attachments
 *.log
 .DS_Store
-.grok/og-pending
-.grok/skills/
-.grok/references/
-.grok/project_memory.md
-.grok/*.txt
-AGENTS.md
-AGENTS.project.md
+.env
+.env.local
 .node_modules.lock
 
-# Tauri / native
+# Tauri / native build outputs
 src-tauri/target
 src-tauri/gen
-.vercel
-deploy/android/*.apk
-deploy/windows/*-setup.exe
+Installers/Windows/*.exe
+Installers/Android/*.apk

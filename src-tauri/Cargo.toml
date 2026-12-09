@@ -1,6 +1,6 @@
 [package]
 name = "atrium"
-version = "1.2.48"
+version = "1.3.0"
 description = "Atrium"
 edition = "2021"
 rust-version = "1.77"
@@ -15,21 +15,25 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "gzip"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
+getrandom = "0.2"
+sha2 = "0.10"
+url = "2"
 
-# Card 174 M-a: DPAPI (CryptProtectData) for the calendar refresh handle at rest.
+# Windows: DPAPI (CryptProtectData), ShellExecuteW, WM_ENDSESSION subclass, foreground focus.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
-# Card 195 (Critic 193 G2): AndroidKeyStore over JNI for the calendar session at rest.
-# Same jni the tauri/wry Android runtime already uses (0.21.1 in Cargo.lock).
+# Android: AndroidKeyStore AES-GCM & Intent.ACTION_VIEW over JNI (0.21 matches tauri/wry).
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
-# Card 212: Ctrl+Shift+F12 = Unlock all desktop widgets (registered from Rust).
-# 2.4.x needs tauri ^2.12; Cargo.lock has tauri 2.11.5 (npm @tauri-apps/api 2.11.1), so stay on 2.3.x (tauri ^2.8.2).
+# Ctrl+Shift+F12 = Unlock all desktop widgets (registered from Rust).
+# Stay on 2.3.x to match tauri 2.11.5 in Cargo.lock.
 tauri-plugin-global-shortcut = ">=2.3.1, <2.4"
 
 [features]

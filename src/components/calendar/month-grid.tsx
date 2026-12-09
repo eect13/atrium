@@ -1,11 +1,11 @@
 "use client";
 
-import { SpanBar } from "@/components/widgets";
-import { eventCatLabel, eventCatTagStyle, type EventCategory } from "@/lib/event-cats";
-import { manilaAt, manilaParts, monthName, sameDay, WEEKDAY_NAMES } from "@/lib/format";
-import { spanCellLabel, spanRangeLabel, type SpanRow, type SpanSegment } from "@/lib/span-layout";
-import type { CalendarEvent } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { SpanBar } from "@/components/widgets/widgets";
+import { eventCatLabel, eventCatTagStyle, type EventCategory } from "@/lib/calendar/event-cats";
+import { manilaAt, manilaParts, monthName, sameDay, WEEKDAY_NAMES } from "@/lib/core/format";
+import { spanCellLabel, spanRangeLabel, type SpanRow, type SpanSegment } from "@/lib/calendar/span-layout";
+import type { CalendarEvent } from "@/lib/core/types";
+import { cn } from "@/lib/core/utils";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

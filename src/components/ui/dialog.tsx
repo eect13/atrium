@@ -1,7 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { CloseButton } from "@/components/ui/close-button";
 import * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 import { escapeConfirmFirst } from "@/components/ui/confirm-row";
 import { useFocusReturn } from "@/components/ui/focus-return";
 

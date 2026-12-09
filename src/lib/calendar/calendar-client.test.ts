@@ -1,44 +1,43 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { api, CalendarApiError, fetchStatus, requestInit } from "./google-source.ts";
+import { CalendarApiError, GoogleSource } from "./google-source.ts";
 import { maskIcsUrl } from "./ics-source.ts";
 import { bannerFor } from "./sync.ts";
-import { scrubCalendarAccounts } from "../profile-desk.ts";
+import { scrubCalendarAccounts } from "../state/profile-desk.ts";
 
-test("B1 T1: Tauri builds send credentials 'omit' + Bearer; web sends 'same-origin' and no Authorization; never 'include'", () => {
-  const nat = requestInit({ native: true, session: "acc-1" });
-  assert.equal(nat.credentials, "omit");
-  assert.equal((nat.headers as Record<string, string>).authorization, "Bearer acc-1");
-  const web = requestInit({ session: "ignored" });
-  assert.equal(web.credentials, "same-origin");
-  assert.equal((web.headers as Record<string, string>).authorization, undefined);
-  assert.equal(requestInit({ native: true }).credentials, "omit");
+test("Option A GoogleSource: sends direct Google Calendar v3 paths via native transport", async () => {
+  const seen: { method: string; path: string; body?: unknown }[] = [];
+  const src = new GoogleSource(async (method, path, body) => {
+    seen.push({ method, path, body });
+    return {
+      status: 200,
+      body: {
+        items: [
+          { id: "e1", etag: '"3"', summary: "A", start: { dateTime: "2026-10-13T01:00:00Z" }, end: { dateTime: "2026-10-13T02:00:00Z" } },
+          { id: "gone", status: "cancelled" },
+        ],
+        nextSyncToken: "t2",
+      },
+    };
+  });
+  const r = await src.listEvents("c@x", { syncToken: "t1" });
+  assert.equal(seen[0]!.method, "GET");
+  assert.match(seen[0]!.path, /^\/calendars\/c%40x\/events\?.*syncToken=t1/);
+  assert.equal(r.events[0]!.id, "g-c@x-e1");
+  assert.equal(r.events[0]!.etag, '"3"');
+  assert.deepEqual(r.deleted, ["g-c@x-gone"]);
+  assert.equal(r.nextSyncToken, "t2");
 });
 
-test("api(): 401 session_expired renews once and retries with the new access handle", async () => {
-  const seen: string[] = [];
-  const f = (async (_u: string, init: RequestInit) => {
-    const auth = (init.headers as Record<string, string>).authorization ?? "";
-    seen.push(auth);
-    if (auth === "Bearer old") return new Response(JSON.stringify({ error: "session_expired" }), { status: 401 });
-    return new Response(JSON.stringify({ ok: 1 }), { status: 200 });
-  }) as unknown as typeof fetch;
-  let renewed = 0;
-  const r = await api<{ ok: number }>({ base: "https://x", native: true, session: "old", fetch: f, renew: async () => (renewed++, "new") }, "/calendars");
-  assert.deepEqual(r, { ok: 1 });
-  assert.deepEqual(seen, ["Bearer old", "Bearer new"]);
-  assert.equal(renewed, 1);
-  const dead = (async () => new Response(JSON.stringify({ error: "session_expired" }), { status: 401 })) as unknown as typeof fetch;
-  await assert.rejects(api({ base: "", native: true, session: "a", fetch: dead, renew: async () => null }, "/x"), CalendarApiError);
-});
-
-test("fetchStatus: a 401 disconnected/session_expired reads as disconnected (B3 path), network failure as unreachable", async () => {
-  const f401 = (async () => new Response(JSON.stringify({ error: "disconnected" }), { status: 401 })) as unknown as typeof fetch;
-  assert.deepEqual(await fetchStatus({ base: "", fetch: f401 }), { state: "disconnected" });
-  const down = (async () => {
-    throw new TypeError("Failed to fetch");
-  }) as unknown as typeof fetch;
-  assert.equal((await fetchStatus({ base: "", fetch: down })).state, "unreachable");
+test("GoogleSource: 401 disconnected and 410 resync are surfaced cleanly", async () => {
+  const expired = new GoogleSource(async () => ({ status: 401, body: { error: "disconnected", message: "Google sign-in expired." } }));
+  await assert.rejects(
+    expired.listCalendars(),
+    (e: unknown) => e instanceof CalendarApiError && e.status === 401 && e.code === "disconnected",
+  );
+  const gone = new GoogleSource(async () => ({ status: 410, body: { error: { message: "Sync token is no longer valid" } } }));
+  const res = await gone.listEvents("c", { syncToken: "old" });
+  assert.equal(res.resync, true);
 });
 
 test("bannerFor: a 401 disconnected while syncing shows the disconnected banner, not 'expired'", () => {
@@ -55,27 +54,30 @@ test("maskIcsUrl: Google secret address masked like Card 168; queries masked; ju
   assert.equal(maskIcsUrl("not a url"), "••••••••");
 });
 
-test("profile backup never carries a secret iCal address or the v1 session", () => {
-  const raw = JSON.stringify({ state: { session: "sid-1", email: "a@x", icsSources: [{ id: "ics-1", kind: "ical", name: "calendar.google.com", url: "https://calendar.google.com/calendar/ical/x/private-y/basic.ics" }] }, version: 2 });
+test("profile backup never carries a secret iCal address, session, or OAuth client secret", () => {
+  const raw = JSON.stringify({
+    state: {
+      session: "sid-1",
+      googleClientSecret: "GOCSPX-secret-value",
+      email: "a@x",
+      icsSources: [{ id: "ics-1", kind: "ical", name: "calendar.google.com", url: "https://calendar.google.com/calendar/ical/x/private-y/basic.ics" }],
+    },
+    version: 3,
+  });
   const out = scrubCalendarAccounts(raw);
-  assert.ok(!out.includes("private-y") && !out.includes("sid-1"));
+  assert.ok(!out.includes("private-y") && !out.includes("sid-1") && !out.includes("GOCSPX-secret-value"));
   assert.match(out, /"name":"calendar.google.com"/);
   assert.equal(scrubCalendarAccounts("{bad"), "{}");
 });
 
-// ---------- Card 174 M-a ----------
-import { unwrapReply } from "./device-secret.ts";
-import { CalendarApiError as ApiErr } from "./google-source.ts";
-
-test("M-a: device replies give JS only the access handle; errors keep status + server message", () => {
-  assert.deepEqual(unwrapReply({ status: 200, body: { access: "acc", accessExp: 5 } }), { access: "acc", accessExp: 5 });
-  assert.ok(!("refresh" in unwrapReply({ status: 200, body: { access: "acc", accessExp: 5, refresh: "r" } as never })), "unwrap copies only access + accessExp");
-  assert.throws(() => unwrapReply({ status: 401, body: { error: "bad_code", message: "That code doesn't match." } }), (e: unknown) => e instanceof ApiErr && e.status === 401 && e.code === "bad_code" && e.message === "That code doesn't match.");
-  assert.throws(() => unwrapReply({ status: 429, body: { error: "rate_limited", message: "Too many wrong codes." } }), (e: unknown) => e instanceof ApiErr && e.status === 429);
-  assert.throws(() => unwrapReply({ status: 0, body: null }), (e: unknown) => e instanceof ApiErr && e.code === "offline");
-});
-
-test("M-a: device-secret exposes no way to read the refresh handle back", async () => {
+test("Option A device-secret exposes no way to read the refresh token back to JS", async () => {
   const mod = await import("./device-secret.ts");
-  assert.deepEqual(Object.keys(mod).sort(), ["adoptLegacy", "claimOnDevice", "clearRefresh", "refreshOnDevice", "unwrapReply"]);
+  assert.deepEqual(Object.keys(mod).sort(), [
+    "cancelNativeOAuth",
+    "clearRefresh",
+    "disconnectNativeGcal",
+    "nativeGcalRequest",
+    "nativeGcalStatus",
+    "startNativeOAuth",
+  ]);
 });

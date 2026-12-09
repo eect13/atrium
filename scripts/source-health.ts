@@ -9,7 +9,7 @@
  * an unflagged source is not ok.
  */
 import { writeFileSync } from "node:fs";
-import { NEWS_CATALOG, feedHeaders, parseRss } from "../src/lib/feeds.ts";
+import { NEWS_CATALOG, feedHeaders, parseRss } from "../src/lib/feed/feeds.ts";
 
 const arg = (k: string) => {
   const i = process.argv.indexOf(k);

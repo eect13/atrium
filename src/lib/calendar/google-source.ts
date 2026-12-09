@@ -1,22 +1,27 @@
 /**
- * GoogleSource: talks to Atrium's own `/api/calendar/*` (never to Google directly).
- * Web: same-origin HttpOnly cookies. Desktop/Android: `credentials: "omit"` + a Bearer access
- * handle (Card 167 B1); never `include`. A `session_expired` 401 refreshes once and retries.
+ * GoogleSource: direct Google Calendar API v3 client routed through Rust (`cal_gcal_request`).
+ * Tokens never enter the WebView. Accepts a pluggable `GcalTransport` for pure unit testing.
  */
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
+import type { GCalEvent } from "./google-cal.ts";
+import { nativeGcalRequest, type NativeGcalReply } from "./device-secret.ts";
 import { fromGoogleList, toGoogleBody } from "./google-map.ts";
-import { READ_WRITE, type CalendarMeta, type CalendarSource, type EventWrite, type ListEventsQuery, type ListEventsResult } from "./source.ts";
-import type { GCalEvent } from "../google-cal.ts";
+import {
+  READ_WRITE,
+  type AccessRole,
+  type CalendarMeta,
+  type CalendarSource,
+  type EventWrite,
+  type ListEventsQuery,
+  type ListEventsResult,
+} from "./source.ts";
 
 export type ConnStatus =
   | { state: "unconfigured"; missing: string[] }
-  | { state: "disconnected" }
+  | { state: "disconnected"; configured?: boolean; hasBuiltInClient?: boolean }
   | { state: "connected"; email: string | null; canEdit: boolean }
   | { state: "expired"; email: string | null }
-  | { state: "unreachable"; message: string };
-
-/** Desktop/Android pair from the hand-off claim or a rotation. */
-export type SessionPair = { access: string; refresh: string; accessExp: number; refreshExp: number };
+  | { state: "unreachable"; message: string; email?: string | null };
 
 export class CalendarApiError extends Error {
   readonly status: number;
@@ -29,102 +34,232 @@ export class CalendarApiError extends Error {
   }
 }
 
-export type ApiClient = {
-  base: string;
-  /** Tauri builds: no cookies at all, Bearer only. */
-  native?: boolean;
-  session?: string | null;
-  fetch?: typeof fetch;
-  /** Called on 401 `session_expired`; returns a fresh access handle or null. */
-  renew?: () => Promise<string | null>;
-};
+export type GcalTransport = (
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+  path: string,
+  body?: unknown,
+  ifMatch?: string,
+) => Promise<NativeGcalReply>;
 
-/** The fetch init `api()` sends; exported for the B1 unit test. */
-export function requestInit(c: Pick<ApiClient, "native" | "session">, init: RequestInit = {}): RequestInit {
-  const headers: Record<string, string> = { accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}) };
-  if (c.native && c.session) headers.authorization = `Bearer ${c.session}`;
-  return { ...init, headers, credentials: c.native ? "omit" : "same-origin" };
-}
-
-export async function api<T>(c: ApiClient, path: string, init: RequestInit = {}, retried = false): Promise<T> {
-  const f = c.fetch ?? fetch;
-  const res = await f(`${c.base}/api/calendar${path}`, requestInit(c, init));
-  const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string } & T;
-  if (res.status === 401 && json.error === "session_expired" && !retried) {
-    const next = c.native ? await c.renew?.() : "cookie";
-    if (next) return api<T>({ ...c, session: c.native ? next : c.session }, path, init, true);
+function mapGoogleError(status: number, body: unknown): CalendarApiError {
+  const errObj = (body as { error?: { message?: string; errors?: { reason?: string }[] } | string } | null)?.error;
+  const codeStr = typeof errObj === "string" ? errObj : errObj?.errors?.[0]?.reason || "";
+  const msg = typeof errObj === "object" && errObj?.message ? errObj.message : codeStr || `HTTP ${status}`;
+  if (status === 401) return new CalendarApiError(401, codeStr === "disconnected" ? "disconnected" : "expired", msg);
+  if (status === 404) return new CalendarApiError(404, "not_found", msg);
+  if (status === 409 || status === 412) return new CalendarApiError(status, "conflict", msg);
+  if (status === 410) return new CalendarApiError(410, "gone", msg);
+  if (status === 403 && /insufficientPermissions|insufficient_scope/i.test(codeStr)) {
+    return new CalendarApiError(403, "needs_edit", msg);
   }
-  if (!res.ok) throw new CalendarApiError(res.status, json.error || `http_${res.status}`, json.message);
-  return json;
+  return new CalendarApiError(status, codeStr || `http_${status}`, msg);
 }
 
-export async function fetchStatus(c: ApiClient): Promise<ConnStatus> {
-  try {
-    return await api<ConnStatus>(c, "/status");
-  } catch (e) {
-    if (e instanceof CalendarApiError && (e.code === "disconnected" || e.code === "session_expired")) return { state: "disconnected" };
-    return { state: "unreachable", message: e instanceof Error ? e.message : String(e) };
-  }
-}
+const MAX_PAGES = 15;
 
 export class GoogleSource implements CalendarSource {
   readonly kind = "google" as const;
   readonly capabilities = READ_WRITE;
-  private readonly client: ApiClient;
   readonly id: string;
-  constructor(client: ApiClient, id = "google") {
-    this.client = client;
+  private readonly send: GcalTransport;
+
+  constructor(transport: GcalTransport = nativeGcalRequest, id = "google") {
+    this.send = transport;
     this.id = id;
   }
 
+  private async req<T>(
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+    path: string,
+    body?: unknown,
+    ifMatch?: string,
+  ): Promise<T> {
+    let r: NativeGcalReply;
+    try {
+      r = await this.send(method, path, body, ifMatch);
+    } catch (e) {
+      throw new CalendarApiError(0, "offline", e instanceof Error ? e.message : String(e));
+    }
+    if (r.status < 200 || r.status >= 300) throw mapGoogleError(r.status, r.body);
+    return r.body as T;
+  }
+
   async listCalendars(): Promise<CalendarMeta[]> {
-    const r = await api<{ calendars: CalendarMeta[] }>(this.client, "/calendars");
-    return r.calendars;
+    type CalList = {
+      items?: {
+        id?: string;
+        summary?: string;
+        summaryOverride?: string;
+        primary?: boolean;
+        accessRole?: AccessRole;
+        backgroundColor?: string;
+        deleted?: boolean;
+      }[];
+      nextPageToken?: string;
+    };
+    const out: CalendarMeta[] = [];
+    let pageToken = "";
+    for (let p = 0; p < 5; p++) {
+      const qs = new URLSearchParams({ maxResults: "250" });
+      if (pageToken) qs.set("pageToken", pageToken);
+      const data = await this.req<CalList>("GET", `/users/me/calendarList?${qs}`);
+      for (const c of data.items ?? []) {
+        if (!c.id || c.deleted) continue;
+        out.push({
+          id: c.id,
+          name: c.summaryOverride || c.summary || c.id,
+          accessRole: c.accessRole ?? "reader",
+          primary: Boolean(c.primary),
+          googleColor: c.backgroundColor,
+        });
+      }
+      if (!data.nextPageToken) break;
+      pageToken = data.nextPageToken;
+    }
+    return out;
   }
 
   async listEvents(calendarId: string, q: ListEventsQuery): Promise<ListEventsResult> {
-    const p = new URLSearchParams({ cal: calendarId });
-    if (q.syncToken) p.set("syncToken", q.syncToken);
-    else {
-      p.set("timeMin", q.timeMin ?? "");
-      p.set("timeMax", q.timeMax ?? "");
+    type EvList = {
+      items?: GCalEvent[];
+      nextPageToken?: string;
+      nextSyncToken?: string;
+    };
+    const all: GCalEvent[] = [];
+    let pageToken = "";
+    let nextSyncToken: string | undefined;
+    let truncated = false;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const qs = new URLSearchParams({ maxResults: "250", showDeleted: "true" });
+      if (q.syncToken) {
+        qs.set("syncToken", q.syncToken);
+      } else {
+        if (q.timeMin) qs.set("timeMin", q.timeMin);
+        if (q.timeMax) qs.set("timeMax", q.timeMax);
+      }
+      if (pageToken) qs.set("pageToken", pageToken);
+
+      try {
+        const data = await this.req<EvList>(
+          "GET",
+          `/calendars/${encodeURIComponent(calendarId)}/events?${qs}`,
+        );
+        if (data.items?.length) all.push(...data.items);
+        if (data.nextSyncToken) nextSyncToken = data.nextSyncToken;
+        if (!data.nextPageToken) {
+          pageToken = "";
+          break;
+        }
+        pageToken = data.nextPageToken;
+        if (page === MAX_PAGES - 1) truncated = true;
+      } catch (e) {
+        if (e instanceof CalendarApiError && e.status === 410) {
+          return { events: [], deleted: [], resync: true };
+        }
+        throw e;
+      }
     }
-    const r = await api<{ items: GCalEvent[]; nextSyncToken?: string; gone?: boolean; truncated?: boolean }>(this.client, `/events?${p}`);
-    if (r.gone) return { events: [], deleted: [], resync: true };
-    return { ...fromGoogleList(r.items, calendarId), nextSyncToken: r.nextSyncToken, truncated: r.truncated };
+
+    return {
+      ...fromGoogleList(all, calendarId),
+      ...(nextSyncToken && !truncated ? { nextSyncToken } : {}),
+      ...(truncated ? { truncated: true } : {}),
+    };
   }
 
-  private async one(path: string, method: string, ev: EventWrite, calendarId: string, notify?: "all" | "none"): Promise<CalendarEvent> {
-    const r = await api<{ item: GCalEvent }>(this.client, path, { method, body: JSON.stringify({ cal: calendarId, etag: ev.etag, body: toGoogleBody(ev), ...(notify ? { notify } : {}) }) });
-    const mapped = fromGoogleList([r.item], calendarId).events[0];
+  async createEvent(calendarId: string, ev: EventWrite): Promise<CalendarEvent> {
+    const item = await this.req<GCalEvent>(
+      "POST",
+      `/calendars/${encodeURIComponent(calendarId)}/events`,
+      toGoogleBody(ev),
+    );
+    const mapped = fromGoogleList([item], calendarId).events[0];
     if (!mapped) throw new CalendarApiError(502, "bad_event");
     return mapped;
   }
 
-  createEvent(calendarId: string, ev: EventWrite) {
-    return this.one("/events", "POST", ev, calendarId);
+  async updateEvent(
+    calendarId: string,
+    remoteId: string,
+    ev: EventWrite,
+    notify: "all" | "none" = "none",
+  ): Promise<CalendarEvent> {
+    const qs = new URLSearchParams({ sendUpdates: notify });
+    const item = await this.req<GCalEvent>(
+      "PATCH",
+      `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(remoteId)}?${qs}`,
+      toGoogleBody(ev),
+      ev.etag,
+    );
+    const mapped = fromGoogleList([item], calendarId).events[0];
+    if (!mapped) throw new CalendarApiError(502, "bad_event");
+    return mapped;
   }
 
-  updateEvent(calendarId: string, remoteId: string, ev: EventWrite, notify: "all" | "none" = "none") {
-    return this.one(`/events/${encodeURIComponent(remoteId)}`, "PATCH", ev, calendarId, notify);
+  async deleteEvent(
+    calendarId: string,
+    remoteId: string,
+    etag?: string,
+    notify: "all" | "none" = "none",
+  ): Promise<void> {
+    const qs = new URLSearchParams({ sendUpdates: notify });
+    await this.req<unknown>(
+      "DELETE",
+      `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(remoteId)}?${qs}`,
+      undefined,
+      etag,
+    );
   }
 
-  async deleteEvent(calendarId: string, remoteId: string, etag?: string, notify: "all" | "none" = "none") {
-    await api(this.client, `/events/${encodeURIComponent(remoteId)}`, { method: "DELETE", body: JSON.stringify({ cal: calendarId, etag, notify }) });
-  }
-
-  /** Card 181: fetch one event (events.get) to learn who organises it and who's invited. */
   async getEvent(calendarId: string, remoteId: string): Promise<CalendarEvent> {
-    const r = await api<{ item: GCalEvent }>(this.client, `/events/${encodeURIComponent(remoteId)}?cal=${encodeURIComponent(calendarId)}`);
-    const mapped = fromGoogleList([r.item], calendarId).events[0];
+    const item = await this.req<GCalEvent>(
+      "GET",
+      `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(remoteId)}`,
+    );
+    const mapped = fromGoogleList([item], calendarId).events[0];
     if (!mapped) throw new CalendarApiError(502, "bad_event");
     return mapped;
   }
 
-  async moveEvent(calendarId: string, remoteId: string, to: string, notify: "all" | "none" = "none") {
-    const r = await api<{ item: GCalEvent }>(this.client, `/events/${encodeURIComponent(remoteId)}/move`, { method: "POST", body: JSON.stringify({ cal: calendarId, to, notify }) });
-    const mapped = fromGoogleList([r.item], to).events[0];
+  async moveEvent(
+    calendarId: string,
+    remoteId: string,
+    to: string,
+    notify: "all" | "none" = "none",
+  ): Promise<CalendarEvent> {
+    const qs = new URLSearchParams({ destination: to, sendUpdates: notify });
+    const item = await this.req<GCalEvent>(
+      "POST",
+      `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(remoteId)}/move?${qs}`,
+    );
+    const mapped = fromGoogleList([item], to).events[0];
     if (!mapped) throw new CalendarApiError(502, "bad_event");
     return mapped;
+  }
+
+  /** Look up the real Google instance id for a recurring occurrence around `occStart`. */
+  async findInstanceId(calendarId: string, masterRemoteId: string, occStart: string): Promise<string | null> {
+    const t = Date.parse(occStart);
+    if (!Number.isFinite(t)) return null;
+    const qs = new URLSearchParams({
+      timeMin: new Date(t - 12 * 3_600_000).toISOString(),
+      timeMax: new Date(t + 12 * 3_600_000).toISOString(),
+      maxResults: "10",
+    });
+    try {
+      const data = await this.req<{ items?: GCalEvent[] }>(
+        "GET",
+        `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(masterRemoteId)}/instances?${qs}`,
+      );
+      const hit = (data.items ?? []).find((it) => {
+        const s = it.originalStartTime?.dateTime || it.originalStartTime?.date || it.start?.dateTime || it.start?.date;
+        if (!s) return false;
+        return Math.abs(Date.parse(s) - t) < 12 * 3_600_000;
+      });
+      return hit?.id ?? null;
+    } catch {
+      return null;
+    }
   }
 }

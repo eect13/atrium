@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
 import { instanceId, planSeriesDelete, planSeriesSave, repeatPhrase } from "./series-edit.ts";
 
 // Weekly Tuesday 09:00–10:00 Manila (01:00Z), from Tue 6 Oct 2026.

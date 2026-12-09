@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
 import { toGoogleBody, fromGoogleList } from "./google-map.ts";
 import { CalendarApiError, GoogleSource } from "./google-source.ts";
 import { IcsSource, withoutSource, LEGACY_ICS } from "./ics-source.ts";
@@ -10,7 +10,7 @@ import { applyFlush, applyPull, bannerFor, enqueue, flushPending, pullCalendar, 
 const ev = (id: string, over: Partial<CalendarEvent> = {}): CalendarEvent => ({ id, title: id, start: "2026-10-13T01:00:00.000Z", end: "2026-10-13T02:00:00.000Z", cat: "work", loc: "", source: "google", calId: "c", ...over });
 
 test("capabilities: Google writes, ICS is read-only and refuses writes", async () => {
-  const g = new GoogleSource({ base: "" });
+  const g = new GoogleSource(async () => ({ status: 200, body: {} }));
   assert.deepEqual(g.capabilities, { read: true, write: true, push: false });
   const ics = new IcsSource({ id: "s1", kind: "ical", name: "Gym" }, async () => [ev("x", { source: "local" })]);
   assert.equal(ics.capabilities.write, false);
@@ -28,17 +28,24 @@ test("removing an ICS source drops only its events (legacy imports count as one 
   assert.deepEqual(withoutSource(events, LEGACY_ICS).map((e) => e.id), ["a", "c"]);
 });
 
-test("GoogleSource sends Bearer on desktop and maps list results + deletions", async () => {
-  const seen: { url: string; auth?: string; cred?: string }[] = [];
-  const f = (async (url: string, init?: RequestInit) => {
-    seen.push({ url, auth: (init?.headers as Record<string, string>).authorization, cred: init?.credentials });
-    return new Response(JSON.stringify({ items: [{ id: "e1", etag: '"3"', summary: "A", start: { dateTime: "2026-10-13T01:00:00Z" }, end: { dateTime: "2026-10-13T02:00:00Z" } }, { id: "gone", status: "cancelled" }], nextSyncToken: "t2" }), { status: 200 });
-  }) as typeof fetch;
-  const src = new GoogleSource({ base: "https://atrium.example", native: true, session: "sess", fetch: f });
+test("GoogleSource calls native Google Calendar v3 transport and maps list results + deletions", async () => {
+  const seen: { method: string; path: string }[] = [];
+  const src = new GoogleSource(async (method, path) => {
+    seen.push({ method, path });
+    return {
+      status: 200,
+      body: {
+        items: [
+          { id: "e1", etag: '"3"', summary: "A", start: { dateTime: "2026-10-13T01:00:00Z" }, end: { dateTime: "2026-10-13T02:00:00Z" } },
+          { id: "gone", status: "cancelled" },
+        ],
+        nextSyncToken: "t2",
+      },
+    };
+  });
   const r = await src.listEvents("c@x", { syncToken: "t1" });
-  assert.equal(seen[0]!.url, "https://atrium.example/api/calendar/events?cal=c%40x&syncToken=t1");
-  assert.equal(seen[0]!.auth, "Bearer sess");
-  assert.equal(seen[0]!.cred, "omit");
+  assert.equal(seen[0]!.method, "GET");
+  assert.match(seen[0]!.path, /^\/calendars\/c%40x\/events\?.*syncToken=t1/);
   assert.equal(r.events[0]!.id, "g-c@x-e1");
   assert.equal(r.events[0]!.remoteId, "e1");
   assert.equal(r.events[0]!.etag, '"3"');

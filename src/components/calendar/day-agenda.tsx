@@ -1,10 +1,10 @@
 "use client";
 
-import { eventCatLabel, eventCatTagStyle, type EventCategory } from "@/lib/event-cats";
-import { fmtTime, isoDate } from "@/lib/format";
-import { dayParts, spanWhen } from "@/lib/span-layout";
-import type { CalendarEvent } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { eventCatLabel, eventCatTagStyle, type EventCategory } from "@/lib/calendar/event-cats";
+import { fmtTime, isoDate } from "@/lib/core/format";
+import { dayParts, spanWhen } from "@/lib/calendar/span-layout";
+import type { CalendarEvent } from "@/lib/core/types";
+import { cn } from "@/lib/core/utils";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card";
 

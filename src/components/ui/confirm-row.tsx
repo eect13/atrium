@@ -1,7 +1,7 @@
 import { Trash2 } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 
 /** Trigger attr: ConfirmRow returns focus here on Cancel and moves to the next one on confirm. */
 const TRIGGER = "data-confirm-trigger";
@@ -68,7 +68,7 @@ export function ConfirmTrigger({
 type Props = {
   /** The item being removed, shown in bold. */
   subject: string;
-  verb: "Delete" | "Remove" | "Disconnect" | "Discard" | "Unfollow";
+  verb: "Delete" | "Remove" | "Disconnect" | "Discard" | "Unfollow" | "Replace";
   /** One neutral consequence sentence. */
   detail?: string;
   onConfirm: () => void;

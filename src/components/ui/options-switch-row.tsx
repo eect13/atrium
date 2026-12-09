@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 
 /** Finance Manager–style Options row: title + helper + Switch control. Atrium tokens only.
  *  The whole row is a <label>, so clicking anywhere toggles the Switch (its own aria-label still names it). */

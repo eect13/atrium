@@ -1,7 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { CloseButton } from "@/components/ui/close-button";
 import * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 import { escapeConfirmFirst } from "@/components/ui/confirm-row";
 import { useFocusReturn } from "@/components/ui/focus-return";
 
@@ -26,8 +26,10 @@ const SheetContent = React.forwardRef<
         "fixed z-50 bg-card text-card-foreground shadow-[var(--shadow-border)] focus:outline-none",
         side === "left" &&
           "inset-y-0 left-0 h-full w-72 overflow-y-auto p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] scroll-auto",
-        side === "right" && "inset-y-0 right-0 h-full w-[min(24rem,100%)] overflow-y-auto p-5 scroll-auto",
-        side === "bottom" && "inset-x-0 bottom-0 rounded-t-xl p-4",
+        side === "right" &&
+          "inset-y-0 right-0 h-full w-[min(24rem,100%)] overflow-y-auto p-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] scroll-auto",
+        side === "bottom" &&
+          "inset-x-0 bottom-0 rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]",
         className,
       )}
       {...props}
@@ -37,7 +39,12 @@ const SheetContent = React.forwardRef<
     >
       {children}
       <DialogPrimitive.Close asChild>
-        <CloseButton className="absolute right-2 top-2" />
+        <CloseButton
+          className={cn(
+            "absolute right-2",
+            side === "bottom" ? "top-2" : "top-[max(0.5rem,env(safe-area-inset-top))]",
+          )}
+        />
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPrimitive.Portal>

@@ -7,9 +7,9 @@
  * - This and following: the master ends just before the occurrence; a new series starts there.
  * - All events: the master changes (or goes).
  */
-import { googleId } from "../google-cal.ts";
-import { deskZone, isoDate } from "../format.ts";
-import type { CalendarEvent } from "../types.ts";
+import { googleId } from "./google-cal.ts";
+import { deskZone, isoDate } from "../core/format.ts";
+import type { CalendarEvent } from "../core/types.ts";
 
 export type SeriesScope = "this" | "following" | "all";
 export const DEFAULT_SERIES_SCOPE: SeriesScope = "following";
@@ -49,16 +49,27 @@ export function planSeriesSave(scope: SeriesScope, master: CalendarEvent, payloa
     const single: CalendarEvent = { ...master, ...payload, ...at, repeat: undefined, repeatInterval: undefined, repeatUntil: undefined, repeatCount: undefined, skip: undefined, seriesId: undefined, id: newId() };
     if (isGoogle(master) && master.remoteId) {
       const rid = instanceId(master.remoteId, occStart, master.allDay, occDay);
-      const ev = { ...single, id: googleId(master.calId, rid), remoteId: rid, etag: undefined };
+      const ev: CalendarEvent = { ...single, id: googleId(master.calId, rid), remoteId: rid, instanceOf: master.remoteId, etag: undefined };
       return { update: { id: master.id, patch: { skip } }, add: ev, google: [{ kind: "update", event: ev }] };
     }
     return { update: { id: master.id, patch: { skip } }, add: single, google: [] };
   }
-  // following
+  // following: preserve remaining count when the original series had a finite repeatCount.
   const until = new Date(new Date(occStart).getTime() - 1000).toISOString();
   const head = { repeatUntil: until, repeatCount: undefined };
   const tail: CalendarEvent = { ...master, ...payload, ...at, skip: (master.skip ?? []).filter((d) => d > occDay), seriesId: undefined, id: newId(), remoteId: undefined, etag: undefined };
-  if (tail.repeatCount) tail.repeatCount = undefined;
+  if (master.repeatCount && master.repeatCount > 0 && payload.repeatCount === undefined) {
+    const stepMs =
+      master.repeat === "daily"
+        ? 86_400_000 * Math.max(1, master.repeatInterval || 1)
+        : master.repeat === "weekly"
+          ? 7 * 86_400_000 * Math.max(1, master.repeatInterval || 1)
+          : master.repeat === "monthly"
+            ? 30.4375 * 86_400_000 * Math.max(1, master.repeatInterval || 1)
+            : 365.25 * 86_400_000 * Math.max(1, master.repeatInterval || 1);
+    const prior = Math.max(1, Math.round(delta / stepMs));
+    tail.repeatCount = Math.max(1, master.repeatCount - prior);
+  }
   if (isGoogle(master)) return { update: { id: master.id, patch: head }, add: tail, google: [{ kind: "update", event: { ...master, ...head } }, { kind: "create", event: tail }] };
   return { update: { id: master.id, patch: head }, add: tail, google: [] };
 }

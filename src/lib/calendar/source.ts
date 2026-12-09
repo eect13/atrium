@@ -5,7 +5,7 @@
  *   - "local":  read + write in the desk store
  * Client-safe: no secrets, no server imports.
  */
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
 
 export type CalendarKind = "google" | "ics" | "local";
 
@@ -31,15 +31,22 @@ export type ListEventsResult = {
   events: CalendarEvent[];
   /** Desk ids of events removed since the last sync token. */
   deleted: string[];
+  /** Master remoteId -> skipped desk dates (YYYY-MM-DD) from cancelled/modified instances. */
+  skips?: Record<string, string[]>;
   nextSyncToken?: string;
   /** The stored sync token was rejected (HTTP 410); the caller must drop it and do a full sync. */
   resync?: boolean;
   truncated?: boolean;
 };
 
-export type EventWrite = Pick<CalendarEvent, "title" | "start" | "end" | "loc" | "allDay" | "repeat" | "repeatInterval" | "repeatUntil" | "repeatCount" | "reminder"> & {
+export type EventWrite = Pick<
+  CalendarEvent,
+  "title" | "start" | "end" | "loc" | "allDay" | "repeat" | "repeatInterval" | "repeatUntil" | "repeatCount" | "repeatExtra" | "reminder"
+> & {
   /** Google etag for If-Match; a newer copy in Google makes the write fail instead of overwriting. */
   etag?: string;
+  /** True when patching a single occurrence instance (omit `recurrence: []`). */
+  isInstance?: boolean;
 };
 
 export interface CalendarSource {

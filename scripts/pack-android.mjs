@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Real Android APK via Tauri 2 (same WebView stack as the desktop app).
  * Not a PWA, TWA, or PWABuilder wrapper.
@@ -34,9 +34,10 @@ import { homedir, platform, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyToVibeInstallers } from "./vibe-installers.mjs";
+import { applyOverlay } from "./android-overlay.mjs";
 
 const ROOT = join(fileURLToPath(new URL("..", import.meta.url)));
-const OUT = join(ROOT, "deploy", "android");
+const OUT = join(ROOT, "Installers", "Android");
 
 /** Final APK → %USERPROFILE%\\Desktop\\Vibe Installers (older same-name file renamed -prev-…, never overwritten). */
 function copyApkToVibeInstallers(apk) {
@@ -55,7 +56,7 @@ function copyApkToVibeInstallers(apk) {
 }
 const WIN = platform() === "win32";
 const GEN = join(ROOT, "src-tauri", "gen", "android");
-const STATIC = join(ROOT, ".vercel", "output", "static");
+const STATIC = join(ROOT, "dist");
 const LIB_SO = "libatrium_lib.so";
 const SO_RELEASE = join(ROOT, "src-tauri", "target", "aarch64-linux-android", "release", LIB_SO);
 const JNI_DIR = join(GEN, "app", "src", "main", "jniLibs", "arm64-v8a");
@@ -788,21 +789,26 @@ function signApkIfNeeded(sdk, env) {
 
   const buildTools = findBuildTools(sdk);
   if (!buildTools) {
-    console.log("  build-tools not found — leaving unsigned APK (install SDK build-tools to auto-sign).");
-    return unsigned;
+    fail("Android SDK build-tools not found (needed for apksigner).", "Install Android SDK Build-Tools in Android Studio.");
   }
 
-  const keystore = join(homedir(), ".android", "debug.keystore");
+  const envKs = process.env.ATRIUM_ANDROID_KEYSTORE?.trim();
+  const keystore = envKs || join(homedir(), ".android", "debug.keystore");
+  const ksAlias = process.env.ATRIUM_ANDROID_KEY_ALIAS?.trim() || "androiddebugkey";
+  const ksPass = process.env.ATRIUM_ANDROID_KEY_PASS?.trim() || "android";
+  const keyPass = process.env.ATRIUM_ANDROID_KEY_SECRET?.trim() || ksPass;
   if (!existsSync(keystore)) {
-    console.log(`  No debug.keystore at ${keystore} — leaving unsigned APK.`);
-    return unsigned;
+    fail(
+      `Signing keystore not found at ${keystore}.`,
+      "Set ATRIUM_ANDROID_KEYSTORE (or generate ~/.android/debug.keystore) so Android can install the APK.",
+    );
   }
 
   const zipalign = join(buildTools, WIN ? "zipalign.exe" : "zipalign");
   const apksigner = join(buildTools, WIN ? "apksigner.bat" : "apksigner");
   const aligned = join(APK_DIR, "app-arm64-release-aligned.apk");
 
-  console.log("  Signing with debug.keystore…");
+  console.log(envKs ? `  Signing with release keystore (${basename(keystore)})…` : "  Signing with local debug.keystore…");
   if (existsSync(zipalign)) {
     run(zipalign, ["-f", "4", unsigned, aligned], env);
   } else {
@@ -821,11 +827,11 @@ function signApkIfNeeded(sdk, env) {
       "--ks",
       keystore,
       "--ks-pass",
-      "pass:android",
+      `pass:${ksPass}`,
       "--key-pass",
-      "pass:android",
+      `pass:${keyPass}`,
       "--ks-key-alias",
-      "androiddebugkey",
+      ksAlias,
       "--out",
       tmpOut,
       tmpIn,
@@ -833,8 +839,7 @@ function signApkIfNeeded(sdk, env) {
     env,
   );
   if (signStatus !== 0 || !existsSync(tmpOut)) {
-    console.log("  apksigner failed — deploying unsigned APK.");
-    return unsigned;
+    fail("apksigner failed — refusing to deploy an unsigned APK.");
   }
   copyFileSync(tmpOut, signed);
   return signed;
@@ -853,32 +858,14 @@ function copyApksToDeploy(sdk, env, preferSigned) {
       found[0];
   }
 
-  // Always refresh friendly name + versioned name from package.json
-  const friendly = join(OUT, "atrium-arm64-release.apk");
+  // Copy only the signed versioned APK to Installers/Android (no unsigned/aligned intermediate clutter).
+  const ver = readPackageVersion();
+  const versioned = join(OUT, `atrium-v${ver}-arm64-release.apk`);
   if (primary && existsSync(primary)) {
-    copyFileSync(primary, friendly);
-    console.log(`  ${friendly}`);
-    try {
-      const ver = readPackageVersion();
-      const versioned = join(OUT, `atrium-v${ver}-arm64-release.apk`);
-      copyFileSync(primary, versioned);
-      console.log(`  ${versioned}`);
-    } catch {
-      /* ignore */
-    }
+    copyFileSync(primary, versioned);
+    console.log(`  ${versioned}`);
+    copyApkToVibeInstallers(versioned);
   }
-
-  for (const apk of found) {
-    const dest = join(OUT, basename(apk));
-    copyFileSync(apk, dest);
-    console.log(`  ${dest}`);
-  }
-
-  // If we signed in fallback, ensure friendly points at signed
-  if (preferSigned && existsSync(preferSigned)) {
-    copyFileSync(preferSigned, friendly);
-  }
-  if (existsSync(friendly)) copyApkToVibeInstallers(friendly);
 }
 
 
@@ -907,188 +894,6 @@ function syncAndroidVersionFromPackage() {
     `tauri.android.versionCode=${versionCode}\n`;
   writeFileSync(propsPath, body);
   console.log(`  Android versionName=${ver} versionCode=${versionCode} → app/tauri.properties`);
-}
-
-/**
- * enableEdgeToEdge draws the WebView under the status bar; CSS safe-area is often 0
- * on Tauri Android. Force decor to fit system windows so every screen (including
- * the phone menu sheet) clears the status bar automatically.
- */
-function patchAndroidSystemBars() {
-  const marker = "atrium-system-bars-v4";
-  const appSrc = join(GEN, "app", "src", "main");
-  if (!existsSync(appSrc)) {
-    console.log("  Skipping system-bars patch (gen/android missing).");
-    return;
-  }
-  const roots = [join(appSrc, "java"), join(appSrc, "kotlin")].filter((d) => existsSync(d));
-  /** @type {string[]} */
-  const files = [];
-  function walk(dir) {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      let st;
-      try {
-        st = statSync(path);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) walk(path);
-      else if (/MainActivity\.(kt|java)$/.test(name)) files.push(path);
-    }
-  }
-  for (const r of roots) walk(r);
-  if (files.length === 0) {
-    console.log("  Skipping system-bars patch (MainActivity not found).");
-    return;
-  }
-
-  // Full MainActivity v4: edge-to-edge + single content padding (one status-bar gap).
-  const body = `package app.atrium.desktop
-
-import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-
-class MainActivity : TauriActivity() {
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
-    // ${marker}
-    enableAtriumWebViewZoom()
-    applyAtriumSystemBarInsets()
-  }
-
-  private fun applyAtriumSystemBarInsets() {
-    // v4: draw edge-to-edge, then pad the content root ONCE with system bar insets.
-    // Do not also setDecorFitsSystemWindows(true) — that stacked a second gap.
-    try {
-      WindowCompat.setDecorFitsSystemWindows(window, false)
-      val content = findViewById<View>(android.R.id.content) ?: return
-      ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
-        val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-        v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-        WindowInsetsCompat.CONSUMED
-      }
-      ViewCompat.requestApplyInsets(content)
-    } catch (_: Throwable) {
-    }
-  }
-
-  // atrium-webview-zoom
-  private fun enableAtriumWebViewZoom() {
-    try {
-      val webViews = ArrayList<WebView>()
-      fun collect(v: View) {
-        if (v is WebView) webViews.add(v)
-        if (v is ViewGroup) {
-          for (i in 0 until v.childCount) collect(v.getChildAt(i))
-        }
-      }
-      window?.decorView?.let { collect(it) }
-      for (wv in webViews) {
-        wv.settings.setSupportZoom(true)
-        wv.settings.builtInZoomControls = true
-        wv.settings.displayZoomControls = false
-      }
-    } catch (_: Throwable) {
-    }
-  }
-}
-`
-
-  for (const file of files) {
-    // Detect package line from existing file in case package differs
-    const existing = readFileSync(file, "utf8");
-    const pkgMatch = existing.match(/^package\s+([\w.]+)/m);
-    let out = body;
-    if (pkgMatch && pkgMatch[1] !== "app.atrium.desktop") {
-      out = out.replace("package app.atrium.desktop", `package ${pkgMatch[1]}`);
-    }
-    if (existing.includes(marker) && existing.includes("applyAtriumSystemBarInsets")) {
-      console.log(`  System bars v2 already patched: ${basename(file)}`);
-      continue;
-    }
-    writeFileSync(file, out);
-    console.log(`  System bars v2 (insets after super + WebView pad) → ${basename(file)}`);
-  }
-}
-
-function enableAndroidWebViewZoom() {
-  const appSrc = join(GEN, "app", "src", "main");
-  if (!existsSync(appSrc)) {
-    console.log("  Skipping WebView zoom patch (gen/android missing).");
-    return;
-  }
-  const marker = "atrium-webview-zoom";
-  const roots = [join(appSrc, "java"), join(appSrc, "kotlin")].filter((d) => existsSync(d));
-  /** @type {string[]} */
-  const files = [];
-  function walk(dir) {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      let st;
-      try {
-        st = statSync(path);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) walk(path);
-      else if (/MainActivity\.(kt|java)$/.test(name)) files.push(path);
-    }
-  }
-  for (const r of roots) walk(r);
-  if (files.length === 0) {
-    console.log(
-      "  Skipping WebView zoom patch (MainActivity not found). See src-tauri/mobile/android/enable-webview-zoom.kt.snippet",
-    );
-    return;
-  }
-  const helperKt = `
-  // ${marker}
-  private fun enableAtriumWebViewZoom() {
-    try {
-      val webViews = ArrayList<android.webkit.WebView>()
-      fun collect(v: android.view.View) {
-        if (v is android.webkit.WebView) webViews.add(v)
-        if (v is android.view.ViewGroup) {
-          for (i in 0 until v.childCount) collect(v.getChildAt(i))
-        }
-      }
-      window?.decorView?.let { collect(it) }
-      for (wv in webViews) {
-        wv.settings.setSupportZoom(true)
-        wv.settings.builtInZoomControls = true
-        wv.settings.displayZoomControls = false
-      }
-    } catch (_: Throwable) {
-    }
-  }
-`;
-  for (const file of files) {
-    let src = readFileSync(file, "utf8");
-    if (src.includes(marker)) {
-      console.log(`  WebView zoom already patched: ${basename(file)}`);
-      continue;
-    }
-    if (!/fun onCreate\s*\(/.test(src)) {
-      console.log(`  Could not locate onCreate in ${basename(file)}; see enable-webview-zoom.kt.snippet`);
-      continue;
-    }
-    src = src.replace(/fun onCreate\s*\(([^)]*)\)\s*\{/, (m) => `${m}\n        enableAtriumWebViewZoom()`);
-    if (!src.includes("enableAtriumWebViewZoom()")) {
-      console.log(`  Failed to insert zoom call in ${basename(file)}`);
-      continue;
-    }
-    const idx = src.lastIndexOf("}");
-    if (idx === -1) continue;
-    src = src.slice(0, idx) + helperKt + "\n" + src.slice(idx);
-    writeFileSync(file, src);
-    console.log(`  Patched WebView pinch zoom → ${basename(file)}`);
-  }
 }
 
 
@@ -1127,8 +932,7 @@ function fallbackAssemble(env, sdk) {
   syncAssets();
   syncAndroidLauncherIcons();
   syncAndroidVersionFromPackage();
-  enableAndroidWebViewZoom();
-  patchAndroidSystemBars();
+  applyOverlay(ROOT);
   gradleAssembleArm64(env);
   const signed = signApkIfNeeded(sdk, env);
   copyApksToDeploy(sdk, env, signed);
@@ -1198,7 +1002,7 @@ ensureAndroidProject(env);
 
 pinGradleJavaHome(jdk);
 syncAndroidLauncherIcons();
-enableAndroidWebViewZoom();
+applyOverlay(ROOT);
 
 if (process.argv.includes("--env-check")) {
   console.log("\nEnv check OK (no build).");
@@ -1221,14 +1025,13 @@ if (preferCargo) {
     console.log("\nUsing cargo + copy + Gradle path (release lib with custom-protocol)…");
   }
   fallbackAssemble(env, sdk);
-  console.log("\nSideload deploy\\android\\atrium-arm64-release.apk (IndexedDB stays on device).");
+  console.log("\nSideload the signed APK in Installers\\Android\\ (IndexedDB stays on device).");
   process.exit(0);
 }
 
 syncAndroidLauncherIcons();
 syncAndroidVersionFromPackage();
-enableAndroidWebViewZoom();
-patchAndroidSystemBars();
+applyOverlay(ROOT);
 
 console.log("\nBuilding release APK via tauri android build…");
 const tauriStatus = run(npx, ["tauri", "android", "build", "--apk", "--ci"], env);
@@ -1252,4 +1055,4 @@ if (tauriStatus === 0) {
 
 console.log("\n⚠  tauri android build failed — trying cargo/copy/Gradle fallback…");
 fallbackAssemble(env, sdk);
-console.log("\nSideload deploy\\android\\atrium-arm64-release.apk (IndexedDB stays on device).");
+console.log("\nSideload the signed APK in Installers\\Android\\ (IndexedDB stays on device).");

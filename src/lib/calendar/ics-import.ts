@@ -1,6 +1,6 @@
 /** Card 235 (Form 234 §3): iCal/ICS as the primary calendar path — shared by the Calendars sheet and Options. */
 import { toast } from "sonner";
-import { parseICSAsync } from "../parse-ics-async.ts";
+import { parseICSAsync } from "./parse-ics-async.ts";
 import { addIcsSource } from "./accounts.ts";
 
 /** One ICS-file import (same copy as the Calendar toolbar and the sheet). */

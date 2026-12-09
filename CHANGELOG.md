@@ -1,8 +1,32 @@
 # Changelog
 
-All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/version.ts`.
+All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/core/version.ts`.
 
-## Unreleased — Card 165 (branch `c165/atrium-cal-topic-sync`, not packed)
+## 1.3.0 — 2026-12-09
+
+Full-stack audit, local-first native architecture cleanup, security hardening, bug fixes, and folder restructure (supersedes Cards 161–237).
+
+### Architecture & Workspace
+- **Native-only focus (Windows Desktop + Android APK)**: removed all unused web/Vercel/Grok/server/Neon Postgres/Better-Auth scaffolding and pruned 40 unused npm packages.
+- **Flattened root layout**: moved source tree directly into `Atrium/` (no nested `Source/` folder); installers output cleanly to `Installers/Windows/` and `Installers/Android/`.
+- **Clean domain folder structure**: organized `src/lib/` (`core`, `state`, `desktop`, `calendar`, `finance`, `feed`, `weather`, `clock`, `quotes`, `notes`, `export`, `__tests__`) and `src/components/` (`ui`, `shell`, `floats`, `widgets`, `calendar`, `finance`, `feed`, `notes`, `weather`, `clock`, `quotes`, `options`).
+- **Unified build pipeline**: single SPA `vite.config.ts` (`dist/`), `index.html` with external `public/theme-init.js`, cross-platform `scripts/run-tests.mjs`, and zero-warning ESLint/TypeScript/Cargo baseline.
+
+### Pure Native Local-Only Google Calendar (Option A)
+- **Zero-backend OAuth 2.0 PKCE in Rust (`src-tauri/src/gcal.rs`)**: 1-click browser sign-in over an ephemeral `127.0.0.1` loopback callback — no Vercel server, no Postgres, no 6-character handoff code.
+- **Tokens never enter the WebView**: refresh tokens are sealed with Windows DPAPI / AndroidKeyStore AES-256-GCM; Rust refreshes access tokens and proxies Google Calendar v3 directly.
+- **Transient keystore protection**: Android Keystore / DPAPI transient failures never wipe a linked account.
+- **Two-way sync & recurrence fixes**: background sync on app mount/focus/online, multi-day all-day date editing, `BYDAY` weekly expansion, `EXDATE` & `DURATION` & `VALARM` & Windows TZID ICS parsing, recurring `timeZone` preservation, and safe Agenda Remove/Skip flows.
+
+### Security & Stability Fixes
+- **Eliminated Windows shell injection** in `open_url` (replaced `cmd /C start` with Win32 `ShellExecuteW`) and implemented native Android `Intent.ACTION_VIEW` over JNI.
+- **Hardened Rust HTTP proxy (`src-tauri/src/net.rs`)**: per-hop SSRF redirect blocking (trailing dots, IPv4-mapped IPv6, CGNAT/private ranges), streaming byte cap, header allowlist, shared `reqwest::Client`.
+- **Hardened CSP & least-privilege Tauri capabilities**: removed `'unsafe-inline'` scripts, split `desktop.json` into `desktop-main.json`, `desktop-floats.json`, and `desktop-menu.json`, set `android:allowBackup="false"`.
+- **Sticky note HTML sanitizer (`note-sanitize.ts`)**: strict allowlist sanitizer on paste and render, preventing stored/pasted XSS while preserving checklists.
+- **Android `MainActivity.kt` unified**: edge-to-edge system bar insets, WebView pinch-zoom, and hardware Back button now coexist in one tracked file (packaging no longer overwrites it).
+- **UI & state fixes**: fixed profile restore revision bump, float theme sync, native float formatting bar, dark-mode Notes list icons, stuck Quotes author dropdown, Clock touch reordering and cross-midnight shared work hours, `PlaceField` blur safety, CSV formula neutralization, and external link routing across all views.
+
+## Unreleased — Card 165 (historical notes)
 
 ### Calendar (Cards 161, 162, 164)
 - Month grid: the row owns the height and the card fills it (U1); phone rows use 8px bar slots with 2 bars + "+N" on overflow (U2); singles fill the first free slot of their own cell, 28px date track, whole-cell day button (U6).

@@ -4,7 +4,7 @@
  *   - writes queue locally first ("saved here, syncs when it works") and flush in order
  *   - a stale write (etag mismatch) fails instead of overwriting Google
  */
-import type { CalendarEvent } from "../types.ts";
+import type { CalendarEvent } from "../core/types.ts";
 import { CalendarApiError } from "./google-source.ts";
 import type { CalendarSource, EventWrite, ListEventsResult } from "./source.ts";
 
@@ -39,6 +39,7 @@ const overlaps = (e: CalendarEvent, w: { timeMin: string; timeMax: string }) =>
 export function applyPull(events: CalendarEvent[], calId: string, r: PullResult, pendingIds: ReadonlySet<string> = new Set()): CalendarEvent[] {
   const incoming = new Map(r.events.map((e) => [e.id, e]));
   const gone = new Set(r.deleted);
+  const incomingSkips = r.skips ?? {};
   const out: CalendarEvent[] = [];
   for (const e of events) {
     const mine = e.source === "google" && e.calId === calId;
@@ -51,15 +52,31 @@ export function applyPull(events: CalendarEvent[], calId: string, r: PullResult,
       incoming.delete(e.id);
       continue;
     }
+    const extraSkips = e.remoteId ? incomingSkips[e.remoteId] : undefined;
     const next = incoming.get(e.id);
     if (next) {
-      out.push({ ...next, cat: e.cat || next.cat, color: e.color ?? next.color, reminder: next.reminder ?? e.reminder });
+      const mergedSkip =
+        next.skip?.length || e.skip?.length || extraSkips?.length
+          ? [...new Set([...(r.full ? [] : (e.skip ?? [])), ...(next.skip ?? []), ...(extraSkips ?? [])])]
+          : undefined;
+      out.push({
+        ...next,
+        cat: e.cat || next.cat,
+        color: e.color ?? next.color,
+        reminder: next.reminder ?? e.reminder,
+        ...(mergedSkip?.length ? { skip: mergedSkip } : {}),
+      });
       incoming.delete(e.id);
       continue;
     }
     if (gone.has(e.id)) continue;
-    if (r.full && r.window && overlaps(e, r.window)) continue;
-    out.push(e);
+    // Never wipe local events when a full pull hit the page cap (truncated).
+    if (r.full && !r.truncated && r.window && overlaps(e, r.window)) continue;
+    if (extraSkips?.length) {
+      out.push({ ...e, skip: [...new Set([...(e.skip ?? []), ...extraSkips])] });
+    } else {
+      out.push(e);
+    }
   }
   out.push(...incoming.values());
   return out;
@@ -121,7 +138,7 @@ export async function flushPending(src: CalendarSource, queue: PendingOp[]): Pro
         res.conflicts.push(op);
         continue;
       }
-      if (err.code === "conflict" || err.code === "not_found") {
+      if (err.code === "conflict" || err.code === "not_found" || err.status === 400) {
         if (op.kind === "delete" && err.code === "not_found") res.done.push({ op });
         else res.conflicts.push(op);
         continue;
@@ -145,7 +162,21 @@ export function applyFlush(events: CalendarEvent[], r: FlushResult): CalendarEve
 }
 
 export function writeOf(e: CalendarEvent): EventWrite {
-  return { title: e.title, start: e.start, end: e.end, loc: e.loc, allDay: e.allDay, repeat: e.repeat, repeatInterval: e.repeatInterval, repeatUntil: e.repeatUntil, repeatCount: e.repeatCount, reminder: e.reminder, etag: e.etag };
+  return {
+    title: e.title,
+    start: e.start,
+    end: e.end,
+    loc: e.loc,
+    allDay: e.allDay,
+    repeat: e.repeat,
+    repeatInterval: e.repeatInterval,
+    repeatUntil: e.repeatUntil,
+    repeatCount: e.repeatCount,
+    repeatExtra: e.repeatExtra,
+    reminder: e.reminder,
+    etag: e.etag,
+    ...(e.instanceOf ? { isInstance: true } : {}),
+  };
 }
 
 /** Banner for a stopped sync (Card 164 §6). */
