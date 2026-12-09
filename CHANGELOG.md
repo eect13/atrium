@@ -2,6 +2,34 @@
 
 All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/core/version.ts`.
 
+## 1.4.0 — 2026-12-09
+
+UX, contrast, widget parity, Google Calendar onboarding, Finance clarity, and Feed fixes.
+
+### Notes
+- **Refined 8-swatch high-contrast palette**: 4 refined neutrals (Crisp White, Warm Paper, Cool Mist, Charcoal) + 4 classic sticky tints (Soft Butter, Sage Mist, Sky Tint, Lavender) — every preset clears WCAG AAA (≥ 14:1).
+- **Dark-mode & custom color polish**: ink-aware hover states (`hover:bg-current/10`), raised placeholder/header contrast, and a live WCAG AA/AAA contrast badge inside the custom color picker.
+
+### Finance
+- **Clearer balance status wording**: replaced terse "On hand / In / Out / Post" with **Available balance**, **This month: Income · Spent · Net**, **Add account**, **Add transaction**, and **All types / Income / Expenses**.
+- **Command-bar expense fix**: `spend 500 Grab` now automatically charges your primary active account instead of creating an unlinked transaction.
+- **Finance widget Watch News toggle**: compact **Overview | Watch News** segmented toggle (and `⋯` menu option) showing ticker badges, headlines, source, and age as clickable links for your watched stocks.
+- **Finance analysis tooltips (`QuoteSheet`)**: hover + tap plain-English glossary tooltips for every CFA & technical term (`PE`, `E/P`, `P/B`, `Yield`, `ROE`, `NIM`, `NPL`, `CET1`, `PSEi wt`, `52w`, `Vol`, `52w chg`, `SMA50`, `RSI`, `Spark r / β`, `Support / Pivot / Resistance`, `Standpoint`, `Weighting / MTAR`).
+
+### Widgets & Calendar
+- **Calendar widget Day / Week / Month switcher**: inline segmented view toggle + `‹` / `Today` / `›` date stepping + persisted **Auto / Day / Week / Month** mode in `⋯` options.
+- **Gestalt UI/UX & Dashboard ↔ Float parity**: unified card header borders, padding, and list-row dividers across Dashboard, In-page Floats, and Native Floats; unified live-updating Weather date/city header across Dashboard and Float; mirrored missed-source notices to Floating News.
+
+### Google Calendar Easy + Secure Sign-in
+- **Build-time `.env.local` support (`src-tauri/build.rs` + `.env.local.example`)**: optionally bake your Desktop OAuth Client ID into personal builds (git-ignored) for true 1-click sign-in.
+- **1-click Google OAuth JSON import & security badge**: import Google Cloud's downloaded `client_secret_*.json` directly in-app, plus guided 3-step setup and visible DPAPI / Android Keystore security assurance.
+
+### Feed Bug Fixes
+- Dashboard & Floating News now respect Feed curation (`muted` sources, `hidden` stories, `pinned` stories) and preserve uncapped `all` stories across reloads.
+- Made `Topic · …` and `Source · …` search pills clickable filters.
+- Added inline Save (Bookmark) and Hide actions with Undo directly on `Feed › Latest` stories.
+- Fixed stock-scoped interest error retry state and eliminated stale double-fetch races when adding sources in `FeedSources`.
+
 ## 1.3.0 — 2026-12-09
 
 Full-stack audit, local-first native architecture cleanup, security hardening, bug fixes, and folder restructure (supersedes Cards 161–237).

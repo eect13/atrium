@@ -81,3 +81,21 @@ test("Option A device-secret exposes no way to read the refresh token back to JS
     "startNativeOAuth",
   ]);
 });
+
+test("parseGoogleOAuthJson extracts Desktop OAuth client_id + client_secret and rejects non-Google files", async () => {
+  const { parseGoogleOAuthJson } = await import("./google-oauth-json.ts");
+  const parsed = parseGoogleOAuthJson(
+    JSON.stringify({
+      installed: {
+        client_id: "12345-abc.apps.googleusercontent.com",
+        client_secret: "GOCSPX-demo",
+      },
+    }),
+  );
+  assert.deepEqual(parsed, {
+    clientId: "12345-abc.apps.googleusercontent.com",
+    clientSecret: "GOCSPX-demo",
+  });
+  assert.throws(() => parseGoogleOAuthJson("{bad"), /valid JSON/);
+  assert.throws(() => parseGoogleOAuthJson(JSON.stringify({ installed: { client_id: "not-google" } })), /Client ID/);
+});

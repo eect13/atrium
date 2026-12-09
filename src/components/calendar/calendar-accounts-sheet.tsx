@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, Eye, EyeOff, Lock, RefreshCw, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Eye, EyeOff, FileUp, Lock, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { GoogleSignInButton } from "@/components/calendar/google-button";
 import { CAT_PALETTE, catFgToken, catToken } from "@/lib/calendar/event-cats";
 import { fmtTime } from "@/lib/core/format";
+import { onExternalAnchorClick } from "@/lib/core/http";
 import { fetchIcsUrl } from "@/lib/feed/feeds";
 import { parseICSAsync } from "@/lib/calendar/parse-ics-async";
 import { useAtrium } from "@/lib/state/store";
@@ -26,6 +27,7 @@ import {
   disconnectGoogle,
   hasGoogleClientConfig,
   icsSourcesWithLegacy,
+  parseGoogleOAuthJson,
   refreshIcsSource,
   removeIcsSource,
   setCalendarColour,
@@ -118,68 +120,162 @@ export function SyncBanner({ kind, at, pending = 0, onRetry, onSignIn, onAllow }
 }
 
 /** Local-only Google Desktop OAuth Client ID setup (zero Vercel/Postgres server required). */
-function GoogleOAuthSetup() {
+function GoogleOAuthSetup({ onReady }: { onReady?: () => void }) {
   const clientId = useCalAccounts((s) => s.googleClientId);
   const clientSecret = useCalAccounts((s) => s.googleClientSecret);
+  const hasBuiltIn = useCalAccounts((s) => Boolean(s.status && "hasBuiltInClient" in s.status && (s.status as { hasBuiltInClient?: boolean }).hasBuiltInClient));
   const configured = hasGoogleClientConfig();
   const [open, setOpen] = useState(!configured);
   const [draftId, setDraftId] = useState(clientId);
   const [draftSecret, setDraftSecret] = useState(clientSecret);
+  const jsonFile = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDraftId(clientId);
     setDraftSecret(clientSecret);
   }, [clientId, clientSecret]);
 
+  async function importJson(file: File) {
+    try {
+      const { clientId: id, clientSecret: secret } = parseGoogleOAuthJson(await file.text());
+      setGoogleOAuthConfig(id, secret);
+      setDraftId(id);
+      setDraftSecret(secret);
+      setOpen(false);
+      toast("Google OAuth client imported — ready to sign in");
+      onReady?.();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not read Google OAuth JSON");
+    }
+  }
+
   return (
     <div className="mt-3 rounded-xl border border-border/80 bg-muted/50 p-3">
       <button
         type="button"
-        className="flex min-h-11 w-full items-center justify-between text-left text-xs font-medium text-foreground"
+        className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-xs font-medium text-foreground"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span>{configured ? "Google OAuth app settings" : "Set up Google OAuth (local-only, no server)"}</span>
-        <span className="text-muted-foreground">{open ? "Hide" : "Edit"}</span>
+        <span>
+          {configured
+            ? hasBuiltIn && !clientId
+              ? "Built-in Google OAuth client active"
+              : "Google OAuth app configured"
+            : "Quick setup · Connect your Google OAuth app"}
+        </span>
+        <span className="shrink-0 text-muted-foreground">{open ? "Hide" : "Configure"}</span>
       </button>
       {open ? (
-        <form
-          className="mt-2 space-y-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setGoogleOAuthConfig(draftId, draftSecret);
-            toast(draftId.trim() ? "Google OAuth settings saved" : "Google OAuth settings cleared");
-            if (draftId.trim()) setOpen(false);
-          }}
-        >
-          <p className="text-xs text-muted-foreground">
-            Create a Desktop app OAuth client in Google Cloud Console (Calendar API enabled, consent screen set to In production so tokens stay valid). Tokens stay sealed on this device.
-          </p>
-          <Input
-            value={draftId}
-            onChange={(e) => setDraftId(e.target.value)}
-            placeholder="xxxx.apps.googleusercontent.com"
-            aria-label="Google OAuth Client ID"
-            className="h-11 font-mono text-xs"
-            autoComplete="off"
-            spellCheck={false}
+        <div className="mt-2 space-y-3">
+          <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
+            <li>
+              Open{" "}
+              <a
+                href="https://console.cloud.google.com/apis/credentials"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onExternalAnchorClick}
+                className="inline-flex items-center gap-0.5 text-foreground underline underline-offset-2"
+              >
+                Google Cloud Credentials
+                <ExternalLink className="size-3" aria-hidden />
+              </a>{" "}
+              (with Google Calendar API enabled).
+            </li>
+            <li>
+              Create an <strong>OAuth client ID</strong> of type <strong>Desktop app</strong> and download its JSON file.
+            </li>
+            <li>Import the downloaded JSON below — or paste your Client ID &amp; Secret manually.</li>
+          </ol>
+
+          <input
+            ref={jsonFile}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void importJson(f);
+            }}
           />
-          <Input
-            type="password"
-            value={draftSecret}
-            onChange={(e) => setDraftSecret(e.target.value)}
-            placeholder="Client secret (optional for PKCE, required by Google Desktop clients)"
-            aria-label="Google OAuth Client Secret"
-            className="h-11 font-mono text-xs"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <Button type="submit" variant="outline" className="h-11">
-            Save OAuth settings
+          <Button type="button" variant="outline" className="h-11 w-full justify-center gap-2" onClick={() => jsonFile.current?.click()}>
+            <FileUp className="size-4" aria-hidden />
+            Import Google OAuth JSON…
           </Button>
-        </form>
+
+          <form
+            className="space-y-2 border-t border-border/70 pt-2.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const id = draftId.trim();
+              if (id && !/\.apps\.googleusercontent\.com$/i.test(id)) {
+                toast("Client ID should end in .apps.googleusercontent.com");
+                return;
+              }
+              setGoogleOAuthConfig(id, draftSecret);
+              toast(id ? "Google OAuth settings saved" : "Google OAuth settings cleared");
+              if (id) {
+                setOpen(false);
+                onReady?.();
+              }
+            }}
+          >
+            <Input
+              value={draftId}
+              onChange={(e) => setDraftId(e.target.value)}
+              placeholder="xxxx.apps.googleusercontent.com"
+              aria-label="Google OAuth Client ID"
+              className="h-11 font-mono text-xs"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <Input
+              type="password"
+              value={draftSecret}
+              onChange={(e) => setDraftSecret(e.target.value)}
+              placeholder="Client secret (required by Google Desktop OAuth clients)"
+              aria-label="Google OAuth Client Secret"
+              className="h-11 font-mono text-xs"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" variant="outline" className="h-11">
+                Save OAuth settings
+              </Button>
+              {clientId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-11 text-muted-foreground"
+                  onClick={() => {
+                    setGoogleOAuthConfig("", "");
+                    setDraftId("");
+                    setDraftSecret("");
+                    toast("Saved OAuth settings cleared");
+                  }}
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        </div>
       ) : null}
     </div>
+  );
+}
+
+function GoogleSecurityNote() {
+  return (
+    <p className="mt-2.5 flex items-start gap-2 rounded-lg bg-muted/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+      <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-ok" aria-hidden />
+      <span>
+        Direct OAuth 2.0 PKCE over <code className="font-mono">127.0.0.1</code> — zero cloud relay. Refresh tokens are sealed in Windows DPAPI / Android Keystore and never enter browser storage.
+      </span>
+    </p>
   );
 }
 
@@ -423,6 +519,7 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
                     </Button>
                   </div>
                 )}
+                <GoogleSecurityNote />
               </div>
             ) : acc.connecting ? (
               <div className="flex items-center gap-3 rounded-2xl bg-muted p-3" role="status">
@@ -436,10 +533,11 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
                 </Button>
               </div>
             ) : unconfigured ? (
-              <div className="rounded-2xl bg-muted p-3" role="status">
-                <p className="text-sm font-medium">Google Calendar needs an OAuth Client ID</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">Add your Google Desktop Client ID below to sign in directly from this device.</p>
+              <div className="rounded-2xl bg-muted/60 p-3" role="status">
+                <p className="text-sm font-medium">Sign in with Google directly from this device</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Import your Google Desktop OAuth JSON once (or set <code className="font-mono">.env.local</code> at build time) for 1-click sign-in.</p>
                 <GoogleOAuthSetup />
+                <GoogleSecurityNote />
               </div>
             ) : unreachable ? (
               <div className="rounded-2xl bg-muted p-3" role="status">
@@ -450,7 +548,7 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
               <div>
                 <p className="text-sm">See and edit your Google calendars directly from this device — no cloud relay.</p>
                 <GoogleSignInButton className="mt-3" disabled={!hasGoogleClientConfig()} onClick={() => void signIn()} />
-                <p className="mt-2 text-xs text-muted-foreground">Atrium opens your browser once and stores the refresh token sealed in your OS keystore.</p>
+                <GoogleSecurityNote />
                 <GoogleOAuthSetup />
               </div>
             )}

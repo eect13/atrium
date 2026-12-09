@@ -281,32 +281,37 @@ export function FinanceBooks() {
     <div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">On hand</p>
+          <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
+            Available balance · {wallet.length} {wallet.length === 1 ? "account" : "accounts"} · {home}
+          </p>
           <p className="font-display text-4xl tabular-nums tracking-tight">{hid(liquidHome.total)}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            In {hid(income)}
+            <span>This month: </span>
+            <span>Income {hid(income)}</span>
             <span className="mx-2 text-border">·</span>
-            Out {hid(spent)}
+            <span>Spent {hid(spent)}</span>
             <span className="mx-2 text-border">·</span>
-            {home}
+            <span className={cn("tabular-nums", !mask && (income - spent > 0 ? "text-ok" : income - spent < 0 ? "text-destructive" : ""))}>
+              Net {mask ? "••••" : `${income - spent >= 0 ? "+" : "−"}${amt(Math.abs(income - spent))}`}
+            </span>
           </p>
           {liquidHome.skipped.length ? (
             <p className="mt-1 text-xs text-muted-foreground">
-              {liquidHome.skipped.join(", ")} not converted — desk FX covers PHP, USD, EUR, GBP, JPY.
+              {liquidHome.skipped.join(", ")} excluded from total — desk FX converts PHP, USD, EUR, GBP, JPY.
             </p>
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" aria-label={mask ? "Show balances" : "Hide balances"} aria-pressed={mask} onClick={toggleMask}>
             {mask ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            {mask ? "Show" : "Hide"}
+            {mask ? "Show balances" : "Hide balances"}
           </Button>
           <Button variant="outline" onClick={openWallet}>
             <Plus className="size-4" />
-            Add
+            Add account
           </Button>
           <Button size="lg" onClick={() => setEditing("new")}>
-            Post
+            Add transaction
           </Button>
         </div>
       </div>
@@ -425,13 +430,13 @@ export function FinanceBooks() {
               All dates
             </Chip>
             <Chip active={filter.flow === "all"} onClick={() => setFilter((f) => ({ ...f, flow: "all" }))}>
-              In + out
+              All types
             </Chip>
             <Chip active={filter.flow === "in"} onClick={() => setFilter((f) => ({ ...f, flow: "in" }))}>
-              In
+              Income
             </Chip>
             <Chip active={filter.flow === "out"} onClick={() => setFilter((f) => ({ ...f, flow: "out" }))}>
-              Out
+              Expenses
             </Chip>
             {filter.accountId !== "all" ? (
               <Chip active onClick={() => setFilter((f) => ({ ...f, accountId: "all" }))}>

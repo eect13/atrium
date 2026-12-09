@@ -1,11 +1,20 @@
 /**
- * Per-widget options (Card 161 §1): `dashPrefs.widgets[id]`. Helper copy is off by default.
+ * Per-widget options (`dashPrefs.widgets[id]`). Helper copy is off by default.
  * Only widgets with options appear here; the registry (`dash.ts`) is unchanged.
  */
-export type ClockWidgetOpts = { helper: boolean; changes: boolean; seconds: boolean; shared: boolean };
-export type CalendarWidgetOpts = { helper: boolean; upNext: boolean };
+export type CalendarWidgetMode = "auto" | "day" | "week" | "month";
+export const CALENDAR_WIDGET_MODES = ["auto", "day", "week", "month"] as const;
 
-export type WidgetOpts = { clock: ClockWidgetOpts; calendar: CalendarWidgetOpts };
+export type ClockWidgetOpts = { helper: boolean; changes: boolean; seconds: boolean; shared: boolean };
+export type CalendarWidgetOpts = { helper: boolean; upNext: boolean; mode: CalendarWidgetMode };
+export type FinanceWidgetOpts = { watchNews: boolean };
+
+export type WidgetOpts = {
+  clock: ClockWidgetOpts;
+  calendar: CalendarWidgetOpts;
+  finance: FinanceWidgetOpts;
+};
+
 /** Card 204: look shared by every widget (Options › Clock / Widgets / Desktop widgets). */
 export type ClockStyle = "digital" | "analog";
 export type DeskSnap = "off" | "edges" | "grid";
@@ -41,7 +50,8 @@ export function normalizeLook(raw: unknown): Partial<WidgetLook> | undefined {
 
 export const WIDGET_DEFAULTS: WidgetOpts = {
   clock: { helper: false, changes: true, seconds: false, shared: false },
-  calendar: { helper: false, upNext: true },
+  calendar: { helper: false, upNext: true, mode: "auto" },
+  finance: { watchNews: false },
 };
 
 export const WIDGET_OPTION_ROWS: { [K in keyof WidgetOpts]: { key: keyof WidgetOpts[K]; label: string }[] } = {
@@ -55,6 +65,9 @@ export const WIDGET_OPTION_ROWS: { [K in keyof WidgetOpts]: { key: keyof WidgetO
     { key: "helper", label: "Helper text" },
     { key: "upNext", label: "Up next" },
   ],
+  finance: [
+    { key: "watchNews", label: "Watched stock news" },
+  ],
 };
 
 export function widgetOpts<K extends keyof WidgetOpts>(prefs: DashPrefs | undefined, id: K): WidgetOpts[K] {
@@ -67,12 +80,13 @@ export function normalizeDashPrefs(raw: unknown): DashPrefs {
   for (const id of Object.keys(WIDGET_DEFAULTS) as (keyof WidgetOpts)[]) {
     const row = src?.[id];
     if (!row || typeof row !== "object") continue;
-    const out: Record<string, boolean> = {};
-    for (const k of Object.keys(WIDGET_DEFAULTS[id])) {
+    const out: Record<string, unknown> = {};
+    for (const [k, defVal] of Object.entries(WIDGET_DEFAULTS[id])) {
       const v = (row as Record<string, unknown>)[k];
-      if (typeof v === "boolean") out[k] = v;
+      if (typeof defVal === "boolean" && typeof v === "boolean") out[k] = v;
+      else if (id === "calendar" && k === "mode" && (v === "auto" || v === "day" || v === "week" || v === "month")) out[k] = v;
     }
-    (widgets as Record<string, unknown>)[id] = out;
+    if (Object.keys(out).length) (widgets as Record<string, unknown>)[id] = out;
   }
   // Card 204 migration: removed keys (clock.bands, calendar.freeBusy) drop out here.
   const look = normalizeLook(raw && typeof raw === "object" ? (raw as { look?: unknown }).look : undefined);

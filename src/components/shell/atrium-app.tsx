@@ -64,6 +64,7 @@ const WarmQueries = lazy(() =>
 import { DeskMenu } from "@/components/floats/desk-chrome";
 import { resolveCommand, suggestCommands } from "@/lib/state/desk-search";
 import { fetchFeed } from "@/lib/feed/feeds";
+import { FEED_ALL, storiesFor } from "@/lib/feed/feed";
 import { mixStories } from "@/lib/feed/headline";
 import { NOTE_COLORS, deskZone, isoDate, uid } from "@/lib/core/format";
 import { applyDeskProfile, normalizeMarkets, regionOf } from "@/lib/core/region";
@@ -113,18 +114,27 @@ class ViewCrash extends Component<{ children: ReactNode; view: string }, { err: 
 
 const NEWS_SNAP = "atrium.news.snap";
 
-function readNewsSnap(ids: string[]): NewsItem[] | undefined {
+function readNewsSnap(ids: string[]): { items: NewsItem[]; missed: string[]; all?: NewsItem[] } | undefined {
   if (typeof localStorage === "undefined") return undefined;
   try {
-    const raw = JSON.parse(localStorage.getItem(NEWS_SNAP) ?? "null") as { key?: string; items?: NewsItem[] };
+    const raw = JSON.parse(localStorage.getItem(NEWS_SNAP) ?? "null") as {
+      key?: string;
+      items?: NewsItem[];
+      missed?: string[];
+      all?: NewsItem[];
+    };
     if (!raw || raw.key !== ids.join(",") || !Array.isArray(raw.items) || !raw.items.length) return undefined;
-    return raw.items;
+    return {
+      items: raw.items,
+      missed: Array.isArray(raw.missed) ? raw.missed : [],
+      all: Array.isArray(raw.all) && raw.all.length ? raw.all : undefined,
+    };
   } catch {
     return undefined;
   }
 }
 
-function writeNewsSnap(ids: string[], items: NewsItem[]) {
+function writeNewsSnap(ids: string[], items: NewsItem[], missed: string[] = [], all?: NewsItem[]) {
   if (typeof localStorage === "undefined") return;
   if (!ids.length || !items.length) {
     try {
@@ -134,7 +144,13 @@ function writeNewsSnap(ids: string[], items: NewsItem[]) {
     }
     return;
   }
-  writeLocal(NEWS_SNAP, JSON.stringify({ key: ids.join(","), items }));
+  const payload = {
+    key: ids.join(","),
+    items,
+    missed,
+    ...(all && all.length ? { all: all.slice(0, 150) } : {}),
+  };
+  writeLocal(NEWS_SNAP, JSON.stringify(payload));
 }
 
 const NAV: {
@@ -326,6 +342,7 @@ export function AtriumApp() {
     addNote,
     addTx,
     feeds,
+    feedPrefs,
     railCollapsed,
     setRailCollapsed,
     setMarketPrefs,
@@ -344,6 +361,7 @@ export function AtriumApp() {
       addNote: s.addNote,
       addTx: s.addTx,
       feeds: s.feeds,
+      feedPrefs: s.feedPrefs,
       railCollapsed: s.railCollapsed,
       setRailCollapsed: s.setRailCollapsed,
       setMarketPrefs: s.setMarketPrefs,
@@ -509,7 +527,6 @@ export function AtriumApp() {
         if (i + size < enabled.length) {
           if (items.length) {
             const mixed = mixStories(items, 40);
-            writeNewsSnap(enabledIds, mixed);
             queryClient.setQueryData<Briefing>(["feeds", enabledIds], { items: mixed, missed: [...missed], all: [...items] });
           }
           await new Promise((resolve) => setTimeout(resolve, 40));
@@ -520,7 +537,6 @@ export function AtriumApp() {
         throw new Error(`${label} didn’t answer.`);
       }
       const mixed = mixStories(items, 40);
-      writeNewsSnap(enabledIds, mixed);
       return { items: mixed, missed, all: items } satisfies Briefing;
     },
     staleTime: 15 * 60_000,
@@ -529,7 +545,7 @@ export function AtriumApp() {
       if (!newsOn) return { items: [], missed: [] };
       if (prev) return prev;
       const snap = readNewsSnap(enabledIds);
-      return snap ? { items: snap, missed: [] } : undefined;
+      return snap ? { items: snap.items, missed: snap.missed, all: snap.all } : undefined;
     },
   });
 
@@ -560,6 +576,8 @@ export function AtriumApp() {
       return;
     }
     if (cmd.type === "spend") {
+      const accts = useAtrium.getState().accounts;
+      const acct = accts.find((a) => !a.hidden && a.kind === "cash") ?? accts.find((a) => !a.hidden) ?? accts[0];
       addTx({
         id: uid(),
         date: isoDate(),
@@ -568,11 +586,12 @@ export function AtriumApp() {
         cat: "other",
         kind: "expense",
         status: "cleared",
+        accountId: acct?.id,
       });
       if (!modules.finance) toggleModule("finance");
       setMarketPrefs({ home: "books", showBooks: true });
       setView("finance");
-      toast("Logged expense");
+      toast(acct ? `Logged expense from ${acct.name}` : "Logged expense");
       return;
     }
     if (cmd.type === "view") {
@@ -632,10 +651,20 @@ export function AtriumApp() {
   }
 
   const title = view === "options" ? "Options" : (NAV.find((n) => n.id === view)?.label ?? "Atrium");
-  const headlines = newsOn ? (news.data?.items ?? []) : [];
-  const allStories = newsOn ? (news.data?.all ?? headlines) : [];
-  const newsMissed = newsOn ? (news.data?.missed ?? []) : [];
-  const newsLoading = newsOn && news.isLoading && !headlines.length;
+  const rawHeadlines = useMemo(() => (newsOn ? (news.data?.items ?? []) : []), [newsOn, news.data?.items]);
+  const allStories = useMemo(() => (newsOn ? (news.data?.all ?? rawHeadlines) : []), [newsOn, news.data?.all, rawHeadlines]);
+  const newsMissed = useMemo(() => (newsOn ? (news.data?.missed ?? []) : []), [newsOn, news.data?.missed]);
+  // Dashboard & Floating News respect Feed curation (muted sources, hidden stories, pinned stories).
+  const widgetHeadlines = useMemo(
+    () => storiesFor(rawHeadlines, { ...feedPrefs, interest: FEED_ALL }, ""),
+    [rawHeadlines, feedPrefs],
+  );
+  const enabledKey = enabledIds.join(",");
+  useEffect(() => {
+    const ids = enabledKey ? enabledKey.split(",") : [];
+    writeNewsSnap(ids, widgetHeadlines, newsMissed, allStories);
+  }, [enabledKey, widgetHeadlines, newsMissed, allStories]);
+  const newsLoading = newsOn && news.isLoading && !rawHeadlines.length;
   const newsErrorMessage = news.error instanceof Error ? news.error.message : undefined;
 
   const navButtons = NAV.map((n) => {
@@ -860,7 +889,7 @@ export function AtriumApp() {
           <ViewCrash key={view} view={view}>
           {view === "dashboard" && (
             <Suspense fallback={<ViewFallback />}>
-              <DashboardView headlines={headlines} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
+              <DashboardView headlines={widgetHeadlines} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
             </Suspense>
           )}
           {view === "calendar" && (
@@ -896,7 +925,7 @@ export function AtriumApp() {
           {view === "news" && modules.news && (
             <Suspense fallback={<ViewFallback />}>
               <FeedView
-              items={headlines}
+              items={rawHeadlines}
               allItems={allStories}
               loading={news.isFetching}
               error={news.isError}
@@ -918,7 +947,7 @@ export function AtriumApp() {
       {floats ? (
         <div role="region" aria-label="Floating windows" className={cn("pointer-events-none fixed inset-0 hidden lg:block", floatsUnder ? "-z-10" : "z-40")}>
           <Suspense fallback={null}>
-            <DesktopLayer headlines={headlines} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
+            <DesktopLayer headlines={widgetHeadlines} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
           </Suspense>
         </div>
       ) : null}

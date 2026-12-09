@@ -24,7 +24,7 @@ export function FeedSources({
 }: {
   open: boolean;
   setOpen: (v: boolean) => void;
-  onRefresh: () => void;
+  onRefresh?: () => void;
 }) {
   const { feeds, toggleFeed, addFeed, removeFeed, setFeedPack } = useAtrium(
     useShallow((s) => ({
@@ -84,7 +84,6 @@ export function FeedSources({
       });
       setUrl("");
       toast(`Added ${probe.title || "feed"}`);
-      onRefresh();
     } finally {
       setProbing(false);
     }
@@ -106,7 +105,6 @@ export function FeedSources({
       enabled: true,
     });
     toast(`Added ${p.name}`);
-    onRefresh();
   }
 
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -265,7 +263,7 @@ export function FeedSources({
               <Button
                 onClick={() => {
                   close(false);
-                  if (onCount) onRefresh();
+                  if (onCount) onRefresh?.();
                 }}
               >
                 Done

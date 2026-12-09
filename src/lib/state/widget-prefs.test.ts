@@ -9,7 +9,12 @@ test("widget options: helper text is off by default; stored picks win; junk is d
   assert.equal(WIDGET_DEFAULTS.clock.shared, false);
   assert.equal(widgetOpts(undefined, "calendar").upNext, true);
   assert.equal(widgetOpts({ widgets: { clock: { helper: true } } }, "clock").helper, true);
-  assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { helper: "yes", seconds: false }, bogus: { a: true } } }), { widgets: { clock: { seconds: false } } });
+  assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { helper: "yes", seconds: false }, calendar: { mode: "week" }, finance: { watchNews: true }, bogus: { a: true } } }), {
+    widgets: { clock: { seconds: false }, calendar: { mode: "week" }, finance: { watchNews: true } },
+  });
+  assert.deepEqual(normalizeDashPrefs({ widgets: { calendar: { mode: "year" } } }), { widgets: {} });
+  assert.equal(widgetOpts(undefined, "calendar").mode, "auto");
+  assert.equal(widgetOpts(undefined, "finance").watchNews, false);
   assert.deepEqual(normalizeDashPrefs(null), { widgets: {} });
 });
 

@@ -264,7 +264,7 @@ type State = Data & {
   setNewsTag: (t: string) => void;
   updateFeed: (fn: (p: FeedPrefs) => FeedPrefs) => void;
   updateClock: (fn: (p: ClockPrefs) => ClockPrefs) => void;
-  setWidgetOpt: <K extends keyof WidgetOpts>(id: K, key: keyof WidgetOpts[K] & string, on: boolean) => void;
+  setWidgetOpt: <K extends keyof WidgetOpts, P extends keyof WidgetOpts[K] & string>(id: K, key: P, val: WidgetOpts[K][P]) => void;
   toggleFeed: (id: string) => void;
   setFeedPack: (packId: string, on: boolean) => void;
   enableStarterFeeds: () => void;

@@ -53,12 +53,12 @@ test("a 9am seed follows the desk clock, not a frozen Manila offset", () => {
 test("hexColor normalizes and inkOnPaper picks contrast", () => {
   assert.equal(hexColor("#AbC"), "#aabbcc");
   assert.equal(hexColor("#e8e4d4"), "#e8e4d4");
-  assert.equal(inkOnPaper("#e8e4d4"), "#1c1b16");
-  assert.equal(inkOnPaper("#111111"), "#f6f3ea");
+  assert.equal(inkOnPaper("#e8e4d4"), "#161513");
+  assert.equal(inkOnPaper("#111111"), "#f8f7f3");
 });
 
 test("inkOnPaper picks whichever ink contrasts more (FORM-WCAG #3: #9aa0a6 takes dark ink)", () => {
-  assert.equal(inkOnPaper("#9aa0a6"), "#1c1b16");
+  assert.equal(inkOnPaper("#9aa0a6"), "#161513");
   const lum = (hex: string) => {
     const c = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
     return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;

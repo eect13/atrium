@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sanitizeNoteHtml } from "./note-sanitize.ts";
+import { NOTE_COLORS, NOTE_COLOR_NAMES, noteContrastRatio, isDarkPaper } from "../core/format.ts";
+
+test("all 8 default sticky-note presets clear WCAG AAA contrast (>= 10:1)", () => {
+  assert.equal(NOTE_COLORS.length, 8);
+  assert.equal(NOTE_COLOR_NAMES.length, 8);
+  for (const hex of NOTE_COLORS) {
+    assert.ok(noteContrastRatio(hex) >= 10, `${hex} contrast was ${noteContrastRatio(hex)}`);
+  }
+  assert.equal(isDarkPaper("#222428"), true);
+  assert.equal(isDarkPaper("#fef3c7"), false);
+});
 
 test("sanitizeNoteHtml strips scripts, event handlers, javascript: links, and iframes", () => {
   const dirty =

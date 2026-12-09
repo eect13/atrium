@@ -23,7 +23,6 @@ import {
   shiftDash,
   type DashCard,
 } from "@/lib/state/dash";
-import { deskZone } from "@/lib/core/format";
 import { useAtrium } from "@/lib/state/store";
 import type { NewsItem } from "@/lib/core/types";
 import { cn } from "@/lib/core/utils";
@@ -40,10 +39,9 @@ export function DashboardView({
   newsMissed?: string[];
 }) {
   const floats = useFloatsAllowed();
-  const { profile, notes, modules, dashOrder, dashLocked, dashSpan, setDashOrder, setDashLocked, setDashSpan, resetDash, setView } =
+  const { notes, modules, dashOrder, dashLocked, dashSpan, setDashOrder, setDashLocked, setDashSpan, resetDash } =
     useAtrium(
       useShallow((s) => ({
-        profile: s.profile,
         notes: s.notes,
         modules: s.modules,
         dashOrder: s.dashOrder,
@@ -53,7 +51,6 @@ export function DashboardView({
         setDashLocked: s.setDashLocked,
         setDashSpan: s.setDashSpan,
         resetDash: s.resetDash,
-        setView: s.setView,
       })),
     );
   const compact = useAtrium((s) => widgetLook(s.dashPrefs).compact);
@@ -71,39 +68,7 @@ export function DashboardView({
   // One body per registered card — `Record<DashCard, …>` fails typecheck if a
   // registry entry has no body, so a new widget cannot silently render blank.
   const BODY: Record<DashCard, () => ReactNode> = {
-    weather: () => {
-      return (
-        <>
-          <p className="font-display text-2xl font-medium tracking-tight md:text-3xl">
-            {new Date().toLocaleDateString(deskZone().locale, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              timeZone: deskZone().tz,
-            })}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {new Date().toLocaleDateString(deskZone().locale, { year: "numeric", timeZone: deskZone().tz })}
-            {` · ${(profile.tz || deskZone().tz).split("/").pop()?.replace(/_/g, " ")}`}
-            {profile.city.trim() ? (
-              <>
-                {" · "}
-                <button
-                  type="button"
-                  className="hover:text-foreground hover:underline"
-                  onClick={() => setView("weather")}
-                >
-                  {profile.city}
-                </button>
-              </>
-            ) : null}
-          </p>
-          <div className="mt-5">
-            <WeatherBody />
-          </div>
-        </>
-      );
-    },
+    weather: () => <WeatherBody />,
     agenda: () => <AgendaBody />,
     quote: () => <QuoteBody />,
     finance: () => <FinancePeek />,
@@ -256,9 +221,9 @@ function DashShell({
     ...(floatRow && e.float ? [{ id: "float", group: "float" as const, row: floatRow, node: <FloatBtn kind={e.float} /> }] : []),
   ];
   return (
-    <Card data-dash={id} data-arrange={arrange ? "" : undefined} className={cn("@container", className)} {...rest}>
+    <Card data-dash={id} data-arrange={arrange ? "" : undefined} className={cn("@container overflow-hidden", className)} {...rest}>
       <TitleBar
-        className={cn("mt-1 pl-4 pr-2", arrange && "cursor-grab touch-none active:cursor-grabbing")}
+        className={cn("border-b border-border/40 pl-4 pr-2", arrange && "cursor-grab touch-none active:cursor-grabbing")}
         title={label}
         titleProps={arrange ? { title: "Drag to rearrange" } : undefined}
         onPointerDown={arrange ? (ev) => !(ev.target as HTMLElement).closest("button,[data-no-drag]") && onGrab(ev) : undefined}
@@ -268,7 +233,7 @@ function DashShell({
         phone={phone}
         compact={compact}
       />
-      <div className="px-4 pb-4 pt-1">{children}</div>
+      <div className="px-4 py-3">{children}</div>
     </Card>
   );
 }

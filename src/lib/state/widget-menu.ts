@@ -39,14 +39,35 @@ export const SHELL_ACTIONS: Record<MenuAction, () => void> = {
   "unfloat-all": () => useAtrium.getState().unpinAllNotes(),
 };
 
-/** Group 2: the widget's own view switches (Seconds, Show cities…), shared by cards and floats. */
+/** Group 2: the widget's own view switches (Seconds, Show cities, Calendar Day/Week/Month, Finance Watch News…). */
 export function useViewRows(id: string): MenuRow[] {
   const prefs = useAtrium((s) => s.dashPrefs);
   const setOpt = useAtrium((s) => s.setWidgetOpt);
   if (!hasWidgetOptions(id)) return [];
-  const opts = widgetOpts(prefs, id) as Record<string, boolean>;
+  const opts = widgetOpts(prefs, id) as Record<string, unknown>;
   const rows = WIDGET_OPTION_ROWS[id] as { key: string; label: string }[];
-  return rows.map((r) => ({ label: r.label, checked: opts[r.key] === true, onSelect: () => setOpt(id, r.key as never, !opts[r.key]) }));
+  const boolRows: MenuRow[] = rows.map((r) => ({
+    label: r.label,
+    checked: opts[r.key] === true,
+    onSelect: () => setOpt(id, r.key as never, (!opts[r.key]) as never),
+  }));
+  if (id === "calendar") {
+    const cur = (opts.mode as string) || "auto";
+    const modeRows: MenuRow[] = (
+      [
+        ["auto", "View: Auto"],
+        ["day", "View: Day"],
+        ["week", "View: Week"],
+        ["month", "View: Month"],
+      ] as const
+    ).map(([mode, label]) => ({
+      label,
+      checked: cur === mode,
+      onSelect: () => setOpt("calendar", "mode", mode),
+    }));
+    return [...modeRows, ...boolRows];
+  }
+  return boolRows;
 }
 
 /** The dashboard card ⋯, built from the registry (§5 order). */

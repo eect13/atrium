@@ -110,7 +110,7 @@ export function NotesView() {
             type="button"
             aria-label={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
             title={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
-            className="size-11 rounded-md border border-border"
+            className="size-11 rounded-md border border-border ring-1 ring-inset ring-black/10 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ background: c }}
             onClick={() => spawn(c)}
           />
@@ -141,7 +141,7 @@ export function NotesView() {
           <p className="p-8 text-sm text-muted-foreground sm:col-span-2 xl:col-span-3">
             {notes.length
               ? "Pinned notes are floating on the desktop. Pick a color for a new one."
-              : "Pick a paper color — white and gray first, or the wheel."}
+              : "Pick a paper color — refined neutrals or soft sticky tints, or open the custom picker."}
           </p>
         )}
       </div>
@@ -240,10 +240,10 @@ function BoardNote({
       style={{ backgroundColor: note.color, color: ink }}
     >
       <header
-        className="group/bar relative z-[2] flex h-11 shrink-0 cursor-grab touch-none items-center gap-1 border-b border-current/10 px-1 active:cursor-grabbing"
+        className="group/bar relative z-[2] flex h-11 shrink-0 cursor-grab touch-none items-center gap-1 border-b border-current/15 px-1 active:cursor-grabbing"
         onPointerDown={drag}
       >
-        <span className="min-w-0 grow truncate px-1.5 text-xs font-semibold opacity-80">{noteTitle(note)}</span>
+        <span className="min-w-0 grow truncate px-1.5 text-xs font-semibold opacity-90">{noteTitle(note)}</span>
         <NoteTools
           ink={ink}
           color={note.color}

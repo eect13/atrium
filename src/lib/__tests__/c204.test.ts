@@ -140,7 +140,7 @@ test("C204 migration: bands/freeBusy dropped, seconds off by default, look norma
   assert.equal("freeBusy" in WIDGET_DEFAULTS.calendar, false);
   assert.equal(WIDGET_DEFAULTS.clock.seconds, false);
   assert.ok(!WIDGET_OPTION_ROWS.clock.some((r) => (r.key as string) === "bands"));
-  assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { bands: false, seconds: true }, calendar: { freeBusy: false } } }), { widgets: { clock: { seconds: true }, calendar: {} } });
+  assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { bands: false, seconds: true }, calendar: { freeBusy: false } } }), { widgets: { clock: { seconds: true } } });
   const p = normalizeDashPrefs({ widgets: {}, look: { clockStyle: "analog", compact: true, deskOpacity: 10, deskSnap: "nope" } });
   assert.deepEqual(p.look, { clockStyle: "analog", compact: true, deskOpacity: 40 });
   assert.deepEqual(widgetLook(undefined), { clockStyle: "digital", compact: false, deskOpacity: 86, deskSnap: "off", deskNew: { lock: false, behind: false, frame: false } });

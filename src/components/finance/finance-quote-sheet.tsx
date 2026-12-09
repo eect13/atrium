@@ -25,6 +25,7 @@ import { isPseiItem } from "@/lib/finance/yahoo";
 import { onExternalAnchorClick } from "@/lib/core/http";
 import { parseNum, volLabel } from "./finance-market-bits";
 import { PeerStrip } from "./finance-tape";
+import { MetricTip } from "./finance-glossary";
 
 export function RelatedNews({ item }: { item: WatchItem }) {
   const issuer = issuerDisplay(item);
@@ -147,7 +148,9 @@ export function WeightingCard() {
   const stamped = asOf.replace(/(\d{4})-(\d{2})-(\d{2})/, (_, y, mo, d) => `${Number(d)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(mo) - 1]} ${y}`);
   return (
     <div className="rounded-lg bg-muted p-4">
-      <p className="text-xs uppercase tracking-widest text-muted-foreground">Weighting</p>
+      <p className="text-xs uppercase tracking-widest text-muted-foreground">
+        <MetricTip term="Weighting" label="Weighting" />
+      </p>
       <p className="mt-2 text-sm">Free-float market-cap of 30 · {PSEI_FORMULA}</p>
       <p className="mt-1 text-xs text-muted-foreground">
         Official PSEi weights as of {stamped}
@@ -267,12 +270,17 @@ export function QuoteSheet({
       {showVol && volLabel(row.q) ? <p className="text-sm text-muted-foreground">{volLabel(row.q)}</p> : null}
       <RelatedNews item={row.item} />
       <div className="rounded-lg bg-muted p-4">
-        <p className="text-xs uppercase tracking-widest text-muted-foreground">CFA desk</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">
+            <MetricTip term="CfaDesk" label="CFA desk" />
+          </p>
+          <span className="text-[11px] text-muted-foreground">Hover or tap any term</span>
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">{note.cfaMethod}</p>
         {statsQ.data?.source ? (
           <p className="mt-1 text-xs text-muted-foreground">PE / P/B / yield from the public tape. Bank ratios last reported.</p>
         ) : null}
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {(
             [
               ["PE", note.metrics.pe],
@@ -294,16 +302,19 @@ export function QuoteSheet({
             .filter(([k, v]) => v !== "—" || (k !== "ROE" && k !== "NIM" && k !== "NPL" && k !== "CET1" && k !== "RSI" && k !== "52w chg" && k !== "SMA50"))
             .map(([k, v]) => (
             <div key={k}>
-              <p className="text-xs uppercase tracking-widest text-muted-foreground">{k}</p>
-              <p className="text-sm tabular-nums">{v}</p>
+              <p className="text-xs uppercase tracking-widest text-muted-foreground">
+                <MetricTip term={k} label={k} />
+              </p>
+              <p className="mt-0.5 text-sm font-medium tabular-nums">{v}</p>
             </div>
           ))}
         </div>
         {row.item.kind === "stock" || row.item.kind === "global" ? (
           <p className="mt-3 text-xs text-muted-foreground">
+            <MetricTip term="IndexLink" label="Index link" className="mr-1.5 text-foreground/80" />
             {nameLink
               ? `Spark r ${nameLink.r.toFixed(2)} · β ${nameLink.beta.toFixed(2)} vs ${indexLabel ?? "the home index"} (${sparkLabel}, ${nameLink.n} pts). Delayed path, not a hedge.`
-              : `Index link waits on a real spark vs ${indexLabel ?? "the home index"} — session wobble is not a beta.`}
+              : `Waits on a real spark vs ${indexLabel ?? "the home index"} — session wobble is not a beta.`}
           </p>
         ) : null}
         {(
@@ -367,16 +378,20 @@ export function QuoteSheet({
           })()}
         </div>
         <div className="rounded-lg bg-muted p-4">
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Levels</p>
-          <p className="mt-2 text-sm">S {note.support}</p>
-          <p className="text-sm">P {note.pivot}</p>
-          <p className="text-sm">R {note.resistance}</p>
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">
+            <MetricTip term="Levels" label="Key levels" />
+          </p>
+          <p className="mt-2 text-sm tabular-nums">Support {note.support}</p>
+          <p className="text-sm tabular-nums">Pivot {note.pivot}</p>
+          <p className="text-sm tabular-nums">Resistance {note.resistance}</p>
           <p className="mt-1 text-xs text-muted-foreground">{note.rangePos}</p>
         </div>
       </div>
       <div className="rounded-lg bg-muted p-4">
         <div className="flex items-baseline justify-between gap-3">
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Standpoint</p>
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">
+            <MetricTip term="Standpoint" label="Standpoint" />
+          </p>
           <p className="text-sm font-medium">{note.bias}</p>
         </div>
         <p className="mt-2 text-sm">{note.thesis[0]}</p>

@@ -521,15 +521,28 @@ export function catMark(cat: string) {
 }
 
 export const NOTE_COLORS = [
+  // Refined monochrome (all >= 14:1 WCAG AAA)
   "#ffffff",
-  "#f3f3f3",
-  "#e7e7e7",
-  "#cfd2d6",
-  "#9aa0a6",
-  "#2c2d30",
+  "#f6f1e6",
+  "#e9edf2",
+  "#222428",
+  // Classic tinted sticky paper (all >= 14:1 WCAG AAA)
+  "#fef3c7",
+  "#dcfce7",
+  "#e0f2fe",
+  "#ede9fe",
 ];
-/** Card 228 B12: spoken names for NOTE_COLORS (same order), so each swatch has its own label. */
-export const NOTE_COLOR_NAMES = ["white", "light grey", "silver", "grey", "slate", "charcoal"] as const;
+/** Spoken names for NOTE_COLORS (same order), so each swatch has its own accessible label. */
+export const NOTE_COLOR_NAMES = [
+  "crisp white",
+  "warm paper",
+  "cool mist",
+  "charcoal",
+  "soft butter",
+  "sage mist",
+  "sky tint",
+  "lavender",
+] as const;
 
 /** Normalize a CSS color to `#rrggbb`. */
 export function hexColor(raw: string): string {
@@ -602,12 +615,33 @@ function relLum(raw: string): number {
   return 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
 }
 
-/** Body ink that holds contrast on a sticky-note paper color: whichever ink contrasts more. */
+const DARK_INK = "#161513";
+const LIGHT_INK = "#f8f7f3";
+
+/** WCAG contrast ratio between two hex colors (1..21). */
+export function contrastRatio(a: string, b: string): number {
+  const la = relLum(a);
+  const lb = relLum(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Body ink that holds maximum contrast on a sticky-note paper color. */
 export function inkOnPaper(raw: string): string {
-  const y = relLum(raw);
-  const dark = (y + 0.05) / (relLum("#1c1b16") + 0.05);
-  const light = (relLum("#f6f3ea") + 0.05) / (y + 0.05);
-  return dark >= light ? "#1c1b16" : "#f6f3ea";
+  const dark = contrastRatio(raw, DARK_INK);
+  const light = contrastRatio(raw, LIGHT_INK);
+  return dark >= light ? DARK_INK : LIGHT_INK;
+}
+
+/** True when a paper color uses light ink (dark card background). */
+export function isDarkPaper(raw: string): boolean {
+  return inkOnPaper(raw) === LIGHT_INK;
+}
+
+/** Contrast ratio of the chosen ink on a sticky-note paper color. */
+export function noteContrastRatio(raw: string): number {
+  return contrastRatio(raw, inkOnPaper(raw));
 }
 
 /** Month grid for the calendar and the floating month peek. */

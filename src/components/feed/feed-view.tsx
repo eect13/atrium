@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
-import { Rss, Search } from "lucide-react";
+import { Bookmark, BookmarkCheck, EyeOff, Rss, Search } from "lucide-react";
 import { FloatBtn } from "@/components/floats/desk-chrome";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { groupItems } from "@/lib/core/menu-groups";
@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { onExternalAnchorClick } from "@/lib/core/http";
+import { uid } from "@/lib/core/format";
 import { tagStory } from "@/lib/feed/headline";
-import { FEED_ALL, feedDigest, feedSummary, interestStock, interestSuggestions, storiesFor, storyKey, type StockRef } from "@/lib/feed/feed";
+import { FEED_ALL, feedDigest, feedSummary, interestStock, interestSuggestions, storiesFor, storyKey, withHub, withoutHub, type StockRef } from "@/lib/feed/feed";
 import { fetchRelatedStories, stockNewsKey } from "@/lib/finance/research";
 import { useAtrium } from "@/lib/state/store";
 import { WATCH_CATALOG, type NewsItem } from "@/lib/core/types";
@@ -104,17 +105,57 @@ export function FeedView({
   };
   const setOpen = (h: Exclude<Hook, null>) => (v: boolean) => setHook(v ? h : null);
 
+  const savedUrls = useMemo(() => new Set(prefs.hub.map((h) => h.url)), [prefs.hub]);
+
+  function toggleSaveStory(n: NewsItem) {
+    const hit = prefs.hub.find((h) => h.url === n.link);
+    if (hit) {
+      updateFeed((f) => withoutHub(f, hit.id));
+      toast("Removed from Saved");
+      return;
+    }
+    const id = uid();
+    updateFeed((f) =>
+      withHub(f, {
+        id,
+        url: n.link,
+        title: n.title,
+        src: n.src,
+        at: new Date().toISOString(),
+        topic: interest !== FEED_ALL ? interest : undefined,
+        stockOf,
+      }),
+    );
+    toast("Saved", { action: { label: "Undo", onClick: () => updateFeed((f) => withoutHub(f, id)) } });
+  }
+
+  function hideStory(n: NewsItem) {
+    updateFeed((f) => ({
+      ...f,
+      hidden: f.hidden.includes(n.link) ? f.hidden : [n.link, ...f.hidden].slice(0, 200),
+    }));
+    toast("Story hidden", {
+      action: {
+        label: "Undo",
+        onClick: () => updateFeed((f) => ({ ...f, hidden: f.hidden.filter((u) => u !== n.link) })),
+      },
+    });
+  }
+
+  const stockFailed = Boolean(stock && stockNews.isError && !shown.length);
   const emptyCopy = error
     ? errorMessage || "Couldn’t reach those sources."
-    : q
-      ? `No stories matching “${q}”.`
-      : stock
-        ? stockNews.isFetching
-          ? `Looking for stories about ${stock.label}…`
-          : `No stories about ${stock.label} yet — unrelated headlines stay out.`
-        : interest !== FEED_ALL
-          ? `No stories for ${interest} yet. Pick All or edit the interest.`
-        : "No stories from the sources on. Try another source or Refresh.";
+    : stockFailed
+      ? `Couldn’t load stories about ${stock!.label}.`
+      : q
+        ? `No stories matching “${q}”.`
+        : stock
+          ? stockNews.isFetching
+            ? `Looking for stories about ${stock.label}…`
+            : `No stories about ${stock.label} yet — unrelated headlines stay out.`
+          : interest !== FEED_ALL
+            ? `No stories for ${interest} yet. Pick All or edit the interest.`
+          : "No stories from the sources on. Try another source or Refresh.";
 
   const roomy = prefs.comfortableDensity !== false;
   const storyGap = roomy ? "space-y-3" : "space-y-1.5";
@@ -252,46 +293,102 @@ export function FeedView({
               return (
                 <div className="mb-3 flex flex-wrap gap-2" aria-label="Matching topics and sources">
                   {topics.map((i) => (
-                    <span key={`int-${i}`} className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
+                    <button
+                      key={`int-${i}`}
+                      type="button"
+                      className="min-h-8 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      onClick={() => {
+                        updateFeed((p) => ({ ...p, interest: i }));
+                        setNewsQuery("");
+                      }}
+                    >
                       Topic · {i}
-                    </span>
+                    </button>
                   ))}
                   {sources.map((s) => (
-                    <span key={`src-${s}`} className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
+                    <button
+                      key={`src-${s}`}
+                      type="button"
+                      className="min-h-8 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                      onClick={() => setNewsQuery(s)}
+                    >
                       Source · {s}
-                    </span>
+                    </button>
                   ))}
                 </div>
               );
             })()}
             {hero ? (
               <div className={`grid md:grid-cols-[1.4fr_1fr] ${gridGap}`}>
-                <a
-                  href={hero.link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={onExternalAnchorClick}
-                  className={`flex flex-col justify-end rounded-xl bg-card shadow-[var(--shadow-border)] ${roomy ? "min-h-44 p-5" : "min-h-36 p-4"}`}
-                >
-                  <StoryTag tag={tagStory(hero)} />
-                  <h4 className={`font-display mt-2 font-medium leading-snug tracking-tight ${roomy ? "text-2xl" : "text-xl"}`}>{hero.title}</h4>
-                  {hero.desc ? <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{hero.desc}</p> : null}
-                  <SourceLine n={hero} className="mt-3 text-xs text-muted-foreground" />
-                </a>
+                <article className={`flex flex-col justify-between rounded-xl bg-card shadow-[var(--shadow-border)] ${roomy ? "min-h-44 p-5" : "min-h-36 p-4"}`}>
+                  <a
+                    href={hero.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={onExternalAnchorClick}
+                    className="block flex-1"
+                  >
+                    <StoryTag tag={tagStory(hero)} />
+                    <h4 className={`font-display mt-2 font-medium leading-snug tracking-tight hover:underline ${roomy ? "text-2xl" : "text-xl"}`}>{hero.title}</h4>
+                    {hero.desc ? <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{hero.desc}</p> : null}
+                  </a>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <SourceLine n={hero} className="min-w-0 text-xs text-muted-foreground" />
+                    <div className="flex shrink-0 items-center">
+                      <button
+                        type="button"
+                        aria-pressed={savedUrls.has(hero.link)}
+                        aria-label={savedUrls.has(hero.link) ? `Saved: ${hero.title}` : `Save ${hero.title}`}
+                        className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => toggleSaveStory(hero)}
+                      >
+                        {savedUrls.has(hero.link) ? <BookmarkCheck className="size-4 text-foreground" aria-hidden /> : <Bookmark className="size-4" aria-hidden />}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Hide ${hero.title}`}
+                        className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => hideStory(hero)}
+                      >
+                        <EyeOff className="size-4" aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                </article>
                 <div className={storyGap}>
                   {rest.slice(0, 4).map((n, i) => (
-                    <a
-                      key={storyKey(n, i)}
-                      href={n.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={onExternalAnchorClick}
-                      className={`block border-b border-border ${storyPad}`}
-                    >
-                      <StoryTag tag={tagStory(n)} />
-                      <span className="mt-1 block text-sm leading-snug">{n.title}</span>
-                      <SourceLine n={n} className="mt-1 text-xs text-muted-foreground" />
-                    </a>
+                    <article key={storyKey(n, i)} className={`flex items-start gap-2 border-b border-border ${storyPad}`}>
+                      <a
+                        href={n.link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={onExternalAnchorClick}
+                        className="min-w-0 flex-1"
+                      >
+                        <StoryTag tag={tagStory(n)} />
+                        <span className="mt-1 block text-sm leading-snug hover:underline">{n.title}</span>
+                        <SourceLine n={n} className="mt-1 text-xs text-muted-foreground" />
+                      </a>
+                      <div className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          aria-pressed={savedUrls.has(n.link)}
+                          aria-label={savedUrls.has(n.link) ? `Saved: ${n.title}` : `Save ${n.title}`}
+                          className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => toggleSaveStory(n)}
+                        >
+                          {savedUrls.has(n.link) ? <BookmarkCheck className="size-3.5 text-foreground" aria-hidden /> : <Bookmark className="size-3.5" aria-hidden />}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Hide ${n.title}`}
+                          className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => hideStory(n)}
+                        >
+                          <EyeOff className="size-3.5" aria-hidden />
+                        </button>
+                      </div>
+                    </article>
                   ))}
                 </div>
               </div>
@@ -313,11 +410,11 @@ export function FeedView({
                   ))}
                 </div>
               </div>
-            ) : onCount || items.length ? (
+            ) : onCount || items.length || stockFailed ? (
               <div>
                 <p className="text-sm text-muted-foreground">{emptyCopy}</p>
-                {error ? (
-                  <Button className="mt-3 min-h-11" variant="outline" onClick={onRefresh}>
+                {error || stockFailed ? (
+                  <Button className="mt-3 min-h-11" variant="outline" onClick={() => (stockFailed ? void stockNews.refetch() : onRefresh())}>
                     Retry
                   </Button>
                 ) : null}
@@ -326,19 +423,44 @@ export function FeedView({
             {rest.length > 4 ? (
               <div className={`mt-4 grid sm:grid-cols-2 xl:grid-cols-3 ${restGap}`}>
                 {rest.slice(4).map((n, i) => (
-                  <a
+                  <article
                     key={storyKey(n, i + 4)}
-                    href={n.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={onExternalAnchorClick}
                     className={`flex flex-col rounded-lg bg-card shadow-[var(--shadow-border)] ${cardMin} ${cardPad}`}
                   >
-                    <StoryTag tag={tagStory(n)} />
-                    <h4 className="mt-2 text-sm font-medium leading-snug">{n.title}</h4>
-                    <p className="mt-2 line-clamp-3 grow text-xs text-muted-foreground">{n.desc}</p>
-                    <SourceLine n={n} />
-                  </a>
+                    <a
+                      href={n.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={onExternalAnchorClick}
+                      className="flex flex-1 flex-col"
+                    >
+                      <StoryTag tag={tagStory(n)} />
+                      <h4 className="mt-2 text-sm font-medium leading-snug hover:underline">{n.title}</h4>
+                      <p className="mt-2 line-clamp-3 grow text-xs text-muted-foreground">{n.desc}</p>
+                    </a>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <SourceLine n={n} />
+                      <div className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          aria-pressed={savedUrls.has(n.link)}
+                          aria-label={savedUrls.has(n.link) ? `Saved: ${n.title}` : `Save ${n.title}`}
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => toggleSaveStory(n)}
+                        >
+                          {savedUrls.has(n.link) ? <BookmarkCheck className="size-3.5 text-foreground" aria-hidden /> : <Bookmark className="size-3.5" aria-hidden />}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Hide ${n.title}`}
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => hideStory(n)}
+                        >
+                          <EyeOff className="size-3.5" aria-hidden />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
                 ))}
               </div>
             ) : null}

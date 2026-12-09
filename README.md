@@ -2,7 +2,7 @@
 
 Local-first personal command center for **Windows Desktop** (Tauri 2) and **Android** (arm64 APK). Clock, tape currency, and market books are independent settings. All personal data stays on your device (`atrium.v1`, mirrored atomically to local app data on desktop).
 
-**Version 1.3.0**
+**Version 1.4.0**
 
 ## Look
 

@@ -201,7 +201,7 @@ export function NoteEditor({
         disabled={drawing}
         value={note.title ?? ""}
         className={cn(
-          "w-full shrink-0 bg-transparent px-3 pb-0.5 pt-1 text-sm font-semibold leading-snug outline-none placeholder:opacity-40",
+          "w-full shrink-0 bg-transparent px-3 pb-0.5 pt-1 text-sm font-semibold leading-snug outline-none placeholder:text-current placeholder:opacity-65",
           drawing && "pointer-events-none",
         )}
         style={{ color: ink }}
@@ -279,7 +279,7 @@ export function NoteFormat({
   return (
     <div
       className={cn(
-        "relative z-[4] flex flex-wrap items-center gap-0.5 border-t border-current/10 px-1 pt-0.5",
+        "relative z-[4] flex flex-wrap items-center gap-0.5 border-t border-current/15 px-1 py-0.5",
         !docked && "note-format-autohide shrink-0",
       )}
       style={{ color: ink }}
@@ -298,7 +298,7 @@ export function NoteFormat({
           <button
             type="button"
             aria-label={label}
-            className="flex size-8 items-center justify-center rounded-sm hover:bg-black/10"
+            className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10"
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               ensureBody(e.currentTarget);
@@ -313,7 +313,7 @@ export function NoteFormat({
         <button
           type="button"
           aria-label="Bullets"
-          className="flex size-8 items-center justify-center rounded-sm hover:bg-black/10"
+          className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             ensureBody(e.currentTarget);
@@ -327,7 +327,7 @@ export function NoteFormat({
         <button
           type="button"
           aria-label="Checklist"
-          className="flex size-8 items-center justify-center rounded-sm hover:bg-black/10"
+          className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             ensureBody(e.currentTarget);
@@ -338,7 +338,7 @@ export function NoteFormat({
         </button>
       </Tip>
       <Tip label="Add picture">
-        <label className="flex size-8 cursor-pointer items-center justify-center rounded-sm hover:bg-black/10">
+        <label className="flex size-8 cursor-pointer items-center justify-center rounded-sm hover:bg-current/10">
           <ImagePlus className="size-3.5" />
           <span className="sr-only">Add picture</span>
           <input
@@ -358,7 +358,7 @@ export function NoteFormat({
             type="button"
             aria-label={drawing ? "Stop drawing" : "Draw"}
             aria-pressed={drawing}
-            className={cn("flex size-8 items-center justify-center rounded-sm hover:bg-black/10", drawing && "bg-black/10")}
+            className={cn("flex size-8 items-center justify-center rounded-sm hover:bg-current/10", drawing && "bg-current/15")}
             onClick={() => onDraw?.()}
           >
             <Pencil className="size-3.5" />
@@ -367,21 +367,21 @@ export function NoteFormat({
       ) : null}
       {canDraw && canUndo ? (
         <Tip label="Undo stroke">
-          <button type="button" aria-label="Undo stroke" className="flex size-8 items-center justify-center rounded-sm hover:bg-black/10" onClick={onUndo}>
+          <button type="button" aria-label="Undo stroke" className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10" onClick={onUndo}>
             <Undo2 className="size-3.5" />
           </button>
         </Tip>
       ) : null}
       {canDraw && canRedo ? (
         <Tip label="Redo stroke">
-          <button type="button" aria-label="Redo stroke" className="flex size-8 items-center justify-center rounded-sm hover:bg-black/10" onClick={() => onRedo?.()}>
+          <button type="button" aria-label="Redo stroke" className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10" onClick={() => onRedo?.()}>
             <Redo2 className="size-3.5" />
           </button>
         </Tip>
       ) : null}
       {canDraw && canUndo ? (
         <Tip label="Clear drawing">
-          <button type="button" aria-label="Clear drawing" className="flex size-8 items-center justify-center rounded-sm hover:bg-black/10" onClick={onClear}>
+          <button type="button" aria-label="Clear drawing" className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10" onClick={onClear}>
             <Eraser className="size-3.5" />
           </button>
         </Tip>

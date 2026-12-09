@@ -8,12 +8,14 @@ import {
   ChevronLeft,
   Eye,
   EyeOff,
+  RefreshCw,
   Shuffle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import {
   addDays,
+  deskZone,
   eventCoversDay,
   fmtWhen,
   isoDate,
@@ -24,11 +26,13 @@ import {
   moneyQuote,
   noteTitle,
   pct,
+  relativeDesk,
 } from "@/lib/core/format";
 import { eventCatLabel, eventCatTagStyle } from "@/lib/calendar/event-cats";
 import { type SpanSegment } from "@/lib/calendar/span-layout";
 import { onExternalAnchorClick } from "@/lib/core/http";
 import { liquidEffect, sumToHome, toHomeCcy } from "@/lib/finance/books";
+import { fetchRelatedStories, type RelatedStory } from "@/lib/finance/research";
 import { sessionSpark, tapeSpark } from "@/lib/finance/sparks";
 import { mineCalId, visibleCalEvents } from "@/lib/calendar/google-cal";
 import { features } from "@/lib/core/features";
@@ -64,7 +68,46 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QuoteAttribution } from "@/components/quotes/quote-attribution";
 
 export function WeatherBody() {
-  return <WeatherGlance hours={6} days={5} />;
+  const profile = useAtrium((s) => s.profile);
+  const setView = useAtrium((s) => s.setView);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const z = deskZone();
+  return (
+    <div>
+      <p className="font-display text-2xl font-medium tracking-tight">
+        {now.toLocaleDateString(z.locale, {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          timeZone: z.tz,
+        })}
+      </p>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        {now.toLocaleDateString(z.locale, { year: "numeric", timeZone: z.tz })}
+        {` · ${(profile.tz || z.tz).split("/").pop()?.replace(/_/g, " ")}`}
+        {profile.city.trim() ? (
+          <>
+            {" · "}
+            <button
+              type="button"
+              data-no-drag
+              className="hover:text-foreground hover:underline"
+              onClick={() => void openInAtrium("weather", setView)}
+            >
+              {profile.city}
+            </button>
+          </>
+        ) : null}
+      </p>
+      <div className="mt-4">
+        <WeatherGlance hours={6} days={5} />
+      </div>
+    </div>
+  );
 }
 
 export function AgendaBody() {
@@ -93,12 +136,12 @@ export function AgendaBody() {
     );
   }
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-border/60">
       {today.map((e) => (
         <button
           key={e.id}
           type="button"
-          className="flex min-h-11 w-full items-start gap-3 text-left"
+          className="flex min-h-11 w-full items-start gap-3 py-2 text-left first:pt-0 last:pb-0"
           onClick={() => void openInAtrium("calendar", setView)}
           aria-label={`${e.title}, ${eventCatLabel(eventCats, e.cat)}`}
         >
@@ -240,8 +283,148 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
   );
 }
 
+type WatchHeadline = RelatedStory & { ticker: string };
+
+function WatchNewsBody({ watch, onOpenMarkets }: { watch: WatchItem[]; onOpenMarkets: () => void }) {
+  const sample = useMemo(() => watch.slice(0, 5), [watch]);
+  const key = sample.map((w) => w.symbol).join(",");
+  const q = useQuery<WatchHeadline[]>({
+    queryKey: ["watch-news", key],
+    enabled: sample.length > 0,
+    staleTime: 10 * 60_000,
+    gcTime: 60 * 60_000,
+    retry: 1,
+    queryFn: async () => {
+      const results = await Promise.allSettled(
+        sample.map(async (item) => {
+          const data = await fetchRelatedStories({ data: item });
+          return [...data.facts, ...data.rumors, ...data.earlier]
+            .slice(0, 4)
+            .map((s) => ({ ...s, ticker: item.label }));
+        }),
+      );
+      const seen = new Set<string>();
+      const rows: WatchHeadline[] = [];
+      for (const r of results) {
+        if (r.status !== "fulfilled") continue;
+        for (const s of r.value) {
+          if (!s.link || seen.has(s.link)) continue;
+          seen.add(s.link);
+          rows.push(s);
+        }
+      }
+      return rows
+        .toSorted((a, b) => (Date.parse(b.date || "") || 0) - (Date.parse(a.date || "") || 0))
+        .slice(0, 8);
+    },
+  });
+
+  if (!sample.length) {
+    return (
+      <button
+        type="button"
+        data-no-drag
+        className="min-h-11 text-left text-sm text-muted-foreground hover:text-foreground"
+        onClick={onOpenMarkets}
+      >
+        Watch a ticker in Markets to read its headlines here.
+      </button>
+    );
+  }
+
+  if (q.isPending && !q.data) {
+    return (
+      <div className="space-y-2.5" aria-busy>
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="space-y-1">
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-4 w-full" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (q.isError && !q.data?.length) {
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">Couldn’t load watched stock news.</p>
+        <button
+          type="button"
+          data-no-drag
+          className="inline-flex min-h-11 items-center text-xs underline"
+          onClick={() => void q.refetch()}
+        >
+          Retry news
+        </button>
+      </div>
+    );
+  }
+
+  const stories = q.data ?? [];
+  if (!stories.length) {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">No recent headlines for watched tickers.</p>
+        <button
+          type="button"
+          data-no-drag
+          aria-label="Refresh watched stock news"
+          className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => void q.refetch()}
+        >
+          <RefreshCw className={cn("size-3.5", q.isFetching && "animate-spin")} aria-hidden />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
+          {sample.map((w) => w.label).join(" · ")}
+        </p>
+        <button
+          type="button"
+          data-no-drag
+          aria-label="Refresh watched stock news"
+          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => void q.refetch()}
+        >
+          <RefreshCw className={cn("size-3.5", q.isFetching && "animate-spin")} aria-hidden />
+        </button>
+      </div>
+      <div className="divide-y divide-border/60">
+        {stories.map((s) => (
+          <a
+            key={`${s.ticker}-${s.link}`}
+            href={s.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-no-drag
+            onClick={onExternalAnchorClick}
+            className="block py-2 first:pt-1 last:pb-0 hover:text-foreground"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
+                {s.ticker}
+              </span>
+              <span className="truncate">
+                {s.src}
+                {s.date ? ` · ${relativeDesk(s.date)}` : ""}
+              </span>
+            </div>
+            <p className="mt-1 line-clamp-2 text-sm leading-snug hover:underline">{s.title}</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function FinancePeek() {
-  const { txs, accounts, watch, books, setBooks, setView, setBoardFocus, setMarketPrefs, marketPrefs } = useAtrium(
+  const { txs, accounts, watch, books, setBooks, setView, setBoardFocus, setMarketPrefs, marketPrefs, dashPrefs, setWidgetOpt } = useAtrium(
     useShallow((s) => ({
       txs: s.txs,
       accounts: s.accounts,
@@ -252,8 +435,12 @@ export function FinancePeek() {
       setBoardFocus: s.setBoardFocus,
       setMarketPrefs: s.setMarketPrefs,
       marketPrefs: s.marketPrefs,
+      dashPrefs: s.dashPrefs,
+      setWidgetOpt: s.setWidgetOpt,
     })),
   );
+  const finOpts = widgetOpts(dashPrefs, "finance");
+  const showWatchNews = finOpts.watchNews;
   const prefix = isoMonth();
   const mask = Boolean(books.mask);
   const home = books.currency ?? "PHP";
@@ -266,6 +453,14 @@ export function FinancePeek() {
       const n = toHomeCcy(Math.abs(liquidEffect(t)), acc?.currency ?? home, home, fx);
       return s + (n ?? 0);
     }, 0);
+  const income = txs
+    .filter((t) => t.date.startsWith(prefix) && liquidEffect(t) > 0)
+    .reduce((s, t) => {
+      const acc = accounts.find((a) => a.id === t.accountId);
+      const n = toHomeCcy(liquidEffect(t), acc?.currency ?? home, home, fx);
+      return s + (n ?? 0);
+    }, 0);
+  const net = income - spent;
   const liquid = sumToHome(
     accounts.map((a) => ({ amount: a.balance, currency: a.currency ?? home })),
     home,
@@ -288,99 +483,158 @@ export function FinancePeek() {
     return out.slice(0, booksOn ? 6 : 8);
   }, [watch, booksOn]);
 
+  const openMarketsWatcher = () => {
+    setMarketPrefs({ home: "markets", tab: "watcher" });
+    void openInAtrium("finance", setView);
+  };
+
   return (
     <div>
-      {booksOn ? (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">On hand</p>
+      {marketsOn ? (
+        <div className="mb-3 flex items-center justify-between gap-2" data-no-drag>
+          <div role="radiogroup" aria-label="Finance widget view" className="inline-flex rounded-lg bg-muted p-0.5">
+            {(
+              [
+                [false, "Overview"],
+                [true, "Watch News"],
+              ] as const
+            ).map(([isNews, label]) => (
+              <button
+                key={label}
+                type="button"
+                role="radio"
+                aria-checked={showWatchNews === isNews}
+                className={cn(
+                  "min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  showWatchNews === isNews ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setWidgetOpt("finance", "watchNews", isNews)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {booksOn && !showWatchNews ? (
             <button
               type="button"
-              className="inline-flex size-11 items-center justify-center text-muted-foreground hover:text-foreground"
+              className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               aria-label={mask ? "Show balances" : "Hide balances"}
               aria-pressed={mask}
               onClick={() => setBooks({ mask: !mask })}
             >
               {mask ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
-          </div>
-          <button
-            type="button"
-            className="block w-full text-left"
-            onClick={() => {
-              setMarketPrefs({ home: "books" });
-              void openInAtrium("finance", setView);
-            }}
-          >
-            <p className="font-display text-3xl tabular-nums">{maskedMoney(liquid, mask, home)}</p>
-            <p className="mt-1 text-sm text-muted-foreground">Spent this month {maskedMoney(spent, mask, home)}</p>
-          </button>
-        </>
+          ) : null}
+        </div>
       ) : null}
-      {marketsOn ? (
-      <div className={cn("grid grid-cols-[3.25rem_minmax(0,1fr)_max-content] gap-x-3 gap-y-1", booksOn && "mt-4")} aria-busy={quotesPending || undefined}>
-        {peekWatch.length ? peekWatch.map((w) => {
-          const q = quotes[w.symbol] ?? quotes[w.id] ?? quotes[w.label];
-          const spark =
-            q?.spark && q.spark.length >= 2
-              ? q.spark
-              : tapeSpark(w.symbol, 90) ??
-                (q && Number.isFinite(q.price) ? sessionSpark(q.price, q.change, w.symbol) : undefined);
-          const ch = q?.change;
-          const up = (ch ?? 0) >= 0;
-          return (
-            <button
-              key={w.id}
-              type="button"
-              className="col-span-3 grid min-h-11 grid-cols-subgrid items-center text-left"
-              onClick={() => {
-                setMarketPrefs({ home: "markets", tab: "watcher" });
-                setBoardFocus(w.symbol);
-                void openInAtrium("finance", setView);
-              }}
-            >
-              <span className="font-mono text-sm text-muted-foreground">{w.label}</span>
-              {quotesPending && !q ? (
-                <Skeleton className="col-span-2 h-4 w-full" />
-              ) : (
-                <>
-                  {spark && spark.length >= 2 ? (
-                    <Spark values={spark} up={up} className="h-8 w-full min-w-0 sm:h-9" />
-                  ) : (
-                    <span />
-                  )}
-                  <span
-                    className={`whitespace-nowrap text-right tabular-nums text-sm ${ch == null ? "text-muted-foreground" : up ? "text-ok" : "text-destructive"}`}
+
+      {marketsOn && showWatchNews ? (
+        <WatchNewsBody watch={peekWatch} onOpenMarkets={openMarketsWatcher} />
+      ) : (
+        <>
+          {booksOn ? (
+            <>
+              {!marketsOn ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">Available balance</p>
+                  <button
+                    type="button"
+                    className="inline-flex size-11 items-center justify-center text-muted-foreground hover:text-foreground"
+                    aria-label={mask ? "Show balances" : "Hide balances"}
+                    aria-pressed={mask}
+                    onClick={() => setBooks({ mask: !mask })}
                   >
-                    {q ? moneyShort(q.price, q.ccy) : "—"}
-                    {q && ch != null ? ` ${pct(ch)}` : ""}
-                  </span>
-                </>
+                    {mask ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+              ) : (
+                <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">Available balance</p>
               )}
+              <button
+                type="button"
+                data-no-drag
+                className="mt-0.5 block w-full text-left"
+                onClick={() => {
+                  setMarketPrefs({ home: "books" });
+                  void openInAtrium("finance", setView);
+                }}
+              >
+                <p className="font-display text-3xl tabular-nums">{maskedMoney(liquid, mask, home)}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  This month: Spent {maskedMoney(spent, mask, home)}
+                  {" · "}
+                  <span className={cn("tabular-nums", !mask && (net > 0 ? "text-ok" : net < 0 ? "text-destructive" : ""))}>
+                    Net {mask ? "••••" : `${net >= 0 ? "+" : "−"}${maskedMoney(Math.abs(net), false, home)}`}
+                  </span>
+                </p>
+              </button>
+            </>
+          ) : null}
+          {marketsOn ? (
+          <div className={cn("grid grid-cols-[3.25rem_minmax(0,1fr)_max-content] gap-x-3 gap-y-1", booksOn && "mt-4 border-t border-border/60 pt-3")} aria-busy={quotesPending || undefined}>
+            {peekWatch.length ? peekWatch.map((w) => {
+              const q = quotes[w.symbol] ?? quotes[w.id] ?? quotes[w.label];
+              const spark =
+                q?.spark && q.spark.length >= 2
+                  ? q.spark
+                  : tapeSpark(w.symbol, 90) ??
+                    (q && Number.isFinite(q.price) ? sessionSpark(q.price, q.change, w.symbol) : undefined);
+              const ch = q?.change;
+              const up = (ch ?? 0) >= 0;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  data-no-drag
+                  className="col-span-3 grid min-h-11 grid-cols-subgrid items-center text-left"
+                  onClick={() => {
+                    setMarketPrefs({ home: "markets", tab: "watcher" });
+                    setBoardFocus(w.symbol);
+                    void openInAtrium("finance", setView);
+                  }}
+                >
+                  <span className="font-mono text-sm text-muted-foreground">{w.label}</span>
+                  {quotesPending && !q ? (
+                    <Skeleton className="col-span-2 h-4 w-full" />
+                  ) : (
+                    <>
+                      {spark && spark.length >= 2 ? (
+                        <Spark values={spark} up={up} className="h-8 w-full min-w-0 sm:h-9" />
+                      ) : (
+                        <span />
+                      )}
+                      <span
+                        className={`whitespace-nowrap text-right tabular-nums text-sm ${ch == null ? "text-muted-foreground" : up ? "text-ok" : "text-destructive"}`}
+                      >
+                        {q ? moneyShort(q.price, q.ccy) : "—"}
+                        {q && ch != null ? ` ${pct(ch)}` : ""}
+                      </span>
+                    </>
+                  )}
+                </button>
+              );
+            }) : (
+              <button
+                type="button"
+                data-no-drag
+                className="col-span-3 min-h-11 text-left text-sm text-muted-foreground"
+                onClick={openMarketsWatcher}
+              >
+                Empty watcher — open Markets to add names.
+              </button>
+            )}
+          </div>
+          ) : null}
+          {marketsOn && markets.data?.gaps?.length ? (
+            <p className="mt-2 text-xs text-muted-foreground">{markets.data.gaps.join(" · ")} didn’t answer.</p>
+          ) : null}
+          {marketsOn && (markets.isError || markets.data?.failed || markets.data?.gaps?.length) ? (
+            <button type="button" className="mt-2 inline-flex min-h-11 items-center text-xs underline" onClick={() => void markets.refetch()}>
+              Retry prices
             </button>
-          );
-        }) : (
-          <button
-            type="button"
-            className="col-span-3 min-h-11 text-left text-sm text-muted-foreground"
-            onClick={() => {
-              setMarketPrefs({ home: "markets", tab: "watcher" });
-              void openInAtrium("finance", setView);
-            }}
-          >
-            Empty watcher — open Markets to add names.
-          </button>
-        )}
-      </div>
-      ) : null}
-      {marketsOn && markets.data?.gaps?.length ? (
-        <p className="mt-2 text-xs text-muted-foreground">{markets.data.gaps.join(" · ")} didn’t answer.</p>
-      ) : null}
-      {marketsOn && (markets.isError || markets.data?.failed || markets.data?.gaps?.length) ? (
-        <button type="button" className="mt-2 inline-flex min-h-11 items-center text-xs underline" onClick={() => void markets.refetch()}>
-          Retry prices
-        </button>
-      ) : null}
+          ) : null}
+        </>
+      )}
     </div>
   );
 }
@@ -414,21 +668,21 @@ export function NotesPeek() {
   const shown = notes.slice(0, 4);
   const more = notes.length - shown.length;
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-border/60">
       {shown.map((n) => (
         <button
           key={n.id}
           type="button"
           data-peek-note={n.id}
-          className="flex min-h-11 w-full items-center gap-3 text-left text-sm"
+          className="flex min-h-11 w-full items-center gap-3 text-left text-sm hover:text-foreground"
           onClick={() => openNote(n.id)}
         >
-          <span className="size-2 shrink-0 rounded-full" style={{ background: n.color }} />
+          <span className="size-2.5 shrink-0 rounded-full ring-1 ring-border" style={{ background: n.color }} />
           <span className="truncate">{noteTitle(n)}</span>
         </button>
       ))}
       {more > 0 ? (
-        <button type="button" className="min-h-11 text-sm text-muted-foreground hover:text-foreground" onClick={() => void openInAtrium("notes", useAtrium.getState().setView)}>
+        <button type="button" className="block min-h-11 w-full text-left text-xs text-muted-foreground hover:text-foreground" onClick={() => void openInAtrium("notes", useAtrium.getState().setView)}>
           +{more} more
         </button>
       ) : null}
@@ -511,14 +765,14 @@ export function NewsPeek({
     );
   }
   return (
-    <div className="space-y-3">
+    <div className="divide-y divide-border/60">
       {headlines.slice(0, 5).map((n) => {
         const age = storyAge(n.date);
         const desk = storyDesk(n);
         return (
-          <a key={`${n.src}-${n.link}-${n.title}`} href={n.link} target="_blank" rel="noopener noreferrer" onClick={onExternalAnchorClick} className="block">
-            <span className="text-xs uppercase tracking-[0.08em] text-muted-foreground">{tagStory(n)}</span>
-            <span className="mt-0.5 block text-sm leading-snug">{n.title}</span>
+          <a key={`${n.src}-${n.link}-${n.title}`} href={n.link} target="_blank" rel="noopener noreferrer" onClick={onExternalAnchorClick} className="block py-2 first:pt-0 last:pb-0">
+            <span className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{tagStory(n)}</span>
+            <span className="mt-0.5 block text-sm leading-snug hover:underline">{n.title}</span>
             <span className="text-xs text-muted-foreground">
               {n.src}
               {desk ? ` · ${desk}` : ""}
@@ -528,7 +782,7 @@ export function NewsPeek({
         );
       })}
       {missed.length ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="pt-2 text-xs text-muted-foreground">
           {missed.length === 1 ? `${missed[0]} didn’t answer.` : `${missed.length} sources didn’t answer.`}
         </p>
       ) : null}

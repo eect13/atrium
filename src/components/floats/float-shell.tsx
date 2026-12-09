@@ -24,12 +24,15 @@ import { WIDGET_LABEL } from "@/lib/core/types";
 
 const NEWS_SNAP = "atrium.news.snap";
 
-function readHeadlines(): NewsItem[] {
+function readNewsSnapshot(): { items: NewsItem[]; missed: string[] } {
   try {
-    const raw = JSON.parse(localStorage.getItem(NEWS_SNAP) ?? "null") as { items?: NewsItem[] };
-    return Array.isArray(raw?.items) ? raw.items : [];
+    const raw = JSON.parse(localStorage.getItem(NEWS_SNAP) ?? "null") as { items?: NewsItem[]; missed?: string[] };
+    return {
+      items: Array.isArray(raw?.items) ? raw.items : [],
+      missed: Array.isArray(raw?.missed) ? raw.missed : [],
+    };
   } catch {
-    return [];
+    return { items: [], missed: [] };
   }
 }
 
@@ -47,13 +50,13 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   );
   const [drawing, setDrawing] = useState(false);
   const pinnedTop = useAtrium((s) => (kind === "note" ? s.notes.find((n) => n.id === id)?.onTop : s.windows.find((w) => w.id === id)?.onTop) === true);
-  const [headlines, setHeadlines] = useState(readHeadlines);
+  const [newsSnap, setNewsSnap] = useState(readNewsSnapshot);
   const inkRedo = useInkRedo();
   const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === NEWS_SNAP || e.key === null) setHeadlines(readHeadlines());
+      if (e.key === NEWS_SNAP || e.key === null) setNewsSnap(readNewsSnapshot());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -224,7 +227,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
       >
         <TitleBar
           desk
-          className={cn("px-2 pl-4", !win.locked && "cursor-grab active:cursor-grabbing")}
+          className={cn("border-b border-border/40 px-2 pl-4", !win.locked && "cursor-grab active:cursor-grabbing")}
           title={WIDGET_LABEL[win.kind]}
           titleClassName={SHELL_REVEAL}
           titleProps={win.locked ? {} : { "data-tauri-drag-region": true }}
@@ -244,8 +247,8 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
             close: [{ label: "Close", onSelect: () => void dismiss(() => closeWindow(win.id)) }],
           }}
         />
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <WidgetBody kind={win.kind} headlines={headlines} />
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+          <WidgetBody kind={win.kind} headlines={newsSnap.items} newsMissed={newsSnap.missed} />
         </div>
       </div>
     );

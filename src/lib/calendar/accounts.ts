@@ -127,6 +127,8 @@ const get = () => useCalAccounts.getState();
 const source = () => new GoogleSource();
 const online = () => (typeof navigator === "undefined" ? true : navigator.onLine !== false);
 
+export { parseGoogleOAuthJson } from "./google-oauth-json.ts";
+
 export function setGoogleOAuthConfig(clientId: string, clientSecret = "") {
   set({ googleClientId: clientId.trim(), googleClientSecret: clientSecret.trim() });
 }

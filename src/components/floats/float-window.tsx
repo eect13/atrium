@@ -203,8 +203,8 @@ export function FloatWindow({
         tabIndex={0}
         aria-label={`${title}: arrows move, Shift+arrows resize`}
         className={cn(
-          "group/bar cursor-grab touch-none px-2 pl-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing",
-          paper ? "" : "bg-card",
+          "group/bar cursor-grab touch-none border-b border-current/15 px-2 pl-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing",
+          paper ? "" : "border-border/40 bg-card",
         )}
         title={title}
         titleClassName={paper ? "text-current opacity-80" : undefined}
@@ -226,7 +226,7 @@ export function FloatWindow({
           if (next.w !== w || next.h !== h) onResize(next.w, next.h);
         }}
       />
-      <div className="scroll-auto min-h-0 flex-1 bg-inherit px-4 pb-4">{children}</div>
+      <div className="scroll-auto min-h-0 flex-1 bg-inherit px-4 py-3">{children}</div>
       {overlay}
       <ResizeHandles onCorner={(e, corner) => drag(e, corner)} />
     </article>

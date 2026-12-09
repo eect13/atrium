@@ -25,7 +25,7 @@ test("C228 B8/B12: Add note focuses the new note's title; swatches are named by 
   const s = read("src/components/notes/notes-view.tsx");
   assert.match(s, /addNote\(\{\s*id,[\s\S]*requestAnimationFrame\([\s\S]*\[data-note-id="\$\{id\}"\] input\[aria-label="Note title"\][\s\S]*\.focus\(\)/);
   assert.match(s, /aria-label=\{`Add \$\{NOTE_COLOR_NAMES\[i\]/);
-  assert.equal(new Set(read("src/lib/core/format.ts").match(/NOTE_COLOR_NAMES = \[([^\]]+)\]/)![1].split(",")).size, 6);
+  assert.equal(new Set(read("src/lib/core/format.ts").match(/NOTE_COLOR_NAMES = \[([\s\S]*?)\]/)![1].split(",").map((x) => x.trim()).filter(Boolean)).size, 8);
 });
 
 test("C228 P3 a11y: calendar rows, out-of-month contrast, finance name, ellipses", () => {

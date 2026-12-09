@@ -1,6 +1,6 @@
 {
   "name": "atrium",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Atrium — local-first personal command center for Windows and Android (atrium.v1).",
   "private": true,
   "sideEffects": false,

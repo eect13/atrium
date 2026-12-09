@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Palette, Plus } from "lucide-react";
-import { hexColor, hexToHsv, hsvToHex, NOTE_COLORS } from "@/lib/core/format";
+import { hexColor, hexToHsv, hsvToHex, NOTE_COLORS, NOTE_COLOR_NAMES, noteContrastRatio } from "@/lib/core/format";
 import { placePopover } from "@/lib/desktop/desk";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/core/utils";
 
-const PANEL_W = 220;
-const PANEL_H = 268;
+const PANEL_W = 228;
+const PANEL_H = 304;
 
 function ColorPanel({
   color,
@@ -83,18 +83,22 @@ function ColorPanel({
     move(e.nativeEvent);
   }
 
+  const ratio = noteContrastRatio(hex);
+  const lowContrast = ratio < 4.5;
+
   return (
-    <div className="w-52 space-y-2">
-      <div className="grid grid-cols-6 gap-1">
-        {NOTE_COLORS.map((c) => (
+    <div className="w-52 space-y-2.5">
+      <div className="grid grid-cols-4 gap-1.5">
+        {NOTE_COLORS.map((c, i) => (
           <button
             key={c}
             type="button"
-            aria-label="Set note color"
+            aria-label={`Set note color to ${NOTE_COLOR_NAMES[i] ?? c}`}
+            title={NOTE_COLOR_NAMES[i] ?? c}
             aria-pressed={hexColor(c) === current}
             className={cn(
-              "size-7 shrink-0 rounded-full ring-1 ring-black/15",
-              hexColor(c) === current && "ring-2 ring-foreground",
+              "mx-auto size-8 shrink-0 rounded-full ring-1 ring-border",
+              hexColor(c) === current && "ring-2 ring-foreground ring-offset-2 ring-offset-card",
             )}
             style={{ backgroundColor: c }}
             onClick={() => onCommit(c)}
@@ -167,6 +171,9 @@ function ColorPanel({
           Use
         </button>
       </div>
+      <p className={cn("text-[11px] tabular-nums", lowContrast ? "text-destructive" : "text-muted-foreground")}>
+        {lowContrast ? `Low contrast (${ratio.toFixed(1)}:1) — pick lighter or darker` : `Contrast ${ratio.toFixed(1)}:1 · WCAG ${ratio >= 7 ? "AAA" : "AA"}`}
+      </p>
     </div>
   );
 }
