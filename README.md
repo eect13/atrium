@@ -2,28 +2,29 @@
 
 Local-first personal command center for **Windows Desktop** (Tauri 2) and **Android** (arm64 APK). Clock, tape currency, and market books are independent settings. All personal data stays on your device (`atrium.v1`, mirrored atomically to local app data on desktop).
 
-**Version 1.4.0**
+**Version 1.4.0** · [Live Web Preview](https://eect13.github.io/atrium/) · [Download Windows & Android](https://github.com/eect13/atrium/releases/latest)
 
 ## Look
 
 ![Dashboard](docs/shots/dashboard.png)
 ![Markets](docs/shots/markets.png)
-![Notes](docs/shots/notes.png)
 ![Calendar](docs/shots/calendar.png)
+![Weather](docs/shots/weather.png)
+![Notes](docs/shots/notes.png)
 ![Books](docs/shots/books.png)
 
 ## Features
 
 - **Command bar** (`Ctrl+K`): jump to views, search tickers (`BDO`, `AAPL`), create notes (`note: buy rice`), log expenses (`spend 500 Grab`), or add events (`Lunch Friday 1pm`).
-- **Dashboard**: modular card grid (Weather, Calendar, Agenda, Clock, Quotes, Finance, Notes, Feed) with Arrange mode, width cycling, and per-module toggles in Options.
-- **Calendar**: Month / Week / Day / Agenda views, recurring rules (`BYDAY`, `EXDATE`, `DURATION`, multi-day all-day ranges), `.ics` import/export, read-only iCal URL subscriptions, and **local-only native Google Calendar two-way sync** (OAuth 2.0 PKCE directly in Rust — no hosted server or database; refresh tokens sealed with Windows DPAPI / AndroidKeyStore).
-- **Weather**: city or ZIP search, GPS/network location pin, hourly + 7-day forecast (Open-Meteo + MET Norway fallback), RealFeel, UV, US AQI, and sunrise/sunset.
-- **World Clock**: live digital/analog clocks, customizable city list, DST change notices, and cross-midnight shared work-hours finder.
+- **Dashboard**: 7-widget Bento grid (Weather, Calendar, Clock, Quotes, Finance, Notes, Feed) with dedicated autohide top bar, preset sizing, Arrange mode, and per-module toggles in Options.
+- **Calendar**: Month / Week / Day / Agenda views, pure Today plaque mode, recurring rules (`BYDAY`, `EXDATE`, `DURATION`, multi-day all-day ranges), `.ics` import/export, read-only iCal URL subscriptions, and **local-only native Google Calendar two-way sync** (OAuth 2.0 PKCE directly in Rust — no hosted server or database; refresh tokens sealed with Windows DPAPI / AndroidKeyStore).
+- **Weather**: Atmospheric Minimalist view with city or ZIP search, GPS/network location pin, hourly strip + 7-day thermal range forecast (Open-Meteo + MET Norway fallback), RealFeel, UV, US AQI, and sunrise/sunset.
+- **World Clock**: live digital/analog glass clocks, Clock-only mode, customizable city list, and DST change notices.
 - **Notes**: colored sticky notes with rich text, checklists, photos, freehand ink with undo/redo, HTML sanitization, and desktop floating sticky windows.
-- **Finance**: Markets (PSEi 30, global indices, crypto, FX, screener, sparks, CFA desk & research PDF, Facts vs Rumors) and Cash Books (cash, bank, e-wallet, cards, budgets, masked balances, CSV/JSON export).
-- **Feed & Topics**: RSS reader with country packs, daily digest, topic clustering, Saved hub (.md / PDF export), and mute/hide curation.
+- **Finance**: Markets (PSEi 30, global indices, **26 FX pairs** including `CNY/PHP` and `USD/CNY` with live 1D `%` & sparks, **19 crypto assets** with `BTC/USD` parity across widget/tape/board, universal 50-currency + crypto converter, screener, dedicated Crypto/FX quote sheets, CFA desk & research PDF, Facts vs Rumors) and Cash Books (cash, bank, e-wallet, cards, budgets, masked balances, CSV/JSON export).
+- **Feed & Topics**: RSS reader with country packs, daily digest, topic clustering, Saved hub (.md / PDF export), zero-network source monogram badges, and mute/hide curation.
 - **Quotes**: Wikiquote MediaWiki live quotes with 7-day offline cache, author/topic search, and CC BY-SA attribution.
-- **Floating Desk (Windows)**: pop out notes or widgets into native always-on-top / behind-windows / click-through desktop windows with edge snapping, tray menu, and `Ctrl+Alt+Shift+U` global unlock.
+- **Floating Desk (Windows)**: pop out notes or widgets into native always-on-top / behind-windows / click-through desktop windows with edge snapping, smart close-to-tray, cursor-anchored right-click menu, tray menu, `Ctrl+Shift+A` summon/hide hotkey, and `Ctrl+Shift+F12` global unlock.
 
 ## Folder layout
 

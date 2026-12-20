@@ -2,9 +2,23 @@
 
 All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/core/version.ts`.
 
-## 1.4.0 — 2026-12-09
+## 1.4.0 — 2026-12-20
 
-UX, contrast, widget parity, Google Calendar onboarding, Finance clarity, and Feed fixes.
+UX, contrast, widget parity, Google Calendar onboarding, Finance clarity, FX & Crypto expansion, Feed fixes, and GitHub Pages deployment.
+
+### FX & Crypto Upgrade
+- **Expanded FX & Crypto catalog**: 26 FX pairs including `CNY/PHP`, `USD/CNY`, `EUR/USD`, `SGD/PHP`, `HKD/PHP`, `KRW/PHP`, and regional crosses; 19 crypto assets (18 Binance `*USDT` pairs + `USDT`).
+- **Live FX 1D `%` change & multi-day sparks**: parallel `open.er-api.com` + cached 14-day Frankfurter range, with Yahoo `BASEQUOTE=X` spark fallback for non-ECB currencies.
+- **`BTC/USD` parity across surfaces**: Dashboard/Float Finance widget, top tape strip (now including `CNY/PHP`), and Crypto Movers all respect `USDT last`.
+- **Universal FX & Crypto converter**: all 50 `BOOK_CCY` fiat currencies plus live crypto, quick pair presets (`USD → PHP`, `CNY → PHP`, `USD → CNY`, `BTC → USD`, `BTC → PHP`, `ETH → USD`), quick amounts, live rate + inverse rate, and 1-click **Watch**.
+- **Dedicated Crypto & FX quote sheets**: asset-appropriate metrics, 24h/period range bars, inline mini converters, and `Spot` / `Inverse` / `Range24h` / `Mcap` glossary tooltips.
+- **Search & formatting fixes**: slash/alias matching (`"chinese yuan"`, `"rmb"`, `"btc usd"`), canonical Binance/FX mapping in `resolveSearchWatch`, and high-precision `moneyQuote` for sub-cent crypto and sub-unit `JPY` crosses.
+
+### Widget & Desktop Polish
+- **Dedicated autohide top bar & preset sizing**: slim `28px` autohide bar and uniform `24px` buttons across Dashboard, In-page Float, and Native Float; content-suitable size presets and strict `⋯` / right-click parity.
+- **Weather Atmospheric Minimalist overhaul**: Hero card, 4 metric pills, borderless hourly strip, 7-day warm-to-cool thermal range bars, and glass Bento stat cards; fixed outer-wash clipping.
+- **Calendar pure Today mode & Clock polish**: `D · W · M · List · ‹ ›` in autohide bar, pure Today plaque, Event dots cleanup, minute-aligned Clock ticks, glass cards, and removed decorative useless status dots / work-hours clutter.
+- **Desktop readiness fixes**: `Ctrl+Shift+A` global summon/hide hotkey, smart close-to-tray (hides only when detached floats or pinned notes are active), fixed cursor-anchored native right-click menu, zero-network source monogram badges in NewsPeek, and GitHub Pages workflow (`.github/workflows/pages.yml`).
 
 ### Notes
 - **Refined 8-swatch high-contrast palette**: 4 refined neutrals (Crisp White, Warm Paper, Cool Mist, Charcoal) + 4 classic sticky tints (Soft Butter, Sage Mist, Sky Tint, Lavender) — every preset clears WCAG AAA (≥ 14:1).
