@@ -1,5 +1,6 @@
 import { isTauri } from "../core/http.ts";
 import { nativeWindows } from "../core/platform.ts";
+import { clampToMonitors, type Area } from "./desk-snap.ts";
 
 export { isTauri };
 
@@ -87,28 +88,69 @@ export async function openNativeFloat(
     return true;
   }
   const q = new URLSearchParams({ float: kind, id });
+  const w = Math.max(186, Math.round(opts.w));
+  const h = Math.max(186, Math.round(opts.h));
+  let x = Math.round(opts.x);
+  let y = Math.round(opts.y);
+  try {
+    const { availableMonitors } = await import("@tauri-apps/api/window");
+    const mons = await availableMonitors().catch(() => []);
+    const areas: Area[] = mons.map((m) => {
+      const sc = m.scaleFactor || 1;
+      const wa = m.workArea ?? { position: m.position, size: m.size };
+      return { x: wa.position.x / sc, y: wa.position.y / sc, w: wa.size.width / sc, h: wa.size.height / sc };
+    });
+    const clamped = clampToMonitors({ x, y, w, h }, areas);
+    x = clamped.x;
+    y = clamped.y;
+  } catch {
+    /* monitor API unavailable */
+  }
   const win = new WebviewWindow(label, {
     url: `index.html?${q.toString()}`,
     title: opts.title || (kind === "note" ? "Note" : "Atrium"),
-    width: Math.max(240, Math.round(opts.w)),
-    height: Math.max(180, Math.round(opts.h)),
-    x: Math.round(opts.x),
-    y: Math.round(opts.y),
+    width: w,
+    height: h,
+    x,
+    y,
     decorations: false,
-    // Card 204: frameless + see-through so the widget opacity setting shows the desktop.
-    transparent: kind === "widget",
-    // Card 212: widget frame off by default (no OS shadow); Stay behind excludes Keep on top.
-    shadow: kind !== "widget" || Boolean(opts.frame),
+    // Frameless + transparent + CSS shadow (window shadow false so outer bounds never clip).
+    transparent: true,
+    shadow: false,
     alwaysOnTop: Boolean(opts.pinned) && !opts.behind,
     alwaysOnBottom: Boolean(opts.behind),
-    skipTaskbar: kind === "note",
+    skipTaskbar: true,
     resizable: true,
     focus: false,
-    visible: true,
+    // Start hidden until frontend fires ready/reveal to prevent white/black creation flash.
+    visible: false,
     dragDropEnabled: false,
   });
   void watchGone(label, win, onGone);
   return true;
+}
+
+/** Reveal a newly created detached float after first paint (eliminates WebView2 creation flash). */
+export async function revealThisWindow() {
+  if (!nativeWindows()) return;
+  try {
+    const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    await getCurrentWebviewWindow().show();
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Resize this detached float window to a size preset (logical px). */
+export async function resizeThisWindow(w: number, h: number) {
+  if (!nativeWindows()) return;
+  try {
+    const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    const { LogicalSize } = await import("@tauri-apps/api/dpi");
+    await getCurrentWebviewWindow().setSize(new LogicalSize(Math.round(w), Math.round(h)));
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function closeNativeFloat(kind: "note" | "widget", id: string) {
@@ -217,7 +259,8 @@ export async function applyDeskFlags(f: { locked?: boolean; behind?: boolean; on
   await Promise.allSettled([
     w.setIgnoreCursorEvents(Boolean(f.locked)),
     f.behind ? w.setAlwaysOnTop(false).then(() => w.setAlwaysOnBottom(true)) : w.setAlwaysOnBottom(false).then(() => w.setAlwaysOnTop(Boolean(f.onTop))),
-    w.setShadow(Boolean(f.frame)),
+    // Shadows are rendered via CSS inside 8px transparent padding so OS window bounds never clip.
+    w.setShadow(false),
   ]);
 }
 

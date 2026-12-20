@@ -93,7 +93,7 @@ export function tapeBox(
   return { low, high, kind: "spark", label };
 }
 
-export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLabel?: string }): ResearchNote {
+export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLabel?: string; cryptoUsdt?: boolean }): ResearchNote {
   const q = row.q;
   const ticker = row.item.label;
   const code = row.item.symbol || ticker;
@@ -102,7 +102,7 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
   const spark = q?.spark ?? [];
   const sparkLow = spark.length ? Math.min(...spark) : undefined;
   const sparkHigh = spark.length ? Math.max(...spark) : undefined;
-  const shown = displayLast(q, { cryptoUsdt: true });
+  const shown = displayLast(q, { cryptoUsdt: opts?.cryptoUsdt ?? true });
   const ccy = shown?.ccy ?? q?.ccy ?? "PHP";
   const last = shown?.price;
   const box = tapeBox(q, opts?.sparkLabel ?? "3M");
@@ -221,7 +221,12 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
   } else if (q?.kind === "crypto") {
     next.push("Use the 24h high/low as the box. This desk does not invent a 3-month OHLC.");
   } else if (q?.kind === "fx") {
-    next.push("Peso cross. Session change is the whole signal.");
+    const isPhpPair = /PHP/i.test(`${code} ${ticker}`);
+    next.push(
+      isPhpPair
+        ? "Peso cross. Daily change and rate differentials drive the tape."
+        : "FX cross. Daily change and rate differentials drive the tape.",
+    );
   } else if (q?.kind === "global") {
     next.push(
       code === PSEI_SYMBOL
@@ -542,5 +547,5 @@ export {
   stockNewsKey,
 } from "../feed/news.ts";
 export type { NewsWindow, RelatedStory, StoryLane } from "../feed/news.ts";
-export { fetchRelatedStories, harvestRelatedStories } from "../feed/news-harvest.ts";
+export { fetchRelatedStories, fetchWatchHeadlines, harvestRelatedStories } from "../feed/news-harvest.ts";
 export type { RelatedDesk } from "../feed/news-harvest.ts";

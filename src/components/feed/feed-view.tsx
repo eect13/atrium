@@ -31,7 +31,7 @@ import {
   SummaryBlock,
 } from "./feed-panels";
 
-const EYEBROW = "text-xs uppercase tracking-[0.08em] text-muted-foreground";
+const EYEBROW = "font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground";
 
 type Hook = "sources" | "digest" | "curate" | "interest" | null;
 

@@ -126,18 +126,37 @@ export async function httpText(
     if (text.length > cap) throw new Error("Response too large");
     return text;
   }
-  const res = await fetch(safe, {
-    headers,
-    signal: AbortSignal.timeout(12_000),
-    redirect: "follow",
-  });
-  if (!res.ok) {
-    const ra = retryAfterSeconds(res.headers.get("retry-after"));
-    throw new Error(`HTTP ${res.status}${ra != null ? `; retry-after=${ra}` : ""}`);
+  try {
+    const res = await fetch(safe, {
+      headers,
+      signal: AbortSignal.timeout(12_000),
+      redirect: "follow",
+    });
+    if (!res.ok) {
+      const ra = retryAfterSeconds(res.headers.get("retry-after"));
+      throw new Error(`HTTP ${res.status}${ra != null ? `; retry-after=${ra}` : ""}`);
+    }
+    const text = await res.text();
+    if (text.length > cap) throw new Error("Response too large");
+    return text;
+  } catch (err) {
+    // Browser local dev/preview (vite dev / vite preview on localhost) hits CORS on RSS/Yahoo endpoints;
+    // route through Vite's local-only /__atrium_proxy middleware so web preview matches desktop fidelity.
+    const localWeb =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
+    if (!localWeb || (err instanceof Error && err.message.startsWith("HTTP "))) throw err;
+    const proxyRes = await fetch(`/__atrium_proxy?url=${encodeURIComponent(safe)}`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!proxyRes.ok) {
+      const ra = retryAfterSeconds(proxyRes.headers.get("retry-after"));
+      throw new Error(`HTTP ${proxyRes.status}${ra != null ? `; retry-after=${ra}` : ""}`);
+    }
+    const text = await proxyRes.text();
+    if (text.length > cap) throw new Error("Response too large");
+    return text;
   }
-  const text = await res.text();
-  if (text.length > cap) throw new Error("Response too large");
-  return text;
 }
 
 /** JSON GET. Same Tauri path as httpText so finance/Yahoo work from tauri.localhost. */

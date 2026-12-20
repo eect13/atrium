@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import { AppWindow, Trash2 } from "lucide-react";
 import { NoteColor } from "@/components/notes/note-color";
+import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { placePopover } from "@/lib/desktop/desk";
 import { cn } from "@/lib/core/utils";
@@ -115,29 +116,32 @@ export function NoteDelete({
         ? createPortal(
             <div
               ref={pop}
+              role="alertdialog"
+              aria-label="Delete this note?"
               data-desk-menu=""
-              className="fixed z-50 w-44 rounded-md bg-card p-2 text-card-foreground shadow-[var(--shadow-float)]"
+              data-confirm-open=""
+              className="fixed z-50 w-56 rounded-lg border border-border bg-card p-3 text-card-foreground shadow-[var(--shadow-float)]"
               style={{ left: box.left, top: box.top }}
               onPointerDown={(e) => e.stopPropagation()}
             >
-              <p className="px-1 py-1 text-xs text-muted-foreground">Delete this note?</p>
-              <button
-                type="button"
-                className="flex min-h-9 w-full items-center rounded-sm px-2 text-left text-sm hover:bg-muted"
-                onClick={() => {
-                  onDelete();
-                  setAsk(false);
-                }}
-              >
-                Delete
-              </button>
-              <button
-                type="button"
-                className="flex min-h-9 w-full items-center rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                onClick={() => setAsk(false)}
-              >
-                Cancel
-              </button>
+              <p className="text-sm font-medium text-foreground">Delete this note?</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">This removes the note permanently.</p>
+              <div className="mt-3 flex items-center justify-end gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setAsk(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => {
+                    onDelete();
+                    setAsk(false);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
             </div>,
             document.body,
           )

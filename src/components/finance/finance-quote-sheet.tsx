@@ -10,8 +10,9 @@ import { ConfirmRow } from "@/components/ui/confirm-row";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { moneyQuote, phpQuote, peso, relativeDesk } from "@/lib/core/format";
-import { displayLast, positionPnl, positionValue, type BoardRow } from "@/lib/finance/market-board";
+import { moneyQuote, phpQuote, peso, relativeDesk, chgPct } from "@/lib/core/format";
+import { displayLast, parseFxPair, positionPnl, positionValue, type BoardRow } from "@/lib/finance/market-board";
+import { phpPerUnit, type BookFx } from "@/lib/finance/books";
 import type { MarketQuote } from "@/lib/finance/prices";
 import { applyPublicStats, fetchPseStats } from "@/lib/finance/pse-fundamentals";
 import { concentration, fetchPseiWeights, PSEI_FORMULA, PSEI_WEIGHT_AS_OF, PSEI_WEIGHTS, topWeights } from "@/lib/finance/psei-weight";
@@ -183,6 +184,7 @@ export function QuoteSheet({
   showVol,
   sparkRange,
   quotes,
+  fx,
   nameSpark,
   indexSpark,
   indexLabel,
@@ -199,6 +201,7 @@ export function QuoteSheet({
   showVol: boolean;
   sparkRange: ReturnType<typeof normalizeSparkRange>;
   quotes: Record<string, MarketQuote>;
+  fx?: BookFx | null;
   nameSpark?: number[];
   indexSpark?: number[];
   indexLabel?: string;
@@ -209,6 +212,7 @@ export function QuoteSheet({
 }) {
   const [qty, setQty] = useState(held?.qty != null ? String(held.qty) : "");
   const [avg, setAvg] = useState(held?.avg != null ? String(held.avg) : "");
+  const [calcAmt, setCalcAmt] = useState(row.item.kind === "fx" ? "100" : "1");
   const [pdfHref, setPdfHref] = useState<string | null>(null);
   const [confirmUnwatch, setConfirmUnwatch] = useState(false);
   useEffect(() => {
@@ -227,7 +231,10 @@ export function QuoteSheet({
   });
   const q = row.q ? applyPublicStats(row.q, statsQ.data) : row.q;
   const sheetRow = q !== row.q && q ? { ...row, q } : row;
-  const note = buildResearch(sheetRow, new Date(), { sparkLabel: SPARK_RANGES.find((r) => r.id === sparkRange)?.label ?? "3M" });
+  const note = buildResearch(sheetRow, new Date(), {
+    sparkLabel: SPARK_RANGES.find((r) => r.id === sparkRange)?.label ?? "3M",
+    cryptoUsdt,
+  });
   const shown = displayLast(sheetRow.q, { cryptoUsdt });
   const phpUnder = dualPhp && shown?.php != null && shown.ccy !== "PHP" ? phpQuote(shown.php) : null;
   const qtyN = parseNum(qty);
@@ -269,6 +276,175 @@ export function QuoteSheet({
       </p>
       {showVol && volLabel(row.q) ? <p className="text-sm text-muted-foreground">{volLabel(row.q)}</p> : null}
       <RelatedNews item={row.item} />
+      {row.item.kind === "crypto" ? (
+        <div className="rounded-lg bg-muted p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs uppercase tracking-widest text-muted-foreground">Crypto tape</p>
+            <span className="text-[11px] text-muted-foreground">24/7 market</span>
+          </div>
+          {(() => {
+            const usdPx = sheetRow.q?.usd;
+            const phpPx = sheetRow.q?.php;
+            const cnyPhp = fx ? phpPerUnit("CNY", fx) : null;
+            const cnyPx = phpPx && cnyPhp ? phpPx / cnyPhp : undefined;
+            const lo = sheetRow.q?.low != null ? scaleBand(sheetRow.q.low) : undefined;
+            const hi = sheetRow.q?.high != null ? scaleBand(sheetRow.q.high) : undefined;
+            const cur = shown?.price;
+            const pos24 =
+              cur != null && lo != null && hi != null && hi > lo
+                ? Math.round(Math.min(1, Math.max(0, (cur - lo) / (hi - lo))) * 100)
+                : null;
+            const calcN = parseNum(calcAmt) ?? 1;
+            return (
+              <>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">USD</p>
+                    <p className="mt-0.5 text-sm font-medium tabular-nums">{usdPx != null ? moneyQuote(usdPx, "USD") : "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">PHP</p>
+                    <p className="mt-0.5 text-sm font-medium tabular-nums">{phpPx != null ? phpQuote(phpPx) : "—"}</p>
+                  </div>
+                  {cnyPx != null ? (
+                    <div>
+                      <p className="text-xs uppercase tracking-widest text-muted-foreground">CNY</p>
+                      <p className="mt-0.5 text-sm font-medium tabular-nums">{moneyQuote(cnyPx, "CNY")}</p>
+                    </div>
+                  ) : null}
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">24h Vol</p>
+                    <p className="mt-0.5 text-sm font-medium tabular-nums">{note.metrics.vol}</p>
+                  </div>
+                  {sheetRow.q?.marketCap ? (
+                    <div>
+                      <p className="text-xs uppercase tracking-widest text-muted-foreground">
+                        <MetricTip term="Mcap" label="Mkt cap" />
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium tabular-nums">{capLabel(sheetRow.q.marketCap)}</p>
+                    </div>
+                  ) : null}
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">
+                      <MetricTip term="Range24h" label="24h Range" />
+                    </p>
+                    <p className="mt-0.5 text-sm font-medium tabular-nums">{pos24 != null ? `${pos24}%` : "—"}</p>
+                  </div>
+                </div>
+                {pos24 != null && lo != null && hi != null ? (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+                      <span>L {moneyQuote(lo, shown?.ccy ?? "USD")}</span>
+                      <span>H {moneyQuote(hi, shown?.ccy ?? "USD")}</span>
+                    </div>
+                    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-background">
+                      <div
+                        className="absolute inset-y-0 left-0 rounded-full bg-primary/70"
+                        style={{ width: `${Math.max(4, pos24)}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2.5 text-xs">
+                  <Label htmlFor="crypto-calc" className="text-muted-foreground">Convert</Label>
+                  <Input
+                    id="crypto-calc"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    className="h-9 w-24 tabular-nums"
+                    value={calcAmt}
+                    onChange={(e) => setCalcAmt(e.target.value)}
+                  />
+                  <span className="font-mono text-muted-foreground">{row.item.label} =</span>
+                  <span className="tabular-nums font-medium">
+                    {usdPx != null ? moneyQuote(calcN * usdPx, "USD") : "—"}
+                    {phpPx != null ? ` · ${phpQuote(calcN * phpPx)}` : ""}
+                  </span>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      ) : row.item.kind === "fx" ? (
+        <div className="rounded-lg bg-muted p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs uppercase tracking-widest text-muted-foreground">FX cross</p>
+            <span className="text-[11px] text-muted-foreground">Mid-market spot</span>
+          </div>
+          {(() => {
+            const parsed = parseFxPair(row.item.symbol) ?? parseFxPair(row.item.label);
+            const base = parsed?.base ?? row.item.label.split("/")[0] ?? "USD";
+            const quote = parsed?.quote ?? sheetRow.q?.ccy ?? "PHP";
+            const spot = sheetRow.q?.price;
+            const inv = spot && spot > 0 ? 1 / spot : undefined;
+            const lo = sheetRow.q?.low;
+            const hi = sheetRow.q?.high;
+            const pos =
+              spot != null && lo != null && hi != null && hi > lo
+                ? Math.round(Math.min(1, Math.max(0, (spot - lo) / (hi - lo))) * 100)
+                : null;
+            const calcN = parseNum(calcAmt) ?? 100;
+            return (
+              <>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">
+                      <MetricTip term="Spot" label="Spot" />
+                    </p>
+                    <p className="mt-0.5 text-sm font-medium tabular-nums">{spot != null ? moneyQuote(spot, quote) : "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">
+                      <MetricTip term="Inverse" label="Inverse" />
+                    </p>
+                    <p className="mt-0.5 text-sm font-medium tabular-nums">{inv != null ? moneyQuote(inv, base) : "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs uppercase tracking-widest text-muted-foreground">1D chg</p>
+                    <p className={cn("mt-0.5 text-sm font-medium tabular-nums", sheetRow.q?.change == null ? "" : sheetRow.q.change >= 0 ? "text-ok" : "text-destructive")}>
+                      {sheetRow.q?.change != null ? chgPct(sheetRow.q.change) : "—"}
+                    </p>
+                  </div>
+                </div>
+                {pos != null && lo != null && hi != null ? (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
+                      <span>L {moneyQuote(lo, quote)}</span>
+                      <span>{pos}% of {sparkLabel} range</span>
+                      <span>H {moneyQuote(hi, quote)}</span>
+                    </div>
+                    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-background">
+                      <div
+                        className="absolute inset-y-0 left-0 rounded-full bg-primary/70"
+                        style={{ width: `${Math.max(4, pos)}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2.5 text-xs">
+                  <Label htmlFor="fx-mini-calc" className="text-muted-foreground">Convert</Label>
+                  <Input
+                    id="fx-mini-calc"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    className="h-9 w-24 tabular-nums"
+                    value={calcAmt}
+                    onChange={(e) => setCalcAmt(e.target.value)}
+                  />
+                  <span className="font-mono text-muted-foreground">{base} =</span>
+                  <span className="tabular-nums font-medium">
+                    {spot != null ? moneyQuote(calcN * spot, quote) : "—"}
+                  </span>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      ) : (
       <div className="rounded-lg bg-muted p-4">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs uppercase tracking-widest text-muted-foreground">
@@ -339,6 +515,7 @@ export function QuoteSheet({
             </div>
           ))}
       </div>
+      )}
       {isPseiItem(row.item) ? <WeightingCard /> : null}
       <PeerStrip ticker={ticker} quotes={quotes} onOpen={onPeer} />
       <div className="grid gap-2 sm:grid-cols-2">

@@ -6,6 +6,7 @@ import { OptionsSwitchRow } from "@/components/ui/options-switch-row";
 import { Switch } from "@/components/ui/switch";
 import { useAtrium } from "@/lib/state/store";
 import { nativeWindows } from "@/lib/core/platform";
+import { useFloatsAllowed } from "@/lib/core/use-platform";
 import { LOOK_DEFAULTS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap } from "@/lib/state/widget-prefs";
 import { UNLOCK_SHORTCUT, unlockAllNow, unlockShortcutOk } from "@/lib/desktop/desk-unlock";
 import { useEffect, useState } from "react";
@@ -47,10 +48,12 @@ function Row({ title, hint, children }: { title: string; hint: string; children:
 
 export function ClockOptionsCard() {
   const prefs = useAtrium((s) => s.dashPrefs);
+  const hour24 = useAtrium((s) => s.clockPrefs.hour24);
+  const updateClock = useAtrium((s) => s.updateClock);
   const setLook = useAtrium((s) => s.setWidgetLook);
   const setOpt = useAtrium((s) => s.setWidgetOpt);
   const look = widgetLook(prefs);
-  const seconds = widgetOpts(prefs, "clock").seconds;
+  const clockOpts = widgetOpts(prefs, "clock");
   return (
     <Card id="opt-clock" className="scroll-mt-4">
       <CardHeader>
@@ -60,8 +63,14 @@ export function ClockOptionsCard() {
         <Row title="Clock style" hint="Used by the Clock widget and its desk float.">
           <Segmented<ClockStyle> label="Clock style" value={look.clockStyle} options={[{ v: "digital", label: "Digital" }, { v: "analog", label: "Analog" }]} onChange={(clockStyle) => setLook({ clockStyle })} />
         </Row>
+        <OptionsSwitchRow title="24-hour clock" hint="Use 24-hour time in the top bar, Clock widget, and Clock tab.">
+          <Switch aria-label="24-hour clock" checked={hour24} onCheckedChange={(v) => updateClock((p) => ({ ...p, hour24: v }))} />
+        </OptionsSwitchRow>
+        <OptionsSwitchRow title="Clock only" hint="Minimal centerpiece clock with no extra date or status labels.">
+          <Switch aria-label="Clock only" checked={clockOpts.clockOnly} onCheckedChange={(v) => setOpt("clock", "clockOnly", v)} />
+        </OptionsSwitchRow>
         <OptionsSwitchRow title="Seconds" hint="Show seconds on the clock.">
-          <Switch aria-label="Seconds" checked={seconds} onCheckedChange={(v) => setOpt("clock", "seconds", v)} />
+          <Switch aria-label="Seconds" checked={clockOpts.seconds} onCheckedChange={(v) => setOpt("clock", "seconds", v)} />
         </OptionsSwitchRow>
       </CardContent>
     </Card>
@@ -108,7 +117,8 @@ function NewDesktopWidgets() {
 export function WidgetsOptionsCard() {
   const prefs = useAtrium((s) => s.dashPrefs);
   const setLook = useAtrium((s) => s.setWidgetLook);
-  // Desktop widgets (native float windows) only: not on the website or phone.
+  // Floating opacity works on both desktop web floats and native desktop floats; OS window flags are native-only.
+  const canFloat = useFloatsAllowed();
   const floats = nativeWindows();
   const look = widgetLook(prefs);
   return (
@@ -120,20 +130,22 @@ export function WidgetsOptionsCard() {
         <OptionsSwitchRow title="Compact widgets" hint="Each widget shows one size smaller.">
           <Switch aria-label="Compact widgets" checked={look.compact} onCheckedChange={(compact) => setLook({ compact })} />
         </OptionsSwitchRow>
+        {canFloat ? (
+          <Row title="Floating widget opacity" hint={`${look.deskOpacity}% · default ${LOOK_DEFAULTS.deskOpacity}%`}>
+            <input
+              type="range"
+              min={40}
+              max={100}
+              step={2}
+              aria-label="Desktop widget opacity"
+              className="h-11 w-48 accent-foreground"
+              value={look.deskOpacity}
+              onChange={(e) => setLook({ deskOpacity: Number(e.target.value) })}
+            />
+          </Row>
+        ) : null}
         {floats ? (
           <>
-            <Row title="Desktop widget opacity" hint={`${look.deskOpacity}% · default ${LOOK_DEFAULTS.deskOpacity}%`}>
-              <input
-                type="range"
-                min={40}
-                max={100}
-                step={2}
-                aria-label="Desktop widget opacity"
-                className="h-11 w-48 accent-foreground"
-                value={look.deskOpacity}
-                onChange={(e) => setLook({ deskOpacity: Number(e.target.value) })}
-              />
-            </Row>
             <Row title="Snap desktop widgets" hint="Edges: 24px from the screen edge. Grid: 24px steps.">
               <Segmented<DeskSnap>
                 label="Snap desktop widgets"
@@ -146,6 +158,9 @@ export function WidgetsOptionsCard() {
                 onChange={(deskSnap) => setLook({ deskSnap })}
               />
             </Row>
+            <OptionsSwitchRow title="Dim unfocused widgets" hint="Subtly fade desktop widgets when not focused, restoring on hover.">
+              <Switch aria-label="Dim unfocused widgets" checked={look.deskDim} onCheckedChange={(deskDim) => setLook({ deskDim })} />
+            </OptionsSwitchRow>
             <NewDesktopWidgets />
           </>
         ) : null}

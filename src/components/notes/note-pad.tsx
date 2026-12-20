@@ -137,12 +137,14 @@ export function NoteEditor({
   note,
   ink,
   drawing,
+  hideTitle = false,
   onUpdate,
   contained = false,
 }: {
   note: StickyNote;
   ink: string;
   drawing: boolean;
+  hideTitle?: boolean;
   onUpdate: (patch: Partial<StickyNote>) => void;
   /** Floated note: the body scrolls inside the column instead of covering the toolbar. */
   contained?: boolean;
@@ -179,35 +181,41 @@ export function NoteEditor({
     onUpdate({ html: clean, text: notePlain(clean, el.innerText) });
   }
 
-  function toggleCheck(e: React.PointerEvent) {
-    if (drawing) return;
+  function toggleCheck(e: React.PointerEvent): boolean {
+    if (drawing) return false;
     const t = e.target as HTMLElement;
     const li = t.closest("ul.note-checks > li");
-    if (!li || !ref.current?.contains(li)) return;
+    if (!li || !ref.current?.contains(li)) return false;
     const box = li.getBoundingClientRect();
-    if (e.clientX - box.left > 22) return;
+    if (e.clientX - box.left > 32) return false;
     e.preventDefault();
-    li.setAttribute("data-done", li.getAttribute("data-done") === "true" ? "false" : "true");
+    e.stopPropagation();
+    const cur = li.getAttribute("data-done");
+    const done = cur === "true" || cur === "1";
+    li.setAttribute("data-done", done ? "false" : "true");
     emitBody();
+    return true;
   }
 
   return (
     <div className="relative z-[1] flex min-h-0 flex-1 flex-col">
-      <input
-        ref={titleRef}
-        type="text"
-        aria-label="Note title"
-        placeholder="Title"
-        disabled={drawing}
-        value={note.title ?? ""}
-        className={cn(
-          "w-full shrink-0 bg-transparent px-3 pb-0.5 pt-1 text-sm font-semibold leading-snug outline-none placeholder:text-current placeholder:opacity-65",
-          drawing && "pointer-events-none",
-        )}
-        style={{ color: ink }}
-        onChange={(e) => onUpdate({ title: e.target.value })}
-        onPointerDown={(e) => e.stopPropagation()}
-      />
+      {hideTitle ? null : (
+        <input
+          ref={titleRef}
+          type="text"
+          aria-label="Note title"
+          placeholder="Title"
+          disabled={drawing}
+          value={note.title ?? ""}
+          className={cn(
+            "w-full shrink-0 bg-transparent px-3 pb-0.5 pt-1 text-sm font-semibold leading-snug outline-none placeholder:text-current placeholder:opacity-65",
+            drawing && "pointer-events-none",
+          )}
+          style={{ color: ink }}
+          onChange={(e) => onUpdate({ title: e.target.value })}
+          onPointerDown={(e) => e.stopPropagation()}
+        />
+      )}
       <div
         ref={ref}
         contentEditable={!drawing}
@@ -215,7 +223,7 @@ export function NoteEditor({
         aria-label="Note body"
         suppressContentEditableWarning
         className={cn(
-          "note-body w-full flex-1 bg-transparent px-3 py-1 text-sm leading-snug outline-none",
+          "note-body w-full flex-1 bg-transparent px-3 py-1.5 text-sm leading-snug outline-none",
           contained ? "min-h-0 overflow-auto" : "min-h-12",
           drawing && "pointer-events-none",
         )}
@@ -279,7 +287,7 @@ export function NoteFormat({
   return (
     <div
       className={cn(
-        "relative z-[4] flex flex-wrap items-center gap-0.5 border-t border-current/15 px-1 py-0.5",
+        "relative z-[4] flex flex-nowrap items-center gap-0.5 overflow-x-auto border-t border-current/15 px-1.5 py-0.5",
         !docked && "note-format-autohide shrink-0",
       )}
       style={{ color: ink }}
@@ -298,7 +306,7 @@ export function NoteFormat({
           <button
             type="button"
             aria-label={label}
-            className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10"
+            className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               ensureBody(e.currentTarget);
@@ -309,11 +317,12 @@ export function NoteFormat({
           </button>
         </Tip>
       ))}
+      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-current/15" />
       <Tip label="Bullets">
         <button
           type="button"
           aria-label="Bullets"
-          className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10"
+          className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             ensureBody(e.currentTarget);
@@ -327,7 +336,7 @@ export function NoteFormat({
         <button
           type="button"
           aria-label="Checklist"
-          className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10"
+          className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             ensureBody(e.currentTarget);
@@ -337,8 +346,9 @@ export function NoteFormat({
           <ListTodo className="size-3.5" />
         </button>
       </Tip>
+      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-current/15" />
       <Tip label="Add picture">
-        <label className="flex size-8 cursor-pointer items-center justify-center rounded-sm hover:bg-current/10">
+        <label className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-sm hover:bg-current/10">
           <ImagePlus className="size-3.5" />
           <span className="sr-only">Add picture</span>
           <input
@@ -358,7 +368,7 @@ export function NoteFormat({
             type="button"
             aria-label={drawing ? "Stop drawing" : "Draw"}
             aria-pressed={drawing}
-            className={cn("flex size-8 items-center justify-center rounded-sm hover:bg-current/10", drawing && "bg-current/15")}
+            className={cn("flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10", drawing && "bg-current/20")}
             onClick={() => onDraw?.()}
           >
             <Pencil className="size-3.5" />
@@ -367,21 +377,21 @@ export function NoteFormat({
       ) : null}
       {canDraw && canUndo ? (
         <Tip label="Undo stroke">
-          <button type="button" aria-label="Undo stroke" className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10" onClick={onUndo}>
+          <button type="button" aria-label="Undo stroke" className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10" onClick={onUndo}>
             <Undo2 className="size-3.5" />
           </button>
         </Tip>
       ) : null}
       {canDraw && canRedo ? (
         <Tip label="Redo stroke">
-          <button type="button" aria-label="Redo stroke" className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10" onClick={() => onRedo?.()}>
+          <button type="button" aria-label="Redo stroke" className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10" onClick={() => onRedo?.()}>
             <Redo2 className="size-3.5" />
           </button>
         </Tip>
       ) : null}
       {canDraw && canUndo ? (
         <Tip label="Clear drawing">
-          <button type="button" aria-label="Clear drawing" className="flex size-8 items-center justify-center rounded-sm hover:bg-current/10" onClick={onClear}>
+          <button type="button" aria-label="Clear drawing" className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10" onClick={onClear}>
             <Eraser className="size-3.5" />
           </button>
         </Tip>

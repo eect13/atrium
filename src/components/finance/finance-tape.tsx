@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ChangePill } from "@/components/finance/spark";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { moneyQuote, relativeDesk } from "@/lib/core/format";
-import { BANK_ORDER, BLUECHIPS, peerTickers, PSEI_NAMES, type BoardRow } from "@/lib/finance/market-board";
+import { BANK_ORDER, BLUECHIPS, displayLast, peerTickers, PSEI_NAMES, type BoardRow } from "@/lib/finance/market-board";
 import { nameWeight } from "@/lib/finance/psei-weight";
 import type { MarketQuote } from "@/lib/finance/prices";
 import { seededStats } from "@/lib/finance/pse-fundamentals";
@@ -77,6 +77,7 @@ export function MoversStrip({
   pending,
   onOpen,
   activeLabel = "Active",
+  cryptoUsdt,
 }: {
   gainers: MarketQuote[];
   losers: MarketQuote[];
@@ -84,6 +85,7 @@ export function MoversStrip({
   pending?: boolean;
   onOpen: (q: MarketQuote) => void;
   activeLabel?: string;
+  cryptoUsdt?: boolean;
 }) {
   if (!pending && !gainers.length && !losers.length && !active.length) return null;
   const col = (title: string, rows: MarketQuote[], empty: string) => (
@@ -91,7 +93,9 @@ export function MoversStrip({
       <p className="text-xs uppercase tracking-widest text-muted-foreground">{title}</p>
       {rows.length ? (
         <ul className="mt-1 space-y-0.5">
-          {rows.slice(0, 5).map((q) => (
+          {rows.slice(0, 5).map((q) => {
+            const shown = displayLast(q, { cryptoUsdt });
+            return (
             <li key={q.id}>
               <button
                 type="button"
@@ -100,12 +104,15 @@ export function MoversStrip({
               >
                 <span className="font-mono text-sm">{q.label}</span>
                 <span className="flex items-center gap-2">
-                  <span className="text-xs tabular-nums text-muted-foreground">{moneyQuote(q.price, q.ccy)}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {shown ? moneyQuote(shown.price, shown.ccy) : moneyQuote(q.price, q.ccy)}
+                  </span>
                   <ChangePill value={q.change} />
                 </span>
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">{pending ? "Waiting on the tape" : empty}</p>

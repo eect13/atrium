@@ -3,6 +3,7 @@ import { writeLocal } from "@/lib/state/quota";
 import { closeAllNativeFloatsForExit } from "@/lib/desktop/native-float";
 import { FLUSH_EVENT } from "@/lib/state/realm-sync";
 import { flushStateFile, mirrorStateToFile } from "@/lib/state/state-file";
+import { useAtrium } from "@/lib/state/store";
 
 /** Card 217 R-b: Rust tray Quit → main captures + saves, then invokes `desk_quit`. */
 export const QUIT_EVENT = "atrium:quit";
@@ -101,6 +102,7 @@ export function rememberMainWindow(beforeExit?: () => Promise<void> | void) {
           await save();
           await beforeExit?.();
           await flushStateFile();
+          await closeAllNativeFloatsForExit();
         } finally {
           const { invoke } = await import("@tauri-apps/api/core");
           await invoke("desk_quit").catch(() => {});
@@ -124,12 +126,23 @@ export function rememberMainWindow(beforeExit?: () => Promise<void> | void) {
     if (dead) stopResized();
     else un2 = stopResized;
     try {
-      const stopClose = await win.onCloseRequested(async () => {
+      const stopClose = await win.onCloseRequested(async (ev) => {
+        // Hide main Dashboard to the system tray only when detached widgets or pinned notes are active;
+        // otherwise save and quit cleanly so closing the window doesn't leave a ghost process.
+        ev.preventDefault();
         window.clearTimeout(timer);
         await save();
         await beforeExit?.();
         await flushStateFile();
-        await closeAllNativeFloatsForExit();
+        const st = useAtrium.getState();
+        const hasActiveFloats = st.windows.length > 0 || st.notes.some((n) => n.pinned);
+        if (hasActiveFloats) {
+          await win.hide();
+        } else {
+          await closeAllNativeFloatsForExit();
+          const { invoke } = await import("@tauri-apps/api/core");
+          await invoke("desk_quit").catch(() => {});
+        }
       });
       if (dead) stopClose();
       else unClose = stopClose;

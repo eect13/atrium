@@ -1,15 +1,20 @@
 "use client";
 
 /**
- * Calendar widget: unified across Dashboard and Desktop Float.
- * Supports persisted Auto / Day / Week / Month view toggle + prev/next/today stepping.
+ * Calendar widget: unified Gestalt design across Dashboard and Detached Desktop Float.
+ * - Identical top navigation spine across Auto / 1-Day / Week / Month (period anchor left,
+ *   hover-revealed D/W/M + ‹ Today › micro-pill right; zero idle clutter).
+ * - Live "Now" hairline, category left accent bars, and dimmed past events in the agenda.
+ * - Multi-dot category indicators (up to 3 colored dots) on Week strip & Month grid cells.
  */
-import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { openInAtrium } from "@/lib/desktop/open-in-atrium";
-import { connectGoogle, hiddenIcsSources, useCalAccounts } from "@/lib/calendar/accounts";
+import { connectGoogle, defaultEventTarget, hiddenIcsSources, queueGoogleWrite, useCalAccounts, writableGoogleCalendars } from "@/lib/calendar/accounts";
+import { CAL_STEP_EVENT, CAL_TODAY_EVENT } from "@/components/floats/widget-bar-controls";
 import { eventCatTagStyle } from "@/lib/calendar/event-cats";
+import { parseWhen } from "@/lib/calendar/parse-when";
 import {
   addDays,
   deskZone,
@@ -22,6 +27,7 @@ import {
   manilaParts,
   monthCells,
   monthName,
+  uid,
 } from "@/lib/core/format";
 import { mineCalId, visibleCalEvents } from "@/lib/calendar/google-cal";
 import { features } from "@/lib/core/features";
@@ -50,13 +56,13 @@ export function GoogleReconnectLine() {
   // Card 235: Google Calendar off in this build → no reconnect line.
   if (!text || !features.googleCalendar) return null;
   return (
-    <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" role="status">
+    <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground" role="status">
       <span aria-hidden className="size-1.5 rounded-full bg-destructive" />
       <span>{text} ·</span>
       <button
         type="button"
         data-no-drag
-        className="inline-flex min-h-11 items-center text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-h-9 items-center text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => void connectGoogle({ loginHint: email ?? undefined }).catch(() => toast("Couldn't start Google sign-in"))}
       >
         Reconnect
@@ -65,11 +71,12 @@ export function GoogleReconnectLine() {
   );
 }
 
+type CatDot = { cat: string; color?: string };
+
 export function CalendarTiles() {
   const events = useAtrium((s) => s.events);
   const gcalOff = useAtrium((s) => s.gcalOff);
   const gcalCals = useAtrium((s) => s.gcalCals);
-  const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
   const icsSources = useCalAccounts((s) => s.icsSources);
   const stored = useMemo(() => {
     const hiddenIcs = hiddenIcsSources(icsSources);
@@ -78,9 +85,14 @@ export function CalendarTiles() {
     );
   }, [events, gcalOff, gcalCals, icsSources]);
   const cats = useAtrium((s) => s.eventCats);
+  const addEvent = useAtrium((s) => s.addEvent);
   const compact = useAtrium((s) => widgetLook(s.dashPrefs).compact);
   const opts = useAtrium(useShallow((s) => widgetOpts(s.dashPrefs, "calendar")));
   const mode: CalendarWidgetMode = opts.mode ?? "auto";
+  const showSchedule = opts.showSchedule !== false;
+  const showAccent = opts.accentDots !== false;
+  const isPureDayPlaque = (mode === "day" || mode === "auto") && !showSchedule;
+  const [draft, setDraft] = useState("");
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -89,7 +101,6 @@ export function CalendarTiles() {
   }, []);
   const today = isoDate(now);
   const [selectedDay, setSelectedDay] = useState<string>(today);
-  // Keep selectedDay aligned when date rolls over and user was still on the previous today
   const [prevToday, setPrevToday] = useState(today);
   if (today !== prevToday) {
     if (selectedDay === prevToday) setSelectedDay(today);
@@ -126,15 +137,27 @@ export function CalendarTiles() {
     [painted, selectedDay],
   );
   const next = opts.upNext && isSelectedToday ? upNext(dayAgenda, today, now) : null;
-  const busy = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of cells) {
-      if (painted.some((e) => eventCoversDay(e, c.date))) set.add(isoDate(c.date));
-    }
-    for (const w of weekDays) {
-      if (painted.some((e) => eventCoversDay(e, w.date))) set.add(w.key);
-    }
-    return set;
+
+  /** Map day ISO → up to 3 distinct category dots (Fantastical / TickTick multi-dot rhythm). */
+  const dotsByDay = useMemo(() => {
+    const map = new Map<string, CatDot[]>();
+    const collect = (d: Date, key: string) => {
+      if (map.has(key)) return;
+      const seen = new Set<string>();
+      const dots: CatDot[] = [];
+      for (const e of painted) {
+        if (!eventCoversDay(e, d)) continue;
+        const k = `${e.cat}:${e.color ?? ""}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        dots.push({ cat: e.cat, color: e.color });
+        if (dots.length >= 3) break;
+      }
+      if (dots.length) map.set(key, dots);
+    };
+    for (const c of cells) collect(c.date, isoDate(c.date));
+    for (const w of weekDays) collect(w.date, w.key);
+    return map;
   }, [cells, weekDays, painted]);
 
   const open = (key: string, calMode: "day" | "week" | "month" = "day") => {
@@ -145,7 +168,7 @@ export function CalendarTiles() {
   };
 
   function step(dir: -1 | 1) {
-    if (mode === "month") {
+    if (mode === "month" || mode === "auto") {
       const nextMonth = fromManila(cp.year, cp.month + dir, 1, 12);
       setSelectedDay(isoDate(nextMonth));
       return;
@@ -157,61 +180,143 @@ export function CalendarTiles() {
     setSelectedDay(isoDate(addDays(cursor, dir)));
   }
 
-  const dayList = (max = AGENDA_MAX) => (
-    <ul aria-label={isSelectedToday ? "Today" : selectedDay} className="min-w-0 divide-y divide-border/50">
-      {next ? (
-        <li className="pb-1.5 text-xs text-muted-foreground">
-          <span className="truncate block">
-            Next · <span className="font-medium text-foreground">{next.title}</span> · in {countdownLabel(minutesUntil(next.start, now))}
-          </span>
-        </li>
-      ) : null}
-      {dayAgenda.slice(0, max).map((e) => (
-        <li key={`${e.id}-${e.start}`}>
-          <button
-            type="button"
-            data-no-drag
-            className="flex min-h-10 w-full min-w-0 items-center gap-2 py-1 text-left text-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => open(selectedDay, "day")}
-          >
-            <span aria-hidden className="h-4 w-1 shrink-0 rounded-full" style={{ ...eventCatTagStyle(cats, e.cat, e.color), background: "var(--tag-bg)" }} />
-            <span className="w-16 shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-muted-foreground">
-              {isAllDayEvent(e) ? "All day" : fmtTime(e.start)}
-            </span>
-            <span className="min-w-0 truncate">{e.title}</span>
-          </button>
-        </li>
-      ))}
-      {dayAgenda.length > max ? (
-        <li className="pt-1.5">
-          <button
-            type="button"
-            data-no-drag
-            className="text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => open(selectedDay, "day")}
-          >
-            +{dayAgenda.length - max} more
-          </button>
-        </li>
-      ) : null}
-      {!dayAgenda.length ? (
-        <li className="py-2 text-sm text-muted-foreground">
-          {isSelectedToday ? "Nothing today" : "Nothing scheduled"}
-        </li>
-      ) : null}
-    </ul>
-  );
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const todayRef = useRef(today);
+  todayRef.current = today;
 
-  const monthGrid = (className?: string) => (
+  useEffect(() => {
+    const onStep = (e: Event) => {
+      const dir = (e as CustomEvent<number>).detail === -1 ? -1 : 1;
+      stepRef.current(dir);
+    };
+    const onToday = () => setSelectedDay(todayRef.current);
+    window.addEventListener(CAL_STEP_EVENT, onStep);
+    window.addEventListener(CAL_TODAY_EVENT, onToday);
+    return () => {
+      window.removeEventListener(CAL_STEP_EVENT, onStep);
+      window.removeEventListener(CAL_TODAY_EVENT, onToday);
+    };
+  }, []);
+
+  const nowMs = now.getTime();
+
+  const dayList = (max = AGENDA_MAX) => {
+    const sliced = dayAgenda.slice(0, max);
+    const nowIdx = isSelectedToday
+      ? sliced.findIndex((e) => !isAllDayEvent(e) && Date.parse(e.start) > nowMs)
+      : -1;
+    const hasPastBeforeNow =
+      isSelectedToday &&
+      nowIdx > 0 &&
+      sliced.slice(0, nowIdx).some((e) => !isAllDayEvent(e) && Date.parse(e.end || e.start) <= nowMs);
+
+    return (
+      <ul aria-label={isSelectedToday ? "Today" : selectedDay} className="min-w-0 space-y-0.5">
+        {next ? (
+          <li className="mb-1 flex items-center gap-1.5 rounded-md bg-muted/45 px-2 py-1 text-[11px] text-muted-foreground">
+            <span className="font-mono text-[10px] uppercase tracking-[0.1em]">Next</span>
+            <span className="truncate font-medium text-foreground">{next.title}</span>
+            <span className="ml-auto shrink-0 font-mono tabular-nums text-[10px]">
+              {countdownLabel(minutesUntil(next.start, now))}
+            </span>
+          </li>
+        ) : null}
+        {sliced.map((e, i) => {
+          const allDay = isAllDayEvent(e);
+          const isPast = isSelectedToday && !allDay && Date.parse(e.end || e.start) < nowMs;
+          const showNowLine = hasPastBeforeNow && i === nowIdx;
+          return (
+            <li key={`${e.id}-${e.start}`}>
+              {showNowLine ? (
+                <div className="my-1 flex items-center gap-1.5" aria-hidden>
+                  <span
+                    className={cn(
+                      "font-mono text-[9px] font-medium uppercase tracking-[0.12em]",
+                      showAccent ? "text-[var(--today-accent)]" : "text-muted-foreground",
+                    )}
+                  >
+                    Now
+                  </span>
+                  <span className={cn("h-px flex-1", showAccent ? "bg-[var(--today-accent)]/50" : "bg-border")} />
+                </div>
+              ) : null}
+              <button
+                type="button"
+                data-no-drag
+                className={cn(
+                  "group flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] leading-[1.4] transition-colors hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isPast && "opacity-50",
+                )}
+                onClick={() => open(selectedDay, "day")}
+              >
+                <span
+                  aria-hidden
+                  className={cn("h-4 w-[3px] shrink-0 rounded-full", !showAccent && "bg-foreground/35")}
+                  style={showAccent ? { ...eventCatTagStyle(cats, e.cat, e.color), background: "var(--tag-bg)" } : undefined}
+                />
+                <span className="w-14 shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {allDay ? "ALL DAY" : fmtTime(e.start)}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-normal text-foreground group-hover:underline">
+                  {e.title}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+        {dayAgenda.length > max ? (
+          <li className="px-1.5 pt-1">
+            <button
+              type="button"
+              data-no-drag
+              className="font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
+              onClick={() => open(selectedDay, "day")}
+            >
+              +{dayAgenda.length - max} more
+            </button>
+          </li>
+        ) : null}
+        {!dayAgenda.length ? (
+          <li className={cn("py-3 text-[13px] text-muted-foreground", opts.align !== "left" && "text-center")}>
+            {isSelectedToday ? "Nothing today" : "Nothing scheduled"}
+          </li>
+        ) : null}
+      </ul>
+    );
+  };
+
+  const renderDots = (key: string, inverted: boolean) => {
+    if (!showAccent) return null;
+    const dots = dotsByDay.get(key);
+    if (!dots?.length) return null;
+    return (
+      <span aria-hidden className="pointer-events-none flex items-center justify-center gap-0.5">
+        {dots.map((d, idx) => (
+          <span
+            key={idx}
+            className="size-1 rounded-full"
+            style={
+              inverted
+                ? { background: "currentColor", opacity: 0.7 }
+                : { ...eventCatTagStyle(cats, d.cat, d.color), background: "var(--tag-bg)" }
+            }
+          />
+        ))}
+      </span>
+    );
+  };
+
+  const monthGrid = (className?: string, tight = false) => (
     <div role="grid" aria-label={monthName(cursor)} className={className}>
-      <div role="row" className="grid grid-cols-7 text-center text-[0.65rem] text-muted-foreground">
+      <div role="row" className="grid grid-cols-7 text-center font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
         {DAYS_SHORT.map((d, i) => (
-          <span key={i} role="columnheader" aria-label={DAYS[i]}>
+          <span key={i} role="columnheader" aria-label={DAYS[i]} className="pb-1">
             {d}
           </span>
         ))}
       </div>
-      <div className="mt-0.5 grid grid-cols-7 text-center text-xs tabular-nums">
+      <div className={cn("grid grid-cols-7 text-center text-xs tabular-nums", tight ? "gap-y-0.5" : "gap-y-1")}>
         {/* Card 228 B10: gridcells live in rows (a week each); rows are display:contents so the 7-col grid is unchanged. */}
         {Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => (
           <div key={w} role="row" className="contents">
@@ -219,6 +324,7 @@ export function CalendarTiles() {
               const key = isoDate(c.date);
               const isToday = key === today;
               const isSel = key === selectedDay;
+              const hasDots = showAccent && dotsByDay.has(key);
               return (
                 <button
                   key={key}
@@ -227,23 +333,22 @@ export function CalendarTiles() {
                   data-no-drag
                   aria-current={isToday ? "date" : undefined}
                   aria-pressed={isSel}
-                  aria-label={`${c.day}${busy.has(key) ? ", has events" : ""}`}
+                  aria-label={`${c.day}${hasDots ? ", has events" : ""}`}
                   className={cn(
-                    "relative mx-auto flex size-8 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    c.out && "text-muted-foreground",
+                    "relative mx-auto flex flex-col items-center justify-center rounded-full font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    tight ? "size-6" : "size-7",
+                    c.out && "text-muted-foreground opacity-45",
                     isToday
                       ? "bg-foreground font-semibold text-background"
                       : isSel
                         ? "bg-muted font-semibold text-foreground ring-1 ring-ring"
-                        : "hover:bg-muted",
+                        : "hover:bg-muted/70",
                   )}
-                  onClick={() => {
-                    if (mode === "auto") open(key, "day");
-                    else setSelectedDay(key);
-                  }}
+                  onClick={() => setSelectedDay(key)}
+                  onDoubleClick={() => open(key, "day")}
                 >
-                  {c.day}
-                  {busy.has(key) && !isToday ? <span aria-hidden className="absolute bottom-0.5 size-1 rounded-full bg-muted-foreground" /> : null}
+                  <span className="leading-none">{c.day}</span>
+                  {hasDots ? <span className="mt-0.5 flex">{renderDots(key, isToday)}</span> : null}
                 </button>
               );
             })}
@@ -255,182 +360,254 @@ export function CalendarTiles() {
 
   const z = deskZone();
   const rangeLabel =
-    mode === "month"
+    mode === "month" || mode === "auto"
       ? monthName(cursor)
       : mode === "week"
         ? `${weekDays[0]!.date.toLocaleDateString(z.locale, { month: "short", day: "numeric", timeZone: z.tz })} – ${weekDays[6]!.date.toLocaleDateString(z.locale, { month: "short", day: "numeric", timeZone: z.tz })}`
         : cursor.toLocaleDateString(z.locale, { weekday: "short", month: "short", day: "numeric", timeZone: z.tz });
 
-  return (
-    <div className="@container">
-      {/* Compact mode switcher (Day / Week / Month) + date stepping */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2" data-no-drag>
-        <div role="radiogroup" aria-label="Calendar widget view" className="inline-flex rounded-lg bg-muted p-0.5">
-          {(
-            [
-              ["day", "Day"],
-              ["week", "Week"],
-              ["month", "Month"],
-            ] as const
-          ).map(([m, label]) => {
-            const active = mode === m;
-            return (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                className={cn(
-                  "min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  active ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-                )}
-                onClick={() => setWidgetOpt("calendar", "mode", active ? "auto" : m)}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-0.5">
-          {!isSelectedToday ? (
-            <button
-              type="button"
-              className="min-h-8 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => setSelectedDay(today)}
-            >
-              Today
-            </button>
-          ) : null}
-          <button
-            type="button"
-            aria-label={`Previous ${mode === "auto" ? "day" : mode}`}
-            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => step(-1)}
-          >
-            <ChevronLeft className="size-4" aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label={`Next ${mode === "auto" ? "day" : mode}`}
-            className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => step(1)}
-          >
-            <ChevronRight className="size-4" aria-hidden />
-          </button>
-        </div>
-      </div>
-
-      {mode === "day" ? (
-        <div className="space-y-2">
-          <button
-            type="button"
-            data-no-drag
-            className="flex items-baseline gap-2 text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => open(selectedDay, "day")}
-          >
-            <span className="font-display text-lg font-medium tracking-tight">{rangeLabel}</span>
-            {isSelectedToday ? <span className="text-xs text-muted-foreground">Today</span> : null}
-          </button>
-          {dayList(6)}
-        </div>
-      ) : mode === "week" ? (
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <button
-              type="button"
-              data-no-drag
-              className="text-xs font-medium text-muted-foreground hover:text-foreground"
-              onClick={() => open(selectedDay, "week")}
-            >
-              {rangeLabel}
-            </button>
-          </div>
-          <div className="grid grid-cols-7 gap-1 text-center" role="group" aria-label="Week days">
-            {weekDays.map((w, i) => {
-              const isToday = w.key === today;
-              const isSel = w.key === selectedDay;
-              return (
-                <button
-                  key={w.key}
-                  type="button"
-                  data-no-drag
-                  aria-current={isToday ? "date" : undefined}
-                  aria-pressed={isSel}
-                  aria-label={`${DAYS[i]} ${w.day}${busy.has(w.key) ? ", has events" : ""}`}
-                  className={cn(
-                    "relative flex min-h-12 flex-col items-center justify-center rounded-lg py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isToday
-                      ? "bg-foreground text-background"
-                      : isSel
-                        ? "bg-muted text-foreground ring-1 ring-ring"
-                        : "hover:bg-muted",
-                  )}
-                  onClick={() => setSelectedDay(w.key)}
-                >
-                  <span className={cn("text-[10px]", isToday ? "text-background/75" : "text-muted-foreground")}>{DAYS_SHORT[i]}</span>
-                  <span className="text-xs font-semibold tabular-nums">{w.day}</span>
-                  {busy.has(w.key) && !isToday ? <span aria-hidden className="mt-0.5 size-1 rounded-full bg-muted-foreground" /> : null}
-                </button>
-              );
-            })}
-          </div>
-          {dayList(4)}
-        </div>
-      ) : mode === "month" ? (
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <button
-              type="button"
-              data-no-drag
-              className="text-xs font-medium text-muted-foreground hover:text-foreground"
-              onClick={() => open(selectedDay, "month")}
-            >
-              {monthName(cursor)}
-            </button>
-            <button
-              type="button"
-              data-no-drag
-              className="text-xs text-muted-foreground hover:text-foreground"
-              onClick={() => open(selectedDay, "day")}
-            >
-              {cursor.toLocaleDateString(z.locale, { month: "short", day: "numeric", timeZone: z.tz })}
-            </button>
-          </div>
-          {monthGrid("w-full")}
-          <div className="border-t border-border/60 pt-2">{dayList(3)}</div>
-        </div>
-      ) : (
-        /* Auto responsive ladder: S date tile · M tile + agenda · L adds mini month */
-        <div className="flex items-start gap-4">
-          <button
-            type="button"
-            data-no-drag
-            className="flex w-24 shrink-0 flex-col items-center rounded-lg py-1 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`${isSelectedToday ? "Today, " : ""}${DAYS[cp.weekdayIndex]} ${cp.day} ${monthName(cursor)}. Open calendar`}
-            onClick={() => open(selectedDay, "day")}
-          >
-            <span className="text-xs font-medium tracking-wide text-muted-foreground">{MONTHS[cp.month - 1]}</span>
-            <span className="text-[64px] font-semibold leading-none tabular-nums @[240px]:text-[88px]">{cp.day}</span>
-            <span className="text-sm text-muted-foreground">{DAYS[cp.weekdayIndex]}</span>
-          </button>
-          <div className={cn("min-w-0 flex-1", compact ? "hidden @[520px]:block" : "hidden @[240px]:block")}>
-            {dayList(AGENDA_MAX)}
-          </div>
-          {monthGrid(cn("w-56 shrink-0", compact ? "hidden" : "hidden @[520px]:block"))}
-        </div>
-      )}
-
-      <GoogleReconnectLine />
-      {opts.helper ? (
+  /** Clean single-line period anchor (D/W/M/List/‹› controls now live inside TitleBar's dedicated autohide bar).
+   *  In pure Today plaque mode (no events), omit the redundant anchor completely for a pure centered plaque. */
+  const topSpine = isPureDayPlaque ? null : (
+    <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+      <button
+        type="button"
+        data-no-drag
+        className="flex min-w-0 items-center gap-1.5 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => open(selectedDay, mode === "auto" ? "month" : mode)}
+      >
+        <span className="truncate font-mono text-[11px] font-medium uppercase tracking-[0.1em] text-foreground/85 tabular-nums">
+          {rangeLabel}
+        </span>
+        {isSelectedToday ? null : (
+          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+            · {cursor.toLocaleDateString(z.locale, { month: "short", day: "numeric", timeZone: z.tz })}
+          </span>
+        )}
+      </button>
+      {!isSelectedToday ? (
         <button
           type="button"
           data-no-drag
-          className="mt-1 inline-flex min-h-11 items-center rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => open(selectedDay, mode === "auto" ? "month" : mode)}
+          className="shrink-0 rounded-full bg-muted/65 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => setSelectedDay(today)}
         >
-          Full calendar
+          Today
         </button>
       ) : null}
+    </div>
+  );
+
+  function submitQuickEvent(e: React.FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    const anchor = isSelectedToday ? now : manilaAt(selectedDay, 8);
+    const parsed = parseWhen(text, anchor);
+    const target = features.googleCalendar ? defaultEventTarget(writableGoogleCalendars()) : "local";
+    const created =
+      target !== "local"
+        ? {
+            id: uid(),
+            title: parsed.title,
+            start: parsed.start,
+            end: parsed.end,
+            cat: cats[0]?.id ?? "work",
+            loc: "",
+            source: "google" as const,
+            calId: target,
+          }
+        : {
+            id: uid(),
+            title: parsed.title,
+            start: parsed.start,
+            end: parsed.end,
+            cat: cats[0]?.id ?? "work",
+            loc: "",
+            source: "local" as const,
+          };
+    addEvent(created);
+    if (created.source === "google") void queueGoogleWrite("create", created);
+    setDraft("");
+    toast(`Added "${parsed.title}"`);
+  }
+
+  const quickCapture = (
+    <form onSubmit={submitQuickEvent} data-no-drag className="mt-2 flex shrink-0 items-center gap-1.5 border-t border-border/40 pt-1.5">
+      <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <input
+        type="text"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder={isSelectedToday ? "Add event… (e.g. Lunch 1pm)" : `Add event on ${selectedDay}…`}
+        aria-label="Quick add event"
+        className="h-7 min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+      />
+      {draft.trim() ? (
+        <button
+          type="submit"
+          className="rounded px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-foreground hover:bg-muted"
+        >
+          Add
+        </button>
+      ) : null}
+    </form>
+  );
+
+  return (
+    <div className="@container relative flex h-full min-h-0 flex-col justify-between">
+      {topSpine}
+      <div className="scroll-auto flex min-h-0 flex-1 flex-col">
+        {isPureDayPlaque ? (
+          /* Pure sculptural Today desk plaque (optically dead-centered via transform without breaking my-auto) */
+          <div className="my-auto -translate-y-1.5 flex flex-col items-center py-1 text-center">
+            <button
+              type="button"
+              data-no-drag
+              className="flex flex-col items-center rounded-xl px-5 py-1.5 text-center transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={`${isSelectedToday ? "Today, " : ""}${DAYS[cp.weekdayIndex]} ${cp.day} ${monthName(cursor)}. Open calendar`}
+              onClick={() => open(selectedDay, "day")}
+            >
+              <span className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
+                {MONTHS[cp.month - 1]} {cp.year}
+              </span>
+              <span className="mt-1 text-[72px] font-light leading-[0.95] tracking-tighter tabular-nums @[280px]:text-[92px]">
+                {cp.day}
+              </span>
+              <span className="mt-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                {DAYS[cp.weekdayIndex]}
+              </span>
+            </button>
+          </div>
+        ) : mode === "day" ? (
+          /* Big Day hero + today's live timeline agenda */
+          <div className="flex min-h-0 flex-1 items-center justify-center gap-4 @[240px]:items-stretch @[240px]:justify-start">
+            <button
+              type="button"
+              data-no-drag
+              className="my-auto flex w-20 shrink-0 flex-col items-center justify-center rounded-md py-1 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[260px]:w-28"
+              aria-label={`${isSelectedToday ? "Today, " : ""}${DAYS[cp.weekdayIndex]} ${cp.day} ${monthName(cursor)}. Open calendar`}
+              onClick={() => open(selectedDay, "day")}
+            >
+              <span className="font-mono text-[10px] font-medium tracking-[0.16em] text-muted-foreground">
+                {MONTHS[cp.month - 1]}
+              </span>
+              <span className="text-[54px] font-light leading-none tracking-tighter tabular-nums @[260px]:text-[74px]">
+                {cp.day}
+              </span>
+              <span className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                {DAYS[cp.weekdayIndex]}
+              </span>
+            </button>
+            <div className="scroll-auto min-h-0 min-w-0 flex-1 border-l border-border/45 pl-4">
+              {dayList(8)}
+            </div>
+          </div>
+        ) : mode === "week" ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            <div className={cn("grid shrink-0 grid-cols-7 gap-1 border-y border-border/45 py-1.5 text-center", !showSchedule && "my-auto")} role="group" aria-label="Week days">
+              {weekDays.map((w, i) => {
+                const isToday = w.key === today;
+                const isSel = w.key === selectedDay;
+                const hasDots = showAccent && dotsByDay.has(w.key);
+                return (
+                  <button
+                    key={w.key}
+                    type="button"
+                    data-no-drag
+                    aria-current={isToday ? "date" : undefined}
+                    aria-pressed={isSel}
+                    aria-label={`${DAYS[i]} ${w.day}${hasDots ? ", has events" : ""}`}
+                    className={cn(
+                      "relative flex min-h-11 flex-col items-center justify-center rounded-lg py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isToday
+                        ? "bg-foreground text-background"
+                        : isSel
+                          ? "bg-muted text-foreground ring-1 ring-ring"
+                          : "hover:bg-muted/70",
+                    )}
+                    onClick={() => setSelectedDay(w.key)}
+                  >
+                    <span className={cn("font-mono text-[10px]", isToday ? "text-background/75" : "text-muted-foreground")}>
+                      {DAYS_SHORT[i]}
+                    </span>
+                    <span className="font-mono text-xs font-semibold tabular-nums">{w.day}</span>
+                    {showAccent ? <span className="mt-0.5 flex h-1 items-center">{renderDots(w.key, isToday)}</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+            {showSchedule ? <div className="min-h-0 flex-1 overflow-y-auto">{dayList(5)}</div> : null}
+          </div>
+        ) : mode === "month" ? (
+          showSchedule ? (
+            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto @[460px]:grid @[460px]:grid-cols-[minmax(0,13.5rem)_minmax(0,1fr)] @[460px]:items-start @[460px]:gap-4 @[460px]:space-y-0">
+              {monthGrid("w-full", true)}
+              <div className="min-w-0 border-t border-border/50 pt-2 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-4 @[460px]:pt-0">
+                {dayList(4)}
+              </div>
+            </div>
+          ) : (
+            <div className="my-auto flex justify-center py-0.5">
+              {monthGrid("w-full max-w-[260px]", false)}
+            </div>
+          )
+        ) : (
+          /* Auto responsive ladder: S centered date tile · M tile + agenda · L adds multi-dot mini month */
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 gap-4",
+              opts.align === "center"
+                ? "items-center justify-center"
+                : opts.align === "left"
+                  ? "items-stretch justify-start"
+                  : "items-center justify-center @[240px]:items-stretch @[240px]:justify-start",
+            )}
+          >
+            <button
+              type="button"
+              data-no-drag
+              className="my-auto flex w-20 shrink-0 flex-col items-center justify-center rounded-md py-0.5 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[240px]:w-24"
+              aria-label={`${isSelectedToday ? "Today, " : ""}${DAYS[cp.weekdayIndex]} ${cp.day} ${monthName(cursor)}. Open calendar`}
+              onClick={() => open(selectedDay, "day")}
+            >
+              <span className="font-mono text-[10px] font-medium tracking-[0.14em] text-muted-foreground">
+                {MONTHS[cp.month - 1]}
+              </span>
+              <span className="text-[52px] font-light leading-none tracking-tighter tabular-nums @[240px]:text-[68px]">
+                {cp.day}
+              </span>
+              <span className="mt-1 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                {DAYS[cp.weekdayIndex]}
+              </span>
+            </button>
+            <div
+              className={cn(
+                "scroll-auto min-h-0 min-w-0 flex-1 border-l border-border/45 pl-4",
+                compact ? "hidden @[520px]:block" : "hidden @[240px]:block",
+              )}
+            >
+              {dayList(4)}
+            </div>
+            {monthGrid(
+              cn("w-48 shrink-0 self-center border-l border-border/45 pl-4", compact ? "hidden" : "hidden @[520px]:block"),
+              true,
+            )}
+          </div>
+        )}
+        <GoogleReconnectLine />
+        {opts.helper ? (
+          <button
+            type="button"
+            data-no-drag
+            className="mt-1 inline-flex min-h-8 shrink-0 items-center self-start rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => open(selectedDay, mode === "auto" ? "month" : mode)}
+          >
+            Full calendar
+          </button>
+        ) : null}
+      </div>
+      {showSchedule ? quickCapture : null}
     </div>
   );
 }

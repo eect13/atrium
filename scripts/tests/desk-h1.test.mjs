@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const app = readFileSync(join(root, "src/components/shell/atrium-app.tsx"), "utf8");
 
 test("the desk has one h1 for screen readers and outline", () => {

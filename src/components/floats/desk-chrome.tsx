@@ -14,8 +14,10 @@ import { cn } from "@/lib/core/utils";
 /** Shared look for the page-header Float buttons (44×44, desktop only). */
 const FLOAT_BTN =
   "hidden size-hit items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground lg:flex";
+const FLOAT_BTN_COMPACT =
+  "hidden size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex";
 
-export function FloatBtn({ kind }: { kind: WidgetKind }) {
+export function FloatBtn({ kind, compact = false }: { kind: WidgetKind; compact?: boolean }) {
   const openWindow = useAtrium((s) => s.openWindow);
   const on = useAtrium((s) => s.windows.some((w) => w.kind === kind));
   const floats = useFloatsAllowed();
@@ -27,13 +29,13 @@ export function FloatBtn({ kind }: { kind: WidgetKind }) {
         <button
           type="button"
           className={cn(
-            FLOAT_BTN,
+            compact ? FLOAT_BTN_COMPACT : FLOAT_BTN,
             on && "text-foreground",
           )}
           aria-label={label}
           onClick={() => openWindow(kind)}
         >
-          <AppWindow className="size-4" />
+          <AppWindow className={compact ? "size-3" : "size-4"} />
         </button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>

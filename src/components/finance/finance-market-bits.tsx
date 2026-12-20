@@ -2,12 +2,13 @@
 
 import { Switch } from "@/components/ui/switch";
 import { asDeskItem, deskMarket } from "@/lib/finance/desk-market";
+import { phpPerUnit, type BookFx } from "@/lib/finance/books";
 import { phpQuote, vol } from "@/lib/core/format";
 import { turnover, type BoardRow } from "@/lib/finance/market-board";
 import type { MarketQuote } from "@/lib/finance/prices";
 import { DESK_REGIONS } from "@/lib/core/region";
 import { SPARK_RANGES, normalizeSparkRange, sessionSpark, tapeSpark } from "@/lib/finance/sparks";
-import { WATCH_CATALOG, type WatchItem } from "@/lib/core/types";
+import { BOOK_CCY, WATCH_CATALOG, type WatchItem } from "@/lib/core/types";
 
 export function usdPerFromFx(fx?: { usdphp?: number; per?: Record<string, number> } | null) {
   const usdphp = fx?.usdphp;
@@ -19,14 +20,11 @@ export function usdPerFromFx(fx?: { usdphp?: number; per?: Record<string, number
   return out;
 }
 
-export const FX_UNITS = ["USD", "EUR", "JPY", "GBP", "PHP"] as const;
+export const FX_UNITS = ["USD", "EUR", "JPY", "GBP", "CNY", "SGD", "HKD", "KRW", "AUD", "CAD", "CHF", "PHP"] as const;
+export const ALL_FX_UNITS = BOOK_CCY;
 
-export function fxToPhp(unit: (typeof FX_UNITS)[number], fx: { usdphp: number; eurphp: number; jpyphp: number; gbpphp: number }) {
-  if (unit === "PHP") return 1;
-  if (unit === "USD") return fx.usdphp;
-  if (unit === "EUR") return fx.eurphp;
-  if (unit === "JPY") return fx.jpyphp;
-  return fx.gbpphp;
+export function fxToPhp(unit: string, fx: BookFx) {
+  return phpPerUnit(unit, fx) ?? 0;
 }
 
 export function asItem(q: MarketQuote, kind: WatchItem["kind"]): WatchItem {

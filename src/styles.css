@@ -34,6 +34,7 @@
   --radius: 12px;
 
   --shadow-border: 0 0 0 1px rgb(242 242 240 / 0.08);
+  --shadow-card: 0 0 0 1px rgb(242 242 240 / 0.085), inset 0 1px 0 rgb(242 242 240 / 0.045);
   --shadow-float: 0 0 0 1px rgb(242 242 240 / 0.1), 0 16px 40px rgb(0 0 0 / 0.45);
   --spacing-dock: max(0.5rem, env(safe-area-inset-bottom, 0px));
   /* Minimum touch target (44px). size-hit / h-hit / min-h-hit / min-w-hit. */
@@ -78,6 +79,11 @@ html {
   --tag-h: 20px;
   --tag-pad: 0 8px 0 6px;
   --tag-dot: 6px;
+
+  /* Unified frosted-glass widget surface (Dashboard + Detached Desktop Widgets). */
+  --glass-surface: rgb(18 19 24 / 0.78);
+  --glass-border: rgb(255 255 255 / 0.1);
+  --glass-shadow: 0 10px 28px rgb(0 0 0 / 0.42), inset 0 1px 0 rgb(255 255 255 / 0.08);
 }
 
 html.light {
@@ -101,6 +107,7 @@ html.light {
   --color-sidebar: #ece6d8;
   --color-ink: #161513;
   --shadow-border: 0 0 0 1px rgb(22 21 19 / 0.08), 0 1px 2px rgb(22 21 19 / 0.04);
+  --shadow-card: 0 0 0 1px rgb(22 21 19 / 0.09), 0 1px 2px rgb(22 21 19 / 0.04), inset 0 1px 0 rgb(255 255 255 / 0.7);
   --shadow-float: 0 0 0 1px rgb(22 21 19 / 0.1), 0 14px 36px rgb(22 21 19 / 0.16);
   --cat-work: #1760b0;
   --cat-work-fg: #ffffff;
@@ -121,6 +128,9 @@ html.light {
   --cat-mint: #1d7a3e;
   --cat-mint-fg: #ffffff;
   --today-accent: #1760b0;
+  --glass-surface: rgb(250 248 243 / 0.84);
+  --glass-border: rgb(22 21 19 / 0.1);
+  --glass-shadow: 0 10px 26px rgb(22 21 19 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.78);
 }
 
 /* Hit area ≥ --spacing-hit around a smaller visual. Use only where neighbouring
@@ -326,6 +336,62 @@ html.light {
     opacity: 0.1;
   }
 
+  .dash-grid {
+    grid-auto-flow: dense;
+    align-items: stretch;
+  }
+  @media (min-width: 1024px) {
+    .dash-grid {
+      grid-auto-rows: 272px;
+    }
+  }
+
+  .widget-glass {
+    background: var(--glass-surface);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    border-radius: 18px;
+  }
+
+  @keyframes widget-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .widget-reveal {
+    animation: widget-fade-in 160ms var(--ease-smooth-out) both;
+  }
+
+  /* Rainmeter-style zero-container wallpaper mode for desktop floats. */
+  .widget-ghost {
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: 0 1px 6px rgb(0 0 0 / 0.55);
+  }
+  html.light .widget-ghost {
+    text-shadow: 0 1px 6px rgb(255 255 255 / 0.72);
+  }
+
+  /* macOS Sonoma subtle dimming when a desktop float is unfocused and not hovered. */
+  .widget-unfocused {
+    opacity: 0.76;
+    transition: opacity 220ms var(--ease-smooth-out), box-shadow 180ms var(--ease-smooth-out);
+  }
+  .widget-unfocused:hover,
+  .widget-unfocused:focus-within {
+    opacity: 1;
+  }
+
   .note-body ul {
     list-style: disc;
     padding-left: 1.1rem;
@@ -336,28 +402,45 @@ html.light {
   }
   .note-body ul.note-checks > li {
     position: relative;
-    padding-left: 1.5rem;
+    min-height: 1.65rem;
+    padding-left: 1.75rem;
     cursor: text;
   }
   .note-body ul.note-checks > li::before {
     content: "";
     position: absolute;
     left: 0;
-    top: 0.2em;
-    width: 0.85em;
-    height: 0.85em;
-    border: 1px solid currentColor;
-    border-radius: 0.15em;
-    opacity: 0.55;
+    top: 0.18em;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid currentColor;
+    border-radius: 4px;
+    opacity: 0.65;
     cursor: pointer;
+    transition: background-color 140ms var(--ease-smooth-out), opacity 140ms var(--ease-smooth-out);
   }
-  .note-body ul.note-checks > li[data-done="true"] {
+  .note-body ul.note-checks > li[data-done="true"],
+  .note-body ul.note-checks > li[data-done="1"] {
     text-decoration: line-through;
-    opacity: 0.55;
+    opacity: 0.58;
   }
-  .note-body ul.note-checks > li[data-done="true"]::before {
+  .note-body ul.note-checks > li[data-done="true"]::before,
+  .note-body ul.note-checks > li[data-done="1"]::before {
     background: currentColor;
-    opacity: 0.45;
+    opacity: 1;
+  }
+  .note-body ul.note-checks > li[data-done="true"]::after,
+  .note-body ul.note-checks > li[data-done="1"]::after {
+    content: "";
+    position: absolute;
+    left: 0.34rem;
+    top: 0.36rem;
+    width: 0.32rem;
+    height: 0.54rem;
+    border-right: 1.75px solid var(--note-bg, var(--color-card));
+    border-bottom: 1.75px solid var(--note-bg, var(--color-card));
+    transform: rotate(42deg);
+    pointer-events: none;
   }
 
   @media (hover: hover) and (pointer: fine) {

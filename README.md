@@ -35,9 +35,11 @@ Atrium/
 ├── src-tauri/              # Rust backend (net, gcal OAuth PKCE, state_file, desk, android/MainActivity.kt)
 ├── scripts/                # Build, test, and packaging scripts
 ├── docs/                   # Setup guide & screenshots
-├── Installers/             # Built Windows (.exe) and Android (.apk) outputs (git-ignored)
-├── deploy.bat              # Build Windows NSIS installer -> Installers/Windows/
-└── apk.bat                 # Build Android arm64 APK -> Installers/Android/
+├── releases/               # Built Windows (.exe) and Android (.apk) installers (git-ignored)
+├── preview-web.bat         # One-click local web preview (http://127.0.0.1:4173)
+├── build-windows.bat       # Build Windows NSIS installer -> releases/
+├── build-android.bat       # Build Android arm64 APK -> releases/
+└── build-all.bat           # Build both Windows & Android installers -> releases/
 ```
 
 ## Build & Develop
@@ -57,6 +59,8 @@ npm test             # Full src + scripts test suite
 npm run build        # Production SPA bundle -> dist/
 ```
 
-### Packaging
-- **Windows NSIS installer**: run `deploy.bat` (or `npm run deploy`) → `Installers/Windows/Atrium_1.3.0_x64-setup.exe`
-- **Android arm64 APK**: run `apk.bat` (or `npm run apk`) → `Installers/Android/atrium-v1.3.0-arm64-release.apk`
+### Packaging & Local Preview
+- **Local Web Preview**: double-click `preview-web.bat` → opens `http://127.0.0.1:4173`
+- **Windows NSIS installer**: run `build-windows.bat` (or `npm run build:windows`) → `releases/Atrium-1.4.0-windows-x64-setup.exe`
+- **Android arm64 APK**: run `build-android.bat` (or `npm run build:android`) → `releases/Atrium-1.4.0-android-arm64.apk`
+- **Both installers**: run `build-all.bat` (or `npm run build:all`) → writes both into `releases/`

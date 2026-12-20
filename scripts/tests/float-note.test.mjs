@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const layer = readFileSync(join(root, "src/components/floats/desktop-layer.tsx"), "utf8");
 const pad = readFileSync(join(root, "src/components/notes/note-pad.tsx"), "utf8");
 const board = readFileSync(join(root, "src/components/notes/notes-view.tsx"), "utf8");

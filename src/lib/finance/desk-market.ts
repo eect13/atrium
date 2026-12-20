@@ -623,7 +623,7 @@ export function homeBoardRows(
   return out;
 }
 
-export function digestUrl(regionId?: string | null, window: "1d" | "7d" = "1d") {
+export function digestUrl(regionId?: string | null, window: "1d" | "7d" | "30d" = "1d") {
   const m = deskMarket(regionId);
   const q = `${m.newsQuery} when:${window}`.replace(/\s+/g, " ").trim();
   return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&${m.newsLocale}`;

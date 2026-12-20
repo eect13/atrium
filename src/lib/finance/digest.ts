@@ -75,7 +75,10 @@ async function pull(url: string) {
 export async function harvestDigest(region: string, now = new Date()): Promise<DigestDay> {
   const m = deskMarket(region);
   const gathered = [...(await pull(digestUrl(region, "1d"))), ...(await pull(digestUrl(region, "7d")))];
-  const items = mergeDigest(gathered);
+  let items = mergeDigest(gathered);
+  if (items.length < 3) {
+    items = mergeDigest([...gathered, ...(await pull(digestUrl(region, "30d")))]);
+  }
   return {
     day: isoDate(now),
     region: m.id,

@@ -30,7 +30,7 @@ const ISSUER_NEWS: Record<string, IssuerNews> = {
   SM: {
     names: ["SM Investments", "SMIC"],
     minus: ["SM Entertainment"],
-    reject: /sm entertainment|sm town|hybe|k-pop|sm entertainment/i,
+    reject: /sm entertainment|sm town|hybe|k-pop/i,
   },
   SMPH: { names: ["SM Prime", "SM Prime Holdings"], minus: [], reject: /$^/ },
   ICT: {
@@ -104,7 +104,82 @@ const ISSUER_NEWS: Record<string, IssuerNews> = {
     minus: [],
     reject: /$^/,
   },
+  ROCK: {
+    names: ["Rockwell Land", "Rockwell Land Corporation", "Rockwell Center"],
+    minus: ["NBA", "Rockets", "music", "concert", "band", "album", "Rockwell Automation"],
+    reject: /\b(?:houston )?rockets\b|\bnba\b|\brock music\b|\bclassic rock\b|\brock band\b|\brock festival\b|\bchris rock\b|\bthe rock\b|\brockwell automation\b|\bnorman rockwell\b|\brockwell collins\b/i,
+  },
+  HOME: {
+    names: ["AllHome", "AllHome Corp"],
+    minus: ["Home Depot"],
+    reject: /\bhome depot\b|\bhome run\b|\bwork from home\b/i,
+  },
+  FRUIT: {
+    names: ["Fruitas Holdings", "Fruitas"],
+    minus: [],
+    reject: /\bfruit salad\b|\bfruit juice\b/i,
+  },
+  BLOOM: {
+    names: ["Bloomberry Resorts", "Bloomberry", "Solaire Resort"],
+    minus: [],
+    reject: /\balgal bloom\b|\bcherry bloom\b|\borlando bloom\b/i,
+  },
+  MAXS: { names: ["Max's Group", "Max's Restaurant"], minus: [], reject: /$^/ },
+  KEEPR: { names: ["The Keepers Holdings", "Keepers Holdings"], minus: [], reject: /$^/ },
+  PIZZA: { names: ["Shakey's Pizza Asia", "Shakey's Pizza"], minus: ["Pizza Hut", "Domino's"], reject: /\bpizza hut\b|\bdomino'?s pizza\b/i },
+  WLCON: { names: ["Wilcon Depot"], minus: [], reject: /$^/ },
+  RLC: { names: ["Robinsons Land"], minus: [], reject: /$^/ },
+  MEG: { names: ["Megaworld"], minus: [], reject: /$^/ },
+  FLI: { names: ["Filinvest Land"], minus: [], reject: /$^/ },
+  VLL: { names: ["Vista Land"], minus: [], reject: /$^/ },
+  CEB: { names: ["Cebu Pacific", "Cebu Air"], minus: [], reject: /$^/ },
+  AP: { names: ["Aboitiz Power", "AboitizPower"], minus: ["Associated Press"], reject: /\bassociated press\b/i },
+  FGEN: { names: ["First Gen"], minus: [], reject: /$^/ },
+  MWC: { names: ["Manila Water"], minus: ["Mobile World Congress"], reject: /\bmobile world congress\b/i },
+  CNVRG: { names: ["Converge ICT"], minus: [], reject: /$^/ },
+  DITO: { names: ["DITO CME", "DITO Telecommunity"], minus: [], reject: /$^/ },
+  PCOR: { names: ["Petron Corporation", "Petron"], minus: [], reject: /$^/ },
+  SHLPH: { names: ["Shell Pilipinas", "Pilipinas Shell"], minus: [], reject: /$^/ },
+  PNB: { names: ["Philippine National Bank"], minus: ["Punjab National Bank"], reject: /\bpunjab national bank\b/i },
+  UBP: { names: ["UnionBank", "Union Bank of the Philippines"], minus: [], reject: /$^/ },
+  SECB: { names: ["Security Bank"], minus: [], reject: /$^/ },
+  EW: { names: ["EastWest Bank", "East West Banking"], minus: [], reject: /$^/ },
+  CHIB: { names: ["China Banking", "Chinabank"], minus: [], reject: /$^/ },
+  RCB: { names: ["RCBC", "Rizal Commercial Banking"], minus: ["Royal Challengers"], reject: /\broyal challengers\b|\bipl\b|\bcricket\b/i },
+  RRHI: { names: ["Robinsons Retail"], minus: [], reject: /$^/ },
+  SSI: { names: ["SSI Group"], minus: ["Social Security"], reject: /\bsocial security\b/i },
+  COSCO: { names: ["Cosco Capital"], minus: ["COSCO Shipping"], reject: /\bcosco shipping\b/i },
+  NIKL: { names: ["Nickel Asia"], minus: [], reject: /$^/ },
+  PX: { names: ["Philex Mining"], minus: [], reject: /$^/ },
+  GSMI: { names: ["Ginebra San Miguel"], minus: [], reject: /\bbarangay ginebra\b|\bpba\b/i },
+  MREIT: { names: ["MREIT"], minus: [], reject: /$^/ },
+  CREIT: { names: ["Citicore Energy REIT", "CREIT"], minus: [], reject: /$^/ },
+  FILRT: { names: ["Filinvest REIT", "FILRT"], minus: [], reject: /$^/ },
+  DDMPR: { names: ["DDMP REIT", "DDMPR"], minus: [], reject: /$^/ },
+  VREIT: { names: ["VistaREIT", "VREIT"], minus: [], reject: /$^/ },
 };
+
+/** Common English words that collide with sports/music/general news when searched or matched bare. */
+const AMBIGUOUS_TICKER = new Set([
+  "ROCK", "GOLD", "HOME", "HOUSE", "LAND", "TECH", "STAR", "FOOD", "FRUIT", "GREEN",
+  "BLOOM", "MEGA", "POWER", "SUN", "KEEP", "PLUS", "NOW", "OPEN", "CASH", "LIFE",
+  "REAL", "LOVE", "PLAY", "FAST", "NEXT", "CARE", "BEST", "TRUE", "GOOD", "FREE",
+  "ALL", "ONE", "TOP", "WIN", "BIG", "PIZZA", "WATER", "APEX", "COAL", "OIL", "GAS",
+  "BANK", "HOLD", "SAVE", "TIME", "WORK", "SPOT", "SNAP", "COIN", "ZOOM", "SNOW",
+  "NET", "SHOP", "CUBE", "RARE", "CORE", "PURE", "EDGE", "PEAK", "WAVE", "FIRE",
+  "WIND", "BLUE", "RED", "ACE", "PRO", "MAX", "AIR", "SKY", "SEA", "BAY", "PORT",
+  "ROAD", "LINK", "CHIP", "DATA", "MIND", "SOUL", "HOPE", "WISH", "GIFT", "BOOK",
+  "CARD", "RING", "KING", "LION", "BEAR", "BULL", "WOLF", "HAWK", "FOX", "CAT",
+  "DOG", "BEE",
+]);
+
+/** Off-topic sports/music/celebrity noise rejected for stocks unless the full company name matches. */
+const OFF_TOPIC_STOCK =
+  /\b(?:nba|nfl|mlb|nhl|pba|uaap|ncaa|fifa|ufc|wwe|ipl|cricket|premier league|champions league|houston rockets|lakers|celtics|warriors|knicks|rock music|classic rock|hard rock band|punk rock|indie rock|rock festival|rock concert|rock & roll|rock and roll|hall of fame|album review|billboard hot|grammy|chris rock|dwayne johnson|box office|movie trailer|k-pop|concert tour|world cup|playoffs|mvp|slam dunk|touchdown|home run)\b/i;
+
+/** Financial / corporate context required when an ambiguous ticker matches only by ticker symbol. */
+const FINANCE_MARK =
+  /\b(?:pse|psei|stock|stocks|shares|earnings|profit|profits|revenue|revenues|dividend|dividends|net income|quarter|q[1-4]|ipo|reit|valuation|broker|analyst|target price|market cap|bond|bonds|debt|capex|expansion|acquires|acquisition|merger|corp|corporation|holdings|inc|php|peso|billion|million|disclosure|sec filing|listing|bourse|equities|investor|investors|shareholders)\b/i;
 
 
 
@@ -149,6 +224,8 @@ export function issuerNews(item: { label: string; symbol: string; name?: string;
   const official = PSEI_WEIGHTS.find((w) => w.ticker === t)?.name;
   const extra = [official, item.name, item.label].filter((x): x is string => {
     const n = x?.trim() ?? "";
+    if (!n) return false;
+    if (AMBIGUOUS_TICKER.has(n.toUpperCase())) return false;
     return n.length > 3 || n.includes(" ");
   });
   if (ISSUER_NEWS[t]) {
@@ -194,20 +271,24 @@ export function issuerSearchQuery(item: { label: string; symbol: string; name?: 
   const minusOf = (rows: string[]) => rows.map((m) => (m.includes(" ") ? `-"${m}"` : `-${m}`)).join(" ");
   if (spec) {
     const names = spec.names.map(quoteTerm);
+    const ambiguous = AMBIGUOUS_TICKER.has(ticker);
     if (siteLocked) {
-      const bits = [ticker, ...names].filter((s, i, a) => s && a.indexOf(s) === i);
+      const bits = ambiguous && names.length ? names : [ticker, ...names].filter((s, i, a) => s && a.indexOf(s) === i);
       return { q: `(${bits.join(" OR ")})`, minus: minusOf(spec.minus) };
     }
-    // Never nest (TICKER (Philippines|PSE|…)) — that shape empties Google News RSS for
-    // short PH tickers across the book (LPZ 0 raw; AC/AEV/DMC lose Latest). Legal names
-    // + bare ticker carry the query; PH wires + isRelatedStory already scope relevance.
-    const bits = [...names, ticker];
+    // Never search bare English-word tickers (ROCK, HOME, FRUIT, BLOOM, PLUS, etc.) when we have
+    // the company name — bare ROCK pulls rock music & NBA Rockets news.
+    const bits = ambiguous && names.length ? names : [...names, ticker];
     return { q: `(${[...new Set(bits)].join(" OR ")})`, minus: minusOf(spec.minus) };
   }
   const bits = [ticker, name].filter((s, i, a) => s && a.indexOf(s) === i);
-  const long = bits.filter((s) => s.length > 3 || s.includes(" "));
+  const long = bits.filter((s) => (s.length > 3 || s.includes(" ")) && !AMBIGUOUS_TICKER.has(s.toUpperCase()));
   const use = long.length ? long : bits;
-  return { q: use.map(quoteTerm).join(" OR "), minus: "" };
+  const baseQ = use.map(quoteTerm).join(" OR ");
+  if (use.every((u) => AMBIGUOUS_TICKER.has(u.toUpperCase()))) {
+    return { q: `(${baseQ}) (stock OR shares OR earnings)`, minus: "" };
+  }
+  return { q: baseQ, minus: "" };
 }
 
 export function relatedNeedles(item: { label: string; symbol: string; name?: string; kind: string }) {
@@ -231,16 +312,15 @@ export function relatedNeedles(item: { label: string; symbol: string; name?: str
 function wordHit(hay: string, token: string) {
   const t = token.trim();
   if (!t) return false;
-  if (t.length <= 3) {
-    return new RegExp(`(?:^|[^a-z0-9])${t.replace(/[^a-z0-9]/gi, '')}(?:[^a-z0-9]|$)`, 'i').test(hay);
-  }
-  return hay.includes(t.toLowerCase());
+  const escaped = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`, "i").test(hay);
 }
 
 export function isRelatedStory(
   story: { title: string; desc?: string; src?: string },
   item: { label: string; symbol: string; name?: string; kind: string },
 ) {
+  const titleOnly = story.title.toLowerCase();
   const titleHay = `${story.title} ${story.src ?? ""}`.toLowerCase();
   const hay = `${story.title} ${story.desc ?? ""} ${story.src ?? ""}`.toLowerCase();
   // Stock-scoped: the name or ticker must be in the TITLE (or outlet). RSS descriptions — Google News
@@ -250,18 +330,48 @@ export function isRelatedStory(
   }
   const spec = issuerNews(item);
   if (spec?.reject.test(hay)) return false;
-  for (const n of spec?.names ?? []) {
-    if (n.length >= 4 && titleHay.includes(n.toLowerCase())) return true;
-  }
-  for (const n of relatedNeedles(item)) {
-    if (n.length >= 4 && titleHay.includes(n)) return true;
-  }
   const ticker = newsTicker(item);
-  // Short tickers must hit the TITLE — RSS descriptions often dump other headlines.
+  const ambiguous = AMBIGUOUS_TICKER.has(ticker);
+  const isStock = item.kind === "stock" || item.kind === "global";
+
+  // Check multi-word / distinct company brand names first (e.g. "Rockwell Land", "BDO Unibank").
+  let brandHit = false;
+  for (const n of spec?.names ?? []) {
+    if (n.length >= 4 && !AMBIGUOUS_TICKER.has(n.toUpperCase()) && wordHit(titleHay, n)) {
+      brandHit = true;
+      break;
+    }
+  }
+  if (!brandHit) {
+    for (const n of relatedNeedles(item)) {
+      if (n.length >= 5 && !AMBIGUOUS_TICKER.has(n.toUpperCase()) && wordHit(titleHay, n)) {
+        // One-word ambiguous brand fragments like "Rockwell" still get checked against off-topic sports/music.
+        if (isStock && !n.includes(" ") && OFF_TOPIC_STOCK.test(titleOnly)) return false;
+        brandHit = true;
+        break;
+      }
+    }
+  }
+  if (brandHit) {
+    // Reject obvious sports/music collisions unless a multi-word company name explicitly appeared in the title.
+    if (isStock && OFF_TOPIC_STOCK.test(titleOnly)) {
+      const explicitMulti = (spec?.names ?? []).some((n) => n.includes(" ") && titleOnly.includes(n.toLowerCase()));
+      if (!explicitMulti) return false;
+    }
+    return true;
+  }
+
+  // Ticker-only match: strictly word-bounded (so ROCK never matches "Rockets").
   if (!wordHit(titleHay, ticker)) return false;
+  if (isStock && OFF_TOPIC_STOCK.test(titleOnly)) return false;
+  if (ambiguous && isStock) {
+    // Ambiguous English-word tickers (ROCK, HOME, GOLD, FRUIT, BLOOM, PLUS...) require finance/PSE context.
+    if (!FINANCE_MARK.test(hay) && !PH_MARK.test(titleHay)) return false;
+    if (!FINANCE_MARK.test(hay)) return false;
+  }
   // A short ticker needs a Philippine mark only on the PH book. GE or UAL must not.
   if (newsDeskId(item) !== "PH") return true;
-  if (ticker.length >= 4) return true;
+  if (ticker.length >= 4) return !ambiguous || FINANCE_MARK.test(hay) || PH_MARK.test(titleHay);
   return PH_MARK.test(titleHay);
 }
 

@@ -8,6 +8,7 @@ import { icsSourcesWithLegacy, setNewEventsTo, syncNow, useCalAccounts } from "@
 import { features } from "@/lib/core/features";
 import { googleStatusRow } from "@/lib/calendar/google-status";
 import { ClockOptionsCard, WidgetsOptionsCard } from "@/components/options/options-widgets";
+import { OPTIONS_SECTION_EVENT, takeOptionsSection } from "@/lib/state/widget-menu";
 import { APP_LABEL } from "@/lib/core/version";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -524,6 +525,22 @@ export function OptionsView() {
   const profileFile = useRef<HTMLInputElement>(null);
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmSample, setConfirmSample] = useState(false);
+
+  useEffect(() => {
+    const jump = (id: string | null) => {
+      if (!id) return;
+      requestAnimationFrame(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    };
+    jump(takeOptionsSection());
+    const onJump = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail || takeOptionsSection();
+      jump(id);
+    };
+    window.addEventListener(OPTIONS_SECTION_EVENT, onJump);
+    return () => window.removeEventListener(OPTIONS_SECTION_EVENT, onJump);
+  }, []);
 
   function backupProfile() {
     downloadProfileBackup();

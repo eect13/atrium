@@ -1,5 +1,5 @@
 import { BLUECHIPS, PSEI_NAMES } from "./market-board.ts";
-import { httpJson, isTauri } from "../core/http.ts";
+import { httpJson } from "../core/http.ts";
 import { APP_VERSION } from "../core/version.ts";
 
 export type PseIndexSnap = {
@@ -8,8 +8,6 @@ export type PseIndexSnap = {
   asOf?: string;
   source: "live" | "seed";
 };
-
-const FETCH_MS = 5_000;
 
 export function parsePseWikitext(wikitext: string): { ticker: string; name: string }[] {
   const chunk = wikitext.split(/==\s*Current components\s*==/i)[1] ?? wikitext;
@@ -49,13 +47,7 @@ async function loadWikipedia(page: string): Promise<PseIndexSnap | null> {
   };
   let json: { parse?: { wikitext?: string } };
   try {
-    json = isTauri()
-      ? await httpJson<{ parse?: { wikitext?: string } }>(url, headers)
-      : await (async () => {
-          const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_MS) });
-          if (!res.ok) throw new Error(String(res.status));
-          return res.json() as Promise<{ parse?: { wikitext?: string } }>;
-        })();
+    json = await httpJson<{ parse?: { wikitext?: string } }>(url, headers);
   } catch {
     return null;
   }

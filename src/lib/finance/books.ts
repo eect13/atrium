@@ -41,6 +41,10 @@ export type BookFx = {
   gbpphp: number;
   /** PHP per 1 unit of an ISO code. Optional so older snapshots still convert the four majors. */
   per?: Record<string, number>;
+  /** Previous business day PHP per 1 unit (from Frankfurter), for daily FX % change. */
+  prevPer?: Record<string, number>;
+  /** Recent daily PHP per 1 unit series per ISO currency code, for instant FX sparklines. */
+  history?: Record<string, number[]>;
 };
 
 export function digits4(raw: string | undefined): string | undefined {

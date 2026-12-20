@@ -5,7 +5,7 @@
  *  Chart + spark still work. Philippine equities (.PS) return empty YHD shells;
  *  the PSEi index (PSEI.PS) is the listing that still has a last. */
 
-import { httpJson, isTauri } from "../core/http.ts";
+import { httpJson } from "../core/http.ts";
 
 export type YahooLast = {
   symbol: string;
@@ -50,7 +50,6 @@ export function pseTickerFromYahoo(symbol: string): string | null {
   return symbol.replace(/\.PS$/i, "").toUpperCase();
 }
 
-const FETCH_MS = 4_500;
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
 
@@ -96,15 +95,7 @@ function isAuthFail(err: unknown) {
 let quoteOpen = true;
 
 async function pull(url: string) {
-  if (isTauri()) {
-    return httpJson(url, { accept: "application/json", "user-agent": UA });
-  }
-  const res = await fetch(url, {
-    headers: { accept: "application/json", "user-agent": UA },
-    signal: AbortSignal.timeout(FETCH_MS),
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
+  return httpJson(url, { accept: "application/json", "user-agent": UA });
 }
 
 function closesOf(node: unknown): number[] {

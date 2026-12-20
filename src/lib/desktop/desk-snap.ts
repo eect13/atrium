@@ -70,3 +70,87 @@ export function cardAlpha(opacity: number) {
 export function deskNeighbours(s: { windows: (Box & { id: string })[]; notes: (Box & { id: string; pinned: boolean })[] }, kind: "note" | "widget", id: string): Box[] {
   return [...s.windows.filter((w) => !(kind === "widget" && w.id === id)), ...s.notes.filter((n) => n.pinned && !(kind === "note" && n.id === id))].map(({ x, y, w, h }) => ({ x, y, w, h }));
 }
+
+import type { WidgetKind } from "../core/types";
+
+/** 170px-unit detached widget presets (+16px transparent shadow margin around 170×170, 352×170, 352×352). */
+export const WIDGET_SIZE_PRESETS = {
+  "1x1": { label: "Size: 1×1", w: 186, h: 186 },
+  "2x1": { label: "Size: 2×1", w: 368, h: 186 },
+  "2x2": { label: "Size: 2×2", w: 368, h: 368 },
+} as const;
+export type WidgetSizePreset = keyof typeof WIDGET_SIZE_PRESETS;
+
+export type WidgetSizeOption = { id: string; label: string; w: number; h: number; recommended?: boolean };
+
+/** Content-suitable float size presets per widget (aligned with each widget's container-query breakpoints). */
+const KIND_SIZE_PRESETS: Record<WidgetKind, readonly WidgetSizeOption[]> = {
+  clock: [
+    { id: "compact", label: "Size: Compact (220×196) ★", w: 220, h: 196, recommended: true },
+    { id: "dial", label: "Size: Large dial (300×300)", w: 300, h: 300 },
+    { id: "world", label: "Size: Wide + cities (440×220)", w: 440, h: 220 },
+  ],
+  weather: [
+    { id: "glance", label: "Size: Glance (220×196)", w: 220, h: 196 },
+    { id: "forecast", label: "Size: Forecast (340×310) ★", w: 340, h: 310, recommended: true },
+    { id: "full", label: "Size: 7-day full (360×520)", w: 360, h: 520 },
+  ],
+  calendar: [
+    { id: "plaque", label: "Size: Today plaque (220×220)", w: 220, h: 220 },
+    { id: "agenda", label: "Size: Agenda (380×330) ★", w: 380, h: 330, recommended: true },
+    { id: "split", label: "Size: Month + agenda (540×340)", w: 540, h: 340 },
+  ],
+  agenda: [
+    { id: "plaque", label: "Size: Today plaque (220×220)", w: 220, h: 220 },
+    { id: "agenda", label: "Size: Agenda (380×330) ★", w: 380, h: 330, recommended: true },
+    { id: "split", label: "Size: Month + agenda (540×340)", w: 540, h: 340 },
+  ],
+  finance: [
+    { id: "ticker", label: "Size: Compact ticker (340×240)", w: 340, h: 240 },
+    { id: "watchlist", label: "Size: Watchlist (380×320) ★", w: 380, h: 320, recommended: true },
+    { id: "split", label: "Size: Wide split (560×340)", w: 560, h: 340 },
+  ],
+  news: [
+    { id: "compact", label: "Size: Compact (320×260)", w: 320, h: 260 },
+    { id: "reader", label: "Size: Reader (360×360) ★", w: 360, h: 360, recommended: true },
+    { id: "wide", label: "Size: Wide 2-col (540×340)", w: 540, h: 340 },
+  ],
+  quote: [
+    { id: "compact", label: "Size: Compact (260×180)", w: 260, h: 180 },
+    { id: "plaque", label: "Size: Plaque (360×200) ★", w: 360, h: 200, recommended: true },
+    { id: "wide", label: "Size: Wide (460×210)", w: 460, h: 210 },
+  ],
+};
+
+export function widgetSizePresets(kind: WidgetKind): readonly WidgetSizeOption[] {
+  return KIND_SIZE_PRESETS[kind] ?? KIND_SIZE_PRESETS.quote;
+}
+
+export function defaultWidgetSize(kind: WidgetKind): { w: number; h: number } {
+  const list = widgetSizePresets(kind);
+  const rec = list.find((p) => p.recommended) ?? list[0]!;
+  return { w: rec.w, h: rec.h };
+}
+
+/**
+ * Clamp a detached float window box into connected monitor work areas so widgets
+ * never spawn off-screen when a secondary monitor is disconnected.
+ */
+export function clampToMonitors(box: Box, monitors: Area[]): { x: number; y: number } {
+  if (!monitors.length) return { x: Math.round(box.x), y: Math.round(box.y) };
+  const visible = monitors.some(
+    (m) =>
+      box.x + box.w > m.x + 48 &&
+      box.x < m.x + m.w - 48 &&
+      box.y + 40 > m.y &&
+      box.y < m.y + m.h - 48,
+  );
+  if (visible) return { x: Math.round(box.x), y: Math.round(box.y) };
+  const primary = monitors[0]!;
+  const maxX = Math.max(primary.x, primary.x + primary.w - box.w - 16);
+  const maxY = Math.max(primary.y, primary.y + primary.h - box.h - 16);
+  return {
+    x: Math.round(Math.min(maxX, Math.max(primary.x + 16, box.x))),
+    y: Math.round(Math.min(maxY, Math.max(primary.y + 16, box.y))),
+  };
+}

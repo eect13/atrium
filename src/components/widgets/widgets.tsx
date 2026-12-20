@@ -5,38 +5,38 @@ import { useEffect, useMemo, useState, type ComponentPropsWithoutRef } from "rea
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
+  Check,
   ChevronLeft,
+  Copy,
   Eye,
   EyeOff,
+  Pin,
+  Plus,
   RefreshCw,
   Shuffle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import {
-  addDays,
   deskZone,
-  eventCoversDay,
-  fmtWhen,
-  isoDate,
+  inkOnPaper,
   isoMonth,
-  manilaAt,
   maskedMoney,
   moneyShort,
   moneyQuote,
+  NOTE_COLORS,
   noteTitle,
   pct,
   relativeDesk,
+  uid,
 } from "@/lib/core/format";
-import { eventCatLabel, eventCatTagStyle } from "@/lib/calendar/event-cats";
+import { eventCatTagStyle } from "@/lib/calendar/event-cats";
 import { type SpanSegment } from "@/lib/calendar/span-layout";
 import { onExternalAnchorClick } from "@/lib/core/http";
 import { liquidEffect, sumToHome, toHomeCcy } from "@/lib/finance/books";
-import { fetchRelatedStories, type RelatedStory } from "@/lib/finance/research";
+import { fetchWatchHeadlines, type RelatedStory } from "@/lib/finance/research";
+import { displayLast } from "@/lib/finance/market-board";
 import { sessionSpark, tapeSpark } from "@/lib/finance/sparks";
-import { mineCalId, visibleCalEvents } from "@/lib/calendar/google-cal";
-import { features } from "@/lib/core/features";
-import { expandEvents } from "@/lib/calendar/repeat";
 import { useAtrium } from "@/lib/state/store";
 import {
   cityFromTz,
@@ -47,10 +47,7 @@ import {
   formatZoneDate,
   formatZoneTime,
   nextClockChange,
-  sharedWorkWindow,
   zoneHMS,
-  zoneState,
-  ZONE_STATE_LABEL,
 } from "@/lib/clock/clock";
 import { widgetLook, widgetOpts } from "@/lib/state/widget-prefs";
 import { AnalogClock } from "@/components/clock/analog-clock";
@@ -62,101 +59,71 @@ import { useMarkets } from "@/components/finance/use-markets";
 import { LOCAL_QUOTES, loadDeskQuotes, quoteFromStorageEvent, readQuoteSeed, readQuoteSession, writeQuoteSession } from "@/lib/quotes/quotes";
 import { storyAge, storyDesk, tagStory } from "@/lib/feed/headline";
 import { openInAtrium } from "@/lib/desktop/open-in-atrium";
-import { hiddenIcsSources, useCalAccounts } from "@/lib/calendar/accounts";
+import { regionOf } from "@/lib/core/region";
+import { refreshWidgetData } from "@/lib/state/widget-refresh";
 import { Spark } from "@/components/finance/spark";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QuoteAttribution } from "@/components/quotes/quote-attribution";
 
 export function WeatherBody() {
   const profile = useAtrium((s) => s.profile);
+  const dashPrefs = useAtrium((s) => s.dashPrefs);
   const setView = useAtrium((s) => s.setView);
+  const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
+  const opts = widgetOpts(dashPrefs, "weather");
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(t);
   }, []);
   const z = deskZone();
+  const centered = opts.align === "center";
+  const autoCenter = opts.align === "auto";
+  const cityLabel = profile.city.trim() || (profile.tz || z.tz).split("/").pop()?.replace(/_/g, " ") || "";
+  const dateLabel = now.toLocaleDateString(z.locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    timeZone: z.tz,
+  });
   return (
-    <div>
-      <p className="font-display text-2xl font-medium tracking-tight">
-        {now.toLocaleDateString(z.locale, {
-          weekday: "long",
-          month: "long",
-          day: "numeric",
-          timeZone: z.tz,
-        })}
-      </p>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        {now.toLocaleDateString(z.locale, { year: "numeric", timeZone: z.tz })}
-        {` · ${(profile.tz || z.tz).split("/").pop()?.replace(/_/g, " ")}`}
-        {profile.city.trim() ? (
-          <>
-            {" · "}
+    <div className="@container flex h-full min-h-0 flex-col">
+      <div className="my-auto flex flex-col @[220px]:my-0">
+        <div
+          className={cn(
+            "mb-2.5 flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground",
+            centered && "justify-center text-center",
+            autoCenter && "justify-center text-center @[220px]:justify-start @[220px]:text-left",
+            !centered && !autoCenter && "justify-start",
+          )}
+        >
+          {profile.city.trim() ? (
             <button
               type="button"
               data-no-drag
-              className="hover:text-foreground hover:underline"
+              className="truncate font-medium text-foreground/90 transition-colors hover:text-foreground hover:underline"
               onClick={() => void openInAtrium("weather", setView)}
             >
-              {profile.city}
+              {cityLabel}
             </button>
-          </>
-        ) : null}
-      </p>
-      <div className="mt-4">
-        <WeatherGlance hours={6} days={5} />
+          ) : (
+            <span className="truncate font-medium text-foreground/90">{cityLabel}</span>
+          )}
+          <span aria-hidden className="opacity-45">·</span>
+          <span className="shrink-0">{dateLabel}</span>
+        </div>
+        <WeatherGlance
+          hours={6}
+          days={7}
+          showDetails={opts.details}
+          showHourly={opts.hourly}
+          showDays={opts.forecast}
+          unit={opts.tempUnit}
+          accent={opts.accentDots !== false}
+          onToggleUnit={() => setWidgetOpt("weather", "tempUnit", opts.tempUnit === "f" ? "c" : "f")}
+          align={opts.align}
+        />
       </div>
-    </div>
-  );
-}
-
-export function AgendaBody() {
-  const allEvents = useAtrium((s) => s.events);
-  const gcalOff = useAtrium((s) => s.gcalOff);
-  const gcalCals = useAtrium((s) => s.gcalCals);
-  const icsSources = useCalAccounts((s) => s.icsSources);
-  const stored = useMemo(() => {
-    const hiddenIcs = hiddenIcsSources(icsSources);
-    return visibleCalEvents(allEvents, gcalOff, mineCalId(gcalCals)).filter(
-      (e) => e.source !== "ics" || !e.srcId || !hiddenIcs.has(e.srcId),
-    );
-  }, [allEvents, gcalOff, gcalCals, icsSources]);
-  const eventCats = useAtrium((s) => s.eventCats);
-  const setView = useAtrium((s) => s.setView);
-  const todayStart = manilaAt(isoDate(new Date()), 0);
-  const events = expandEvents(stored, todayStart, addDays(todayStart, 1));
-  const today = events
-    .filter((e) => eventCoversDay(e, new Date()))
-    .toSorted((a, b) => +new Date(a.start) - +new Date(b.start));
-  if (!today.length) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {features.googleCalendar ? "Nothing on the calendar. Use the command bar: “Lunch Friday 1pm”." : "Nothing today."}
-      </p>
-    );
-  }
-  return (
-    <div className="divide-y divide-border/60">
-      {today.map((e) => (
-        <button
-          key={e.id}
-          type="button"
-          className="flex min-h-11 w-full items-start gap-3 py-2 text-left first:pt-0 last:pb-0"
-          onClick={() => void openInAtrium("calendar", setView)}
-          aria-label={`${e.title}, ${eventCatLabel(eventCats, e.cat)}`}
-        >
-          <span className="cat-tag cat-tag-lg mt-0.5 shrink-0" style={eventCatTagStyle(eventCats, e.cat, e.color)}>
-            <span>{eventCatLabel(eventCats, e.cat)}</span>
-          </span>
-          <span className="min-w-0">
-            <span className="block text-sm font-medium leading-snug">{e.title}</span>
-            <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
-              {fmtWhen(e)}
-              {e.loc ? ` · ${e.loc}` : ""}
-            </span>
-          </span>
-        </button>
-      ))}
     </div>
   );
 }
@@ -194,6 +161,11 @@ export function SpanBar({
 
 export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float" } = {}) {
   const queryClient = useQueryClient();
+  const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const quoteOpts = widgetOpts(dashPrefs, "quote");
+  const showAttr = quoteOpts.attribution;
+  const centered = quoteOpts.align !== "left";
+  const [copied, setCopied] = useState(false);
   const q = useQuery({
     queryKey: ["quotes", "session"],
     queryFn: async () => {
@@ -228,6 +200,13 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
     queryClient.setQueryData(["quotes", "session"], next);
   }
 
+  useEffect(() => {
+    const onShuffle = () => void shuffle();
+    window.addEventListener("atrium:quote-shuffle", onShuffle);
+    return () => window.removeEventListener("atrium:quote-shuffle", onShuffle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, queryClient]);
+
   if (q.isPending && !text) {
     return (
       <div aria-busy>
@@ -240,53 +219,76 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
   if (!text) {
     return <p className="text-sm text-muted-foreground">No quote this session.</p>;
   }
-  if (variant === "float") {
-    // Form 152 B1: quote + Random scroll; attribution pinned in a 44px footer.
-    return (
-      <div className="flex h-full min-h-0 flex-col" data-quote-variant="float">
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <p className="font-display text-base leading-snug">{text}</p>
-      <div className="mt-1 flex items-center gap-3">
-        <button
-          type="button"
-          className="inline-flex min-h-hit min-w-hit items-center text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          onClick={() => void shuffle()}
-        >
-          <span className="inline-flex items-center gap-1">
-            <Shuffle className="size-3" />
-            Random
-          </span>
-        </button>
-      </div>
-        </div>
-        {q.data ? <QuoteAttribution q={q.data} layout="inline" className="shrink-0 border-t border-border" /> : null}
-      </div>
-    );
-  }
   return (
-    <div>
-      <p className="font-display text-base leading-snug md:text-lg">{text}</p>
-      {q.data ? <QuoteAttribution q={q.data} className="mt-3 text-xs" /> : null}
-      <div className="mt-1 flex items-center gap-3">
-        <button
-          type="button"
-          className="inline-flex min-h-hit min-w-hit items-center text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-          onClick={() => void shuffle()}
-        >
-          <span className="inline-flex items-center gap-1">
+    <div className="flex h-full min-h-0 flex-col justify-between gap-2" data-quote-variant={variant}>
+      <div className="scroll-auto flex min-h-0 flex-1 flex-col">
+        <div className={cn("my-auto -translate-y-1.5 flex flex-col py-1", centered && "items-center text-center")}>
+          <div aria-hidden className="mb-2.5 h-0.5 w-6 bg-foreground/25" />
+          <p className="line-clamp-5 max-w-prose font-display text-[15px] leading-[1.5] md:text-[16px]">{text}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/40 pt-1.5">
+        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 ease-out focus-within:opacity-100 group-hover/w:opacity-100 [@media(hover:none)]:opacity-100">
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => void shuffle()}
+            aria-label="Random"
+          >
             <Shuffle className="size-3" />
             Random
-          </span>
-        </button>
+          </button>
+          <button
+            type="button"
+            data-no-drag
+            aria-label="Copy quote"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              const attr = q.data?.author ? ` — ${q.data.author}` : "";
+              void navigator.clipboard?.writeText(`"${text}"${attr}`).then(() => {
+                setCopied(true);
+                toast("Quote copied");
+                window.setTimeout(() => setCopied(false), 1400);
+              });
+            }}
+          >
+            {copied ? <Check className="size-3 text-ok" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+          </button>
+        </div>
+        {showAttr && q.data ? (
+          <QuoteAttribution q={q.data} layout="inline" className="min-w-0 text-right text-[11px] opacity-75" />
+        ) : (
+          <span />
+        )}
       </div>
     </div>
   );
 }
 
 type WatchHeadline = RelatedStory & { ticker: string };
+type LiveQuoteMap = Record<string, { price: number; change?: number; ccy: string; spark?: number[] }>;
 
-function WatchNewsBody({ watch, onOpenMarkets }: { watch: WatchItem[]; onOpenMarkets: () => void }) {
+function WatchNewsBody({
+  watch,
+  quotes = {},
+  twoCol = false,
+  onOpenMarkets,
+}: {
+  watch: WatchItem[];
+  quotes?: LiveQuoteMap;
+  twoCol?: boolean;
+  onOpenMarkets: () => void;
+}) {
   const sample = useMemo(() => watch.slice(0, 5), [watch]);
+  const watchByLabel = useMemo(() => {
+    const m = new Map<string, WatchItem>();
+    for (const w of watch) {
+      m.set(w.label.toUpperCase(), w);
+      m.set(w.symbol.toUpperCase(), w);
+    }
+    return m;
+  }, [watch]);
   const key = sample.map((w) => w.symbol).join(",");
   const q = useQuery<WatchHeadline[]>({
     queryKey: ["watch-news", key],
@@ -295,27 +297,11 @@ function WatchNewsBody({ watch, onOpenMarkets }: { watch: WatchItem[]; onOpenMar
     gcTime: 60 * 60_000,
     retry: 1,
     queryFn: async () => {
-      const results = await Promise.allSettled(
-        sample.map(async (item) => {
-          const data = await fetchRelatedStories({ data: item });
-          return [...data.facts, ...data.rumors, ...data.earlier]
-            .slice(0, 4)
-            .map((s) => ({ ...s, ticker: item.label }));
-        }),
-      );
-      const seen = new Set<string>();
-      const rows: WatchHeadline[] = [];
-      for (const r of results) {
-        if (r.status !== "fulfilled") continue;
-        for (const s of r.value) {
-          if (!s.link || seen.has(s.link)) continue;
-          seen.add(s.link);
-          rows.push(s);
-        }
+      const res = await fetchWatchHeadlines(sample, { limit: 8 });
+      if (!res.stories.length && res.missed.length) {
+        throw new Error(`Couldn’t reach ${res.missed.join(", ")}`);
       }
-      return rows
-        .toSorted((a, b) => (Date.parse(b.date || "") || 0) - (Date.parse(a.date || "") || 0))
-        .slice(0, 8);
+      return res.stories;
     },
   });
 
@@ -381,50 +367,65 @@ function WatchNewsBody({ watch, onOpenMarkets }: { watch: WatchItem[]; onOpenMar
 
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <p className="text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-          {sample.map((w) => w.label).join(" · ")}
+      <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-border/45 pb-1.5">
+        <p className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          Watched news · {sample.map((w) => w.label).join(" · ")}
         </p>
         <button
           type="button"
           data-no-drag
           aria-label="Refresh watched stock news"
-          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={() => void q.refetch()}
         >
           <RefreshCw className={cn("size-3.5", q.isFetching && "animate-spin")} aria-hidden />
         </button>
       </div>
-      <div className="divide-y divide-border/60">
-        {stories.map((s) => (
-          <a
-            key={`${s.ticker}-${s.link}`}
-            href={s.link}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-no-drag
-            onClick={onExternalAnchorClick}
-            className="block py-2 first:pt-1 last:pb-0 hover:text-foreground"
-          >
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">
-                {s.ticker}
-              </span>
-              <span className="truncate">
-                {s.src}
-                {s.date ? ` · ${relativeDesk(s.date)}` : ""}
-              </span>
-            </div>
-            <p className="mt-1 line-clamp-2 text-sm leading-snug hover:underline">{s.title}</p>
-          </a>
-        ))}
+      <div className={cn("divide-y divide-border/45", twoCol && "@[460px]:grid @[460px]:grid-cols-2 @[460px]:gap-x-5 @[460px]:divide-y-0")}>
+        {stories.map((s) => {
+          const item = watchByLabel.get(s.ticker.toUpperCase());
+          const live = item ? (quotes[item.symbol] ?? quotes[item.id] ?? quotes[item.label]) : quotes[s.ticker];
+          const up = (live?.change ?? 0) >= 0;
+          return (
+            <a
+              key={`${s.ticker}-${s.link}`}
+              href={s.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-no-drag
+              onClick={onExternalAnchorClick}
+              className={cn("group block py-2 first:pt-1 last:pb-0 hover:text-foreground", twoCol && "@[460px]:border-b @[460px]:border-border/45 @[460px]:py-2")}
+            >
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+                <span className="rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground">
+                  {s.ticker}
+                </span>
+                {live && Number.isFinite(live.price) ? (
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <span className="text-foreground">{moneyShort(live.price, live.ccy)}</span>
+                    {live.change != null ? (
+                      <span className={cn("rounded px-1 py-px", up ? "bg-ok/10 text-ok" : "bg-destructive/10 text-destructive")}>
+                        {pct(live.change)}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
+                <span className="truncate">
+                  {s.src}
+                  {s.date ? ` · ${relativeDesk(s.date)}` : ""}
+                </span>
+              </div>
+              <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug group-hover:underline">{s.title}</p>
+            </a>
+          );
+        })}
       </div>
     </div>
   );
 }
 
 export function FinancePeek() {
-  const { txs, accounts, watch, books, setBooks, setView, setBoardFocus, setMarketPrefs, marketPrefs, dashPrefs, setWidgetOpt } = useAtrium(
+  const { txs, accounts, watch, books, setBooks, setView, setBoardFocus, setMarketPrefs, marketPrefs, dashPrefs } = useAtrium(
     useShallow((s) => ({
       txs: s.txs,
       accounts: s.accounts,
@@ -436,11 +437,11 @@ export function FinancePeek() {
       setMarketPrefs: s.setMarketPrefs,
       marketPrefs: s.marketPrefs,
       dashPrefs: s.dashPrefs,
-      setWidgetOpt: s.setWidgetOpt,
     })),
   );
   const finOpts = widgetOpts(dashPrefs, "finance");
-  const showWatchNews = finOpts.watchNews;
+  const mode = finOpts.mode ?? (finOpts.watchNews ? "both" : "overview");
+  const [absChange, setAbsChange] = useState(false);
   const prefix = isoMonth();
   const mask = Boolean(books.mask);
   const home = books.currency ?? "PHP";
@@ -488,152 +489,176 @@ export function FinancePeek() {
     void openInAtrium("finance", setView);
   };
 
-  return (
+  const watchListBlock = (
     <div>
-      {marketsOn ? (
-        <div className="mb-3 flex items-center justify-between gap-2" data-no-drag>
-          <div role="radiogroup" aria-label="Finance widget view" className="inline-flex rounded-lg bg-muted p-0.5">
-            {(
-              [
-                [false, "Overview"],
-                [true, "Watch News"],
-              ] as const
-            ).map(([isNews, label]) => (
-              <button
-                key={label}
-                type="button"
-                role="radio"
-                aria-checked={showWatchNews === isNews}
-                className={cn(
-                  "min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  showWatchNews === isNews ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-                )}
-                onClick={() => setWidgetOpt("finance", "watchNews", isNews)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {booksOn && !showWatchNews ? (
-            <button
-              type="button"
-              className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label={mask ? "Show balances" : "Hide balances"}
-              aria-pressed={mask}
-              onClick={() => setBooks({ mask: !mask })}
+      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_max-content] divide-y divide-border/40 gap-x-3" aria-busy={quotesPending || undefined}>
+        {peekWatch.length ? peekWatch.map((w) => {
+          const q = quotes[w.symbol] ?? quotes[w.id] ?? quotes[w.label];
+          const shown = displayLast(q, { cryptoUsdt: marketPrefs.cryptoUsdt });
+          const spark =
+            q?.spark && q.spark.length >= 2
+              ? q.spark
+              : tapeSpark(w.symbol, 90) ??
+                (q && Number.isFinite(q.price) ? sessionSpark(q.price, q.change, w.symbol) : undefined);
+          const ch = q?.change;
+          const up = (ch ?? 0) >= 0;
+          const absDelta =
+            shown && ch != null && Number.isFinite(shown.price) && 1 + ch / 100 !== 0
+              ? shown.price - shown.price / (1 + ch / 100)
+              : null;
+          return (
+            <div
+              key={w.id}
+              className="col-span-3 grid min-h-10 grid-cols-subgrid items-center py-1 transition-colors"
             >
-              {mask ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {marketsOn && showWatchNews ? (
-        <WatchNewsBody watch={peekWatch} onOpenMarkets={openMarketsWatcher} />
-      ) : (
-        <>
-          {booksOn ? (
-            <>
-              {!marketsOn ? (
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">Available balance</p>
-                  <button
-                    type="button"
-                    className="inline-flex size-11 items-center justify-center text-muted-foreground hover:text-foreground"
-                    aria-label={mask ? "Show balances" : "Hide balances"}
-                    aria-pressed={mask}
-                    onClick={() => setBooks({ mask: !mask })}
-                  >
-                    {mask ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
-              ) : (
-                <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">Available balance</p>
-              )}
               <button
                 type="button"
                 data-no-drag
-                className="mt-0.5 block w-full text-left"
+                className="text-left font-mono text-xs font-semibold tracking-tight text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => {
+                  setMarketPrefs({ home: "markets", tab: "watcher" });
+                  setBoardFocus(w.symbol);
+                  void openInAtrium("finance", setView);
+                }}
+              >
+                {w.label}
+              </button>
+              {quotesPending && !q ? (
+                <Skeleton className="col-span-2 h-4 w-full" />
+              ) : (
+                <>
+                  {spark && spark.length >= 2 ? (
+                    <button
+                      type="button"
+                      data-no-drag
+                      aria-label={`Open ${w.label} chart`}
+                      className="hidden w-full min-w-0 @[220px]:block"
+                      onClick={() => {
+                        setMarketPrefs({ home: "markets", tab: "watcher" });
+                        setBoardFocus(w.symbol);
+                        void openInAtrium("finance", setView);
+                      }}
+                    >
+                      <Spark values={spark} up={up} className="h-7 w-full min-w-0 sm:h-8" />
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <span className="flex items-center justify-end gap-1.5 whitespace-nowrap font-mono tabular-nums text-xs">
+                    <span className="text-foreground">{shown ? moneyShort(shown.price, shown.ccy) : "—"}</span>
+                    {shown && ch != null ? (
+                      <button
+                        type="button"
+                        data-no-drag
+                        title={absChange ? "Click for % change" : "Click for currency change"}
+                        className={cn(
+                          "rounded px-1.5 py-0.5 text-[11px] tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          up ? "bg-ok/15 text-ok" : "bg-destructive/15 text-destructive",
+                        )}
+                        onClick={() => setAbsChange((v) => !v)}
+                      >
+                        {absChange && absDelta != null
+                          ? `${absDelta >= 0 ? "+" : "−"}${moneyShort(Math.abs(absDelta), shown.ccy)}`
+                          : pct(ch)}
+                      </button>
+                    ) : null}
+                  </span>
+                </>
+              )}
+            </div>
+          );
+        }) : (
+          <button
+            type="button"
+            data-no-drag
+            className="col-span-3 min-h-11 text-left text-sm text-muted-foreground"
+            onClick={openMarketsWatcher}
+          >
+            Empty watcher — open Markets to add names.
+          </button>
+        )}
+      </div>
+      {markets.data?.gaps?.length ? (
+        <p className="mt-2 font-mono text-[11px] text-muted-foreground">{markets.data.gaps.join(" · ")} didn’t answer.</p>
+      ) : null}
+      {markets.isError || markets.data?.failed || markets.data?.gaps?.length ? (
+        <button type="button" className="mt-2 inline-flex min-h-11 items-center text-xs underline" onClick={() => void markets.refetch()}>
+          Retry prices
+        </button>
+      ) : null}
+    </div>
+  );
+
+  const dualOverview = booksOn && marketsOn && mode === "overview";
+  const finCentered = finOpts.align === "center";
+
+  return (
+    <div className="@container">
+      {marketsOn && mode === "news" ? (
+        <WatchNewsBody watch={peekWatch} quotes={quotes} twoCol onOpenMarkets={openMarketsWatcher} />
+      ) : marketsOn && mode === "both" ? (
+        <div className="space-y-3 @[460px]:grid @[460px]:grid-cols-2 @[460px]:items-start @[460px]:gap-5 @[460px]:space-y-0">
+          <div>
+            <p className="mb-1 border-b border-border/45 pb-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+              Watched prices
+            </p>
+            {watchListBlock}
+          </div>
+          <div className="border-t border-border/50 pt-2.5 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-5 @[460px]:pt-0">
+            <WatchNewsBody watch={peekWatch} quotes={quotes} onOpenMarkets={openMarketsWatcher} />
+          </div>
+        </div>
+      ) : (
+        <div className={cn(dualOverview && "@[460px]:grid @[460px]:grid-cols-2 @[460px]:items-start @[460px]:gap-5")}>
+          {booksOn ? (
+            <div className={cn(finCentered && "text-center")}>
+              <div className={cn("flex items-center gap-2", finCentered ? "justify-center" : "justify-between")}>
+                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Available balance</p>
+                <button
+                  type="button"
+                  data-no-drag
+                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={mask ? "Show balances" : "Hide balances"}
+                  aria-pressed={mask}
+                  onClick={() => setBooks({ mask: !mask })}
+                >
+                  {mask ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                data-no-drag
+                className={cn(
+                  "mt-0.5 block w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  finCentered ? "text-center" : "text-left",
+                )}
                 onClick={() => {
                   setMarketPrefs({ home: "books" });
                   void openInAtrium("finance", setView);
                 }}
               >
-                <p className="font-display text-3xl tabular-nums">{maskedMoney(liquid, mask, home)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  This month: Spent {maskedMoney(spent, mask, home)}
-                  {" · "}
-                  <span className={cn("tabular-nums", !mask && (net > 0 ? "text-ok" : net < 0 ? "text-destructive" : ""))}>
-                    Net {mask ? "••••" : `${net >= 0 ? "+" : "−"}${maskedMoney(Math.abs(net), false, home)}`}
-                  </span>
-                </p>
+                <p className="font-display text-2xl leading-tight tabular-nums @[240px]:text-3xl">{maskedMoney(liquid, mask, home)}</p>
+                <div className="mt-2.5 hidden grid-cols-2 divide-x divide-border/45 border-t border-border/45 pt-2 text-xs @[220px]:grid">
+                  <div className={finCentered ? "px-2" : "pr-2"}>
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Month spent</span>
+                    <span className="font-mono tabular-nums text-foreground">{maskedMoney(spent, mask, home)}</span>
+                  </div>
+                  <div className={finCentered ? "px-2" : "pl-3"}>
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">Month net</span>
+                    <span className={cn("font-mono tabular-nums", !mask && (net > 0 ? "text-ok" : net < 0 ? "text-destructive" : "text-foreground"))}>
+                      {mask ? "••••" : `${net >= 0 ? "+" : "−"}${maskedMoney(Math.abs(net), false, home)}`}
+                    </span>
+                  </div>
+                </div>
               </button>
-            </>
+            </div>
           ) : null}
           {marketsOn ? (
-          <div className={cn("grid grid-cols-[3.25rem_minmax(0,1fr)_max-content] gap-x-3 gap-y-1", booksOn && "mt-4 border-t border-border/60 pt-3")} aria-busy={quotesPending || undefined}>
-            {peekWatch.length ? peekWatch.map((w) => {
-              const q = quotes[w.symbol] ?? quotes[w.id] ?? quotes[w.label];
-              const spark =
-                q?.spark && q.spark.length >= 2
-                  ? q.spark
-                  : tapeSpark(w.symbol, 90) ??
-                    (q && Number.isFinite(q.price) ? sessionSpark(q.price, q.change, w.symbol) : undefined);
-              const ch = q?.change;
-              const up = (ch ?? 0) >= 0;
-              return (
-                <button
-                  key={w.id}
-                  type="button"
-                  data-no-drag
-                  className="col-span-3 grid min-h-11 grid-cols-subgrid items-center text-left"
-                  onClick={() => {
-                    setMarketPrefs({ home: "markets", tab: "watcher" });
-                    setBoardFocus(w.symbol);
-                    void openInAtrium("finance", setView);
-                  }}
-                >
-                  <span className="font-mono text-sm text-muted-foreground">{w.label}</span>
-                  {quotesPending && !q ? (
-                    <Skeleton className="col-span-2 h-4 w-full" />
-                  ) : (
-                    <>
-                      {spark && spark.length >= 2 ? (
-                        <Spark values={spark} up={up} className="h-8 w-full min-w-0 sm:h-9" />
-                      ) : (
-                        <span />
-                      )}
-                      <span
-                        className={`whitespace-nowrap text-right tabular-nums text-sm ${ch == null ? "text-muted-foreground" : up ? "text-ok" : "text-destructive"}`}
-                      >
-                        {q ? moneyShort(q.price, q.ccy) : "—"}
-                        {q && ch != null ? ` ${pct(ch)}` : ""}
-                      </span>
-                    </>
-                  )}
-                </button>
-              );
-            }) : (
-              <button
-                type="button"
-                data-no-drag
-                className="col-span-3 min-h-11 text-left text-sm text-muted-foreground"
-                onClick={openMarketsWatcher}
-              >
-                Empty watcher — open Markets to add names.
-              </button>
-            )}
-          </div>
+            <div className={cn(booksOn && "mt-3 border-t border-border/50 pt-1 @[460px]:mt-0 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-5 @[460px]:pt-0")}>
+              {watchListBlock}
+            </div>
           ) : null}
-          {marketsOn && markets.data?.gaps?.length ? (
-            <p className="mt-2 text-xs text-muted-foreground">{markets.data.gaps.join(" · ")} didn’t answer.</p>
-          ) : null}
-          {marketsOn && (markets.isError || markets.data?.failed || markets.data?.gaps?.length) ? (
-            <button type="button" className="mt-2 inline-flex min-h-11 items-center text-xs underline" onClick={() => void markets.refetch()}>
-              Retry prices
-            </button>
-          ) : null}
-        </>
+        </div>
       )}
     </div>
   );
@@ -662,38 +687,130 @@ export function QuoteRow({
   );
 }
 
-/** Card 216 N4/N5: a tapped note opens that note; "+N" shows what is hidden; one empty-state action. */
+/** Card 216 N4/N5: tactile mini sticky-paper tiles; tap opens note; inline "+ Quick note" capture. */
 export function NotesPeek() {
   const notes = useAtrium((s) => s.notes);
-  const shown = notes.slice(0, 4);
-  const more = notes.length - shown.length;
+  const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const addNote = useAtrium((s) => s.addNote);
+  const notesOpts = widgetOpts(dashPrefs, "notes");
+  const showSnippets = notesOpts.snippets;
+  const notesCentered = notesOpts.align === "center";
+  const [draft, setDraft] = useState("");
+  const [colorIdx, setColorIdx] = useState<number | null>(null);
+  const ordered = useMemo(() => [...notes].sort((a, b) => a.y - b.y || a.x - b.x), [notes]);
+  const shown = ordered.slice(0, 4);
+  const more = ordered.length - shown.length;
+
+  function submitQuickNote(e: React.FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    const color = NOTE_COLORS[(colorIdx ?? notes.length) % NOTE_COLORS.length]!;
+    addNote({
+      id: uid(),
+      text,
+      color,
+      x: 0,
+      y: notes.reduce((m, n) => Math.min(m, n.y), 0) - 10,
+      z: notes.reduce((m, n) => Math.max(m, n.z), 1) + 1,
+      w: 280,
+      h: 240,
+      pinned: false,
+    });
+    setDraft("");
+    toast("Note added");
+  }
+
   return (
-    <div className="divide-y divide-border/60">
-      {shown.map((n) => (
-        <button
-          key={n.id}
-          type="button"
-          data-peek-note={n.id}
-          className="flex min-h-11 w-full items-center gap-3 text-left text-sm hover:text-foreground"
-          onClick={() => openNote(n.id)}
-        >
-          <span className="size-2.5 shrink-0 rounded-full ring-1 ring-border" style={{ background: n.color }} />
-          <span className="truncate">{noteTitle(n)}</span>
-        </button>
-      ))}
-      {more > 0 ? (
-        <button type="button" className="block min-h-11 w-full text-left text-xs text-muted-foreground hover:text-foreground" onClick={() => void openInAtrium("notes", useAtrium.getState().setView)}>
-          +{more} more
-        </button>
-      ) : null}
-      {!notes.length ? (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-muted-foreground">No notes yet.</p>
-          <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-sm px-2 text-sm hover:bg-muted" onClick={SHELL_ACTIONS["new-note"]}>
-            + New note
+    <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
+      <div className="min-h-0 flex-1">
+        {shown.length ? (
+          <div className="grid grid-cols-1 gap-2 @[220px]:grid-cols-2 @[460px]:grid-cols-4">
+            {shown.map((n) => {
+              const title = noteTitle(n);
+              const body = n.text.trim().replace(/\s+/g, " ");
+              const snippet = showSnippets && body && body !== title ? body : "";
+              const ink = inkOnPaper(n.color);
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  data-no-drag
+                  data-peek-note={n.id}
+                  className={cn(
+                    "group relative flex min-h-14 flex-col justify-between rounded-lg p-2.5 shadow-xs ring-1 ring-black/10 transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    notesCentered ? "items-center text-center" : "text-left",
+                  )}
+                  style={{ background: n.color, color: ink }}
+                  onClick={() => openNote(n.id)}
+                >
+                  <div className="flex items-start justify-between gap-1">
+                    <span className="line-clamp-1 text-xs font-semibold leading-snug">{title}</span>
+                    {n.pinned ? <Pin className="size-2.5 shrink-0 opacity-65" aria-hidden /> : null}
+                  </div>
+                  {snippet ? <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-75">{snippet}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex h-full min-h-24 flex-col items-center justify-center gap-1.5 text-center">
+            <p className="text-sm text-muted-foreground">No notes yet.</p>
+            <button type="button" data-no-drag className="inline-flex min-h-9 items-center gap-1 rounded-sm px-2 text-sm hover:bg-muted" onClick={SHELL_ACTIONS["new-note"]}>
+              + New note
+            </button>
+          </div>
+        )}
+        {more > 0 ? (
+          <button
+            type="button"
+            data-no-drag
+            className="mt-1.5 block min-h-7 w-full text-left font-mono text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={() => void openInAtrium("notes", useAtrium.getState().setView)}
+          >
+            +{more} more
           </button>
+        ) : null}
+      </div>
+      <form onSubmit={submitQuickNote} data-no-drag className="flex shrink-0 items-center gap-1.5 border-t border-border/40 pt-1.5">
+        <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Quick note…"
+          aria-label="Quick add note"
+          className="h-7 min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+        />
+        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/w:opacity-100 [@media(hover:none)]:opacity-100" role="radiogroup" aria-label="Note paper color">
+          {NOTE_COLORS.slice(0, 5).map((hex, i) => {
+            const active = (colorIdx ?? notes.length % NOTE_COLORS.length) === i;
+            return (
+              <button
+                key={hex}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={`Color ${i + 1}`}
+                className={cn(
+                  "size-3.5 rounded-full transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active && "ring-1 ring-foreground ring-offset-1 ring-offset-card",
+                )}
+                style={{ background: hex }}
+                onClick={() => setColorIdx(i)}
+              />
+            );
+          })}
         </div>
-      ) : null}
+        {draft.trim() ? (
+          <button
+            type="submit"
+            className="rounded px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-foreground hover:bg-muted"
+          >
+            Add
+          </button>
+        ) : null}
+      </form>
     </div>
   );
 }
@@ -711,6 +828,45 @@ function openNote(id: string) {
   }, 60);
 }
 
+const FAVICON_TONES = [
+  "bg-sky-500/15 text-sky-300 border-sky-500/20",
+  "bg-emerald-500/15 text-emerald-300 border-emerald-500/20",
+  "bg-amber-500/15 text-amber-300 border-amber-500/20",
+  "bg-violet-500/15 text-violet-300 border-violet-500/20",
+  "bg-rose-500/15 text-rose-300 border-rose-500/20",
+  "bg-cyan-500/15 text-cyan-300 border-cyan-500/20",
+] as const;
+
+function SourceFavicon({ link, src }: { link: string; src: string }) {
+  const { letter, tone } = useMemo(() => {
+    let key = src.trim();
+    if (!key) {
+      try {
+        key = new URL(link).hostname.replace(/^www\./, "");
+      } catch {
+        key = "";
+      }
+    }
+    const ch = (key.charAt(0) || "?").toUpperCase();
+    let h = 0;
+    for (let i = 0; i < key.length; i += 1) {
+      h = (h * 31 + key.charCodeAt(i)) >>> 0;
+    }
+    return { letter: ch, tone: FAVICON_TONES[h % FAVICON_TONES.length]! };
+  }, [link, src]);
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex size-3.5 shrink-0 items-center justify-center rounded-[4px] border font-mono text-[8px] font-semibold leading-none",
+        tone,
+      )}
+    >
+      {letter}
+    </span>
+  );
+}
+
 export function NewsPeek({
   headlines,
   loading = false,
@@ -722,7 +878,10 @@ export function NewsPeek({
   error?: boolean;
   missed?: string[];
 }) {
+  const queryClient = useQueryClient();
   const setView = useAtrium((s) => s.setView);
+  const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const opts = widgetOpts(dashPrefs, "news");
   const feedOn = useAtrium((s) => s.feeds.some((f) => f.enabled));
   const enableStarterFeeds = useAtrium((s) => s.enableStarterFeeds);
   if (!headlines.length) {
@@ -740,10 +899,22 @@ export function NewsPeek({
       );
     }
     if (error) {
-      return <p className="text-sm text-muted-foreground">Feed unavailable.</p>;
+      return (
+        <div className="space-y-1">
+          <p className="text-sm text-muted-foreground">Feed unavailable.</p>
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-9 items-center text-xs text-foreground underline underline-offset-2 hover:opacity-80"
+            onClick={() => refreshWidgetData("news", queryClient)}
+          >
+            Retry feed
+          </button>
+        </div>
+      );
     }
     return (
-      <div className="space-y-2">
+      <div className="flex h-full min-h-24 flex-col items-center justify-center gap-1.5 text-center">
         <p className="text-sm text-muted-foreground">{feedOn ? "No stories yet." : "No sources on."}</p>
         {!feedOn ? (
           <button
@@ -764,25 +935,56 @@ export function NewsPeek({
       </div>
     );
   }
+  const newsCentered = opts.align === "center";
   return (
-    <div className="divide-y divide-border/60">
-      {headlines.slice(0, 5).map((n) => {
-        const age = storyAge(n.date);
-        const desk = storyDesk(n);
-        return (
-          <a key={`${n.src}-${n.link}-${n.title}`} href={n.link} target="_blank" rel="noopener noreferrer" onClick={onExternalAnchorClick} className="block py-2 first:pt-0 last:pb-0">
-            <span className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{tagStory(n)}</span>
-            <span className="mt-0.5 block text-sm leading-snug hover:underline">{n.title}</span>
-            <span className="text-xs text-muted-foreground">
-              {n.src}
-              {desk ? ` · ${desk}` : ""}
-              {age ? ` · ${age}` : ""}
-            </span>
-          </a>
-        );
-      })}
+    <div className={cn("@container", newsCentered && "text-center")}>
+      <div className="divide-y divide-border/45 @[460px]:grid @[460px]:grid-cols-2 @[460px]:gap-x-5 @[460px]:divide-y-0">
+        {headlines.slice(0, 6).map((n, idx) => {
+          const age = storyAge(n.date);
+          const desk = storyDesk(n);
+          return (
+            <a
+              key={`${n.src}-${n.link}-${n.title}`}
+              href={n.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={onExternalAnchorClick}
+              className={cn(
+                "group block first:pt-0 last:pb-0 @[460px]:border-b @[460px]:border-border/45 @[460px]:py-2.5",
+                opts.compact ? "py-1.5" : "py-2",
+                idx >= 4 && "hidden @[240px]:block",
+              )}
+            >
+              {opts.categories ? (
+                <span
+                  className={cn(
+                    "hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground @[220px]:flex",
+                    newsCentered && "justify-center",
+                  )}
+                >
+                  {tagStory(n)}
+                </span>
+              ) : null}
+              <span className={cn("block text-[13px] font-medium leading-[1.45] group-hover:underline", opts.categories && "@[220px]:mt-1", opts.compact ? "truncate" : "line-clamp-2")}>{n.title}</span>
+              <span
+                className={cn(
+                  "mt-1 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75",
+                  newsCentered && "justify-center",
+                )}
+              >
+                <SourceFavicon link={n.link} src={n.src} />
+                <span className="truncate">
+                  {n.src}
+                  {desk ? ` · ${desk}` : ""}
+                  {age ? ` · ${age}` : ""}
+                </span>
+              </span>
+            </a>
+          );
+        })}
+      </div>
       {missed.length ? (
-        <p className="pt-2 text-xs text-muted-foreground">
+        <p className="pt-2 font-mono text-[11px] text-muted-foreground">
           {missed.length === 1 ? `${missed[0]} didn’t answer.` : `${missed.length} sources didn’t answer.`}
         </p>
       ) : null}
@@ -795,6 +997,8 @@ const CLOCK_ROWS_MAX = 6;
 export function ClockBody({ preview = false }: { preview?: boolean }) {
   const profile = useAtrium((s) => s.profile);
   const clockPrefs = useAtrium((s) => s.clockPrefs);
+  const updateClock = useAtrium((s) => s.updateClock);
+  const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
   const dashPrefs = useAtrium((s) => s.dashPrefs);
   const setView = useAtrium((s) => s.setView);
   const opts = widgetOpts(dashPrefs, "clock");
@@ -803,62 +1007,181 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
   const seconds = opts.seconds && !preview;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), seconds ? 1000 : 15_000);
-    return () => clearInterval(t);
+    if (seconds) {
+      const t = setInterval(() => setNow(new Date()), 1000);
+      return () => clearInterval(t);
+    }
+    // Align to the exact minute boundary so the clock flips at :00 in lockstep with DeskClock.
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const msToNextMin = 60_000 - (Date.now() % 60_000) + 25;
+    const timeout = setTimeout(() => {
+      setNow(new Date());
+      interval = setInterval(() => setNow(new Date()), 60_000);
+    }, msToNextMin);
+    return () => {
+      clearTimeout(timeout);
+      if (interval) clearInterval(interval);
+    };
   }, [seconds]);
-  const primary = profile.tz?.trim() || "UTC";
+  const primary = profile.tz?.trim() || regionOf(profile.region).tz;
   const zones = clockList(primary, clockPrefs);
   const hour24 = clockPrefs.hour24;
-  const wh = clockPrefs.workHours;
   const locale = profile.locale;
   const main = zones[0]!;
   const rest = zones.slice(1);
   const shown = rest.slice(0, CLOCK_ROWS_MAX);
   const hidden = rest.length - shown.length;
-  const shared = opts.shared ? sharedWorkWindow(zones, wh, now) : null;
-  const status = (z: string) => ZONE_STATE_LABEL[zoneState(now, z, wh)];
   const change = (z: string) => {
     if (!opts.changes) return null;
     const c = nextClockChange(z, now);
     return c ? clockChangeLabel(c, z, locale) : null;
   };
   const mainChange = change(main);
-  return (
-    // Card 204 ladder (container width): S <220 time+date · M 220–419 larger · L ≥420 adds cities. Compact steps down one size.
-    <div className="@container">
-      <div className={cn("flex flex-col items-start gap-1", analog && "flex-row items-center gap-3")}>
-        {analog ? (
-          <AnalogClock
-            {...zoneHMS(now, main)}
-            seconds={seconds}
-            label={formatZoneTime(now, main, { hour24: true, locale })}
-            className={cn("size-20 shrink-0", look.compact ? "@[420px]:size-28" : "@[220px]:size-28")}
-          />
-        ) : (
-          <p className={cn("font-sans font-semibold leading-none tabular-nums tracking-tight", look.compact ? "text-[44px] @[420px]:text-[76px]" : "text-[44px] @[220px]:text-[76px]")}>
-            {formatZoneTime(now, main, { hour24, seconds, locale })}
-          </p>
-        )}
-        <p className="min-w-0 text-xs leading-snug text-muted-foreground">
-          <span className="block truncate">{preview ? formatZoneDate(now, main, locale) : `${formatZoneDate(now, main, locale)} · ${cityFromTz(main)}`}</span>
-          {analog ? <span className="block font-semibold tabular-nums text-foreground">{formatZoneTime(now, main, { hour24, locale })}</span> : null}
-        </p>
+  const clockOnly = Boolean(opts.clockOnly);
+  const hasWorldList = !clockOnly && shown.length > 0 && !look.compact;
+  const centerAll = clockOnly || opts.align === "center";
+  const smartCenter = !clockOnly && opts.align === "auto";
+  if (clockOnly) {
+    return (
+      <div className="@container flex h-full min-h-0 flex-col items-center justify-center text-center">
+        <div className="flex max-h-full w-full min-h-0 -translate-y-1.5 items-center justify-center">
+          {analog ? (
+            <button
+              type="button"
+              data-no-drag
+              title={seconds ? "Click to hide second hand" : "Click to show second hand"}
+              aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle second hand`}
+              className="flex aspect-square h-full max-h-40 w-auto max-w-[168px] items-center justify-center rounded-full transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[300px]:max-h-44"
+              onClick={() => setWidgetOpt("clock", "seconds", !opts.seconds)}
+            >
+              <AnalogClock
+                {...zoneHMS(now, main)}
+                seconds={seconds}
+                label={formatZoneTime(now, main, { hour24: true, locale })}
+                className="size-full"
+              />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-no-drag
+              title={`Click to switch to ${hour24 ? "12-hour" : "24-hour"} clock`}
+              aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle 12 or 24 hour format`}
+              className={cn(
+                "max-w-full truncate rounded-md font-sans font-semibold leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                seconds
+                  ? "text-[34px] @[220px]:text-[44px] @[320px]:text-[56px] @[420px]:text-[68px]"
+                  : "text-[44px] @[220px]:text-[60px] @[320px]:text-[72px] @[420px]:text-[84px]",
+              )}
+              onClick={() => updateClock((p) => ({ ...p, hour24: !p.hour24 }))}
+            >
+              {formatZoneTime(now, main, { hour24, seconds, locale })}
+            </button>
+          )}
+        </div>
       </div>
-      <p className="mt-1.5 text-xs text-muted-foreground">
-        {status(main)}
-        {mainChange ? <span className="text-foreground"> · {mainChange}</span> : null}
-      </p>
+    );
+  }
+  return (
+    // Card 204 ladder (container width): S <220 compact · M 220–419 balanced (never clips) · L ≥420 adds cities.
+    <div
+      className={cn(
+        "@container flex h-full min-h-0 flex-col",
+        centerAll
+          ? "items-center text-center"
+          : smartCenter
+            ? cn("items-center text-center", hasWorldList && "@[420px]:items-stretch @[420px]:justify-between @[420px]:text-left")
+            : "justify-between",
+      )}
+    >
+      <div
+        className={cn(
+          "flex flex-col",
+          centerAll
+            ? "my-auto -translate-y-1.5 items-center"
+            : smartCenter
+              ? cn("my-auto -translate-y-1.5 items-center", hasWorldList && "@[420px]:my-0 @[420px]:translate-y-0 @[420px]:items-start")
+              : "items-start",
+        )}
+      >
+        <div
+          className={cn(
+            "flex flex-col gap-1.5",
+            centerAll ? "items-center" : smartCenter ? cn("items-center", hasWorldList && "@[420px]:items-start") : "items-start",
+            analog && "items-center @[260px]:flex-row @[260px]:gap-3.5 @[260px]:text-left",
+          )}
+        >
+          {analog ? (
+            <button
+              type="button"
+              data-no-drag
+              title={seconds ? "Click to hide second hand" : "Click to show second hand"}
+              aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle second hand`}
+              className="shrink-0 rounded-full transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setWidgetOpt("clock", "seconds", !opts.seconds)}
+            >
+              <AnalogClock
+                {...zoneHMS(now, main)}
+                seconds={seconds}
+                label={formatZoneTime(now, main, { hour24: true, locale })}
+                className={cn("size-20 shrink-0", look.compact ? "@[420px]:size-28" : "@[240px]:size-24 @[360px]:size-28")}
+              />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-no-drag
+              title={`Click to switch to ${hour24 ? "12-hour" : "24-hour"} clock`}
+              aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle 12 or 24 hour format`}
+              className={cn(
+                "max-w-full truncate rounded-md font-sans font-semibold leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                seconds
+                  ? look.compact
+                    ? "text-[30px] @[360px]:text-[44px] @[420px]:text-[56px]"
+                    : "text-[30px] @[220px]:text-[38px] @[320px]:text-[48px] @[420px]:text-[60px]"
+                  : look.compact
+                    ? "text-[38px] @[340px]:text-[54px] @[420px]:text-[76px]"
+                    : "text-[38px] @[220px]:text-[52px] @[340px]:text-[64px] @[420px]:text-[76px]",
+              )}
+              onClick={() => updateClock((p) => ({ ...p, hour24: !p.hour24 }))}
+            >
+              {formatZoneTime(now, main, { hour24, seconds, locale })}
+            </button>
+          )}
+          <div className={cn("min-w-0", analog && "flex flex-col items-center @[260px]:items-start")}>
+            <p className="min-w-0 text-[11px] leading-snug text-muted-foreground/80">
+              <span className="block truncate">{preview ? formatZoneDate(now, main, locale) : `${formatZoneDate(now, main, locale)} · ${cityFromTz(main)}`}</span>
+            </p>
+            {analog ? (
+              <button
+                type="button"
+                data-no-drag
+                title={`Click to switch to ${hour24 ? "12-hour" : "24-hour"} clock`}
+                className="mt-0.5 block font-mono text-sm font-semibold tabular-nums text-foreground hover:opacity-80"
+                onClick={() => updateClock((p) => ({ ...p, hour24: !p.hour24 }))}
+              >
+                {formatZoneTime(now, main, { hour24, seconds, locale })}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {mainChange ? (
+          <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+            {mainChange}
+          </p>
+        ) : null}
+      </div>
       {shown.length ? (
-        <ul className={cn("mt-3", look.compact ? "hidden" : "hidden @[420px]:block")} aria-label="World clocks">
+        <ul className={cn("mt-3 w-full divide-y divide-border/45 border-t border-border/45 text-left", look.compact ? "hidden" : "hidden @[420px]:block")} aria-label="World clocks">
           {shown.map((z) => {
             const ch = change(z);
             return (
-              <li key={z} className="border-t border-border/70 py-2">
+              <li key={z} className="py-2">
                 <div className="flex min-h-9 items-center justify-between gap-3">
                   <span className="min-w-0">
-                    <span className="block truncate text-sm">{cityFromTz(z)}</span>
-                    <span className="block text-[11px] tabular-nums text-muted-foreground">
-                      {formatOffsetVsLocal(now, z, main)} · {status(z)}
+                    <span className="block truncate text-sm font-medium">{cityFromTz(z)}</span>
+                    <span className="block font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {formatOffsetVsLocal(now, z, main)}
                       {differentCivilDay(now, z, main) ? ` · ${now.toLocaleDateString(locale || "en-GB", { timeZone: z, weekday: "short" })}` : ""}
                       {ch ? <span className="text-foreground"> · {ch}</span> : null}
                     </span>
@@ -869,14 +1192,6 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
             );
           })}
         </ul>
-      ) : null}
-      {opts.shared && rest.length ? (
-        <p className="mt-2 border-t border-border/70 pt-2 text-xs text-muted-foreground">
-          Shared work hours ·{" "}
-          <span className="tabular-nums text-foreground">
-            {shared ? `${formatZoneTime(shared.from, main, { hour24, locale })}–${formatZoneTime(shared.to, main, { hour24, locale })}` : "None today"}
-          </span>
-        </p>
       ) : null}
       {opts.helper ? (
         <button
@@ -910,8 +1225,7 @@ export function WidgetBody({
   newsMissed?: string[];
 }) {
   if (kind === "weather") return <WeatherBody />;
-  if (kind === "agenda") return <AgendaBody />;
-  if (kind === "calendar") return <CalendarTiles />;
+  if (kind === "agenda" || kind === "calendar") return <CalendarTiles />;
   if (kind === "quote") return <QuoteBody variant="float" />;
   if (kind === "finance") return <FinancePeek />;
   if (kind === "clock") return <ClockBody />;

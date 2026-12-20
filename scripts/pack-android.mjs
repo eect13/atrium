@@ -33,26 +33,23 @@ import {
 import { homedir, platform, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyToVibeInstallers } from "./vibe-installers.mjs";
+import { publishRelease, releasesDir } from "./release-dir.mjs";
 import { applyOverlay } from "./android-overlay.mjs";
 
 const ROOT = join(fileURLToPath(new URL("..", import.meta.url)));
-const OUT = join(ROOT, "Installers", "Android");
+const OUT = releasesDir(ROOT);
 
-/** Final APK → %USERPROFILE%\\Desktop\\Vibe Installers (older same-name file renamed -prev-…, never overwritten). */
-function copyApkToVibeInstallers(apk) {
-  // Card 228 (Critic 225 #7): audit/proof builds can skip the Desktop copy.
-  if (process.argv.includes("--no-vibe-copy") || process.env.ATRIUM_NO_VIBE_COPY === "1") {
-    console.log(`  --no-vibe-copy: left at ${apk}`);
-    return;
-  }
-  try {
-    const { dest, kept, same } = copyToVibeInstallers(apk);
-    if (kept) console.log(`  kept older file as ${kept}`);
-    console.log(same ? `  already there (same SHA-256): ${dest}` : `  ${dest}`);
-  } catch (err) {
-    console.error(`  copy to Desktop\\Vibe Installers failed: ${apk}`, err?.message ?? err);
-  }
+// Legacy flag (`--no-vibe-copy`) is a no-op now that releases/ is the single unified output folder.
+function publishAndroidApk(apk, ver) {
+  const filename = `Atrium-${ver}-android-arm64.apk`;
+  const { dest, pruned } = publishRelease({
+    src: apk,
+    filename,
+    prunePatterns: [/^Atrium.*android.*\.apk$/i, /^atrium.*arm64.*\.apk$/i],
+    outDir: OUT,
+  });
+  for (const old of pruned) console.log(`  pruned old ${old}`);
+  console.log(`  ${dest}`);
 }
 const WIN = platform() === "win32";
 const GEN = join(ROOT, "src-tauri", "gen", "android");
@@ -160,7 +157,7 @@ function ensureRust() {
     if (winget.status !== 0) {
       fail(
         "Could not install Rust automatically.",
-        "Open https://rustup.rs then re-run apk.bat.\nOr double-click desktop-setup.bat first.",
+        "Open https://rustup.rs then re-run build-android.bat.",
       );
     }
   } else {
@@ -175,7 +172,7 @@ function ensureRust() {
   if (!which("rustc") || !which("cargo")) {
     fail(
       "Rust installed, but this window cannot see it yet.",
-      "Close this window, open a new one, then double-click apk.bat again.",
+      "Close this window, open a new one, then double-click build-android.bat again.",
     );
   }
 }
@@ -858,13 +855,10 @@ function copyApksToDeploy(sdk, env, preferSigned) {
       found[0];
   }
 
-  // Copy only the signed versioned APK to Installers/Android (no unsigned/aligned intermediate clutter).
+  // Copy only the signed versioned APK to releases/ (no unsigned/aligned intermediate clutter).
   const ver = readPackageVersion();
-  const versioned = join(OUT, `atrium-v${ver}-arm64-release.apk`);
   if (primary && existsSync(primary)) {
-    copyFileSync(primary, versioned);
-    console.log(`  ${versioned}`);
-    copyApkToVibeInstallers(versioned);
+    publishAndroidApk(primary, ver);
   }
 }
 
@@ -950,7 +944,7 @@ if (!jdk) {
   fail(
     "JDK 17 not found (required).",
     [
-      "Install Microsoft OpenJDK 17 or Eclipse Temurin 17, then re-run apk.bat.",
+      "Install Microsoft OpenJDK 17 or Eclipse Temurin 17, then re-run build-android.bat.",
       "  https://learn.microsoft.com/en-us/java/openjdk/download",
       "",
       "Do NOT use Android Studio’s bundled JBR (often Java 25) — it breaks Gradle for this project.",
@@ -963,7 +957,7 @@ const sdk = findSdk();
 if (!sdk) {
   fail(
     "Android SDK not found.",
-    "Install Android Studio (SDK + NDK). Then run deploy\\android\\apk.bat again.\nhttps://developer.android.com/studio",
+    "Install Android Studio (SDK + NDK). Then run build-android.bat again.\nhttps://developer.android.com/studio",
   );
 }
 
@@ -1025,7 +1019,7 @@ if (preferCargo) {
     console.log("\nUsing cargo + copy + Gradle path (release lib with custom-protocol)…");
   }
   fallbackAssemble(env, sdk);
-  console.log("\nSideload the signed APK in Installers\\Android\\ (IndexedDB stays on device).");
+  console.log("\nSideload the signed APK in releases\\ (IndexedDB stays on device).");
   process.exit(0);
 }
 
@@ -1038,21 +1032,13 @@ const tauriStatus = run(npx, ["tauri", "android", "build", "--apk", "--ci"], env
 if (tauriStatus === 0) {
   const apks = walkApk(join(GEN, "app", "build", "outputs"));
   if (apks.length === 0) fail("Build finished but no .apk was found under gen/android.");
-  mkdirSync(OUT, { recursive: true });
   const primary =
     apks.find((p) => /arm64.*release\.apk$/i.test(p) && !/unsigned/i.test(p)) || apks[0];
-  copyFileSync(primary, join(OUT, "atrium-arm64-release.apk"));
-  for (const apk of apks) {
-    const dest = join(OUT, basename(apk));
-    copyFileSync(apk, dest);
-    console.log(`  ${dest}`);
-  }
-  console.log(`  ${join(OUT, "atrium-arm64-release.apk")}`);
-  copyApkToVibeInstallers(join(OUT, "atrium-arm64-release.apk"));
-  console.log("\nSideload that APK. Books stay on the phone (IndexedDB).");
+  publishAndroidApk(primary, readPackageVersion());
+  console.log("\nSideload that APK from releases\\. Books stay on the phone (IndexedDB).");
   process.exit(0);
 }
 
 console.log("\n⚠  tauri android build failed — trying cargo/copy/Gradle fallback…");
 fallbackAssemble(env, sdk);
-console.log("\nSideload the signed APK in Installers\\Android\\ (IndexedDB stays on device).");
+console.log("\nSideload the signed APK in releases\\ (IndexedDB stays on device).");

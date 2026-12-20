@@ -90,7 +90,7 @@ export function CalendarToolbar({
     </div>
   );
   return (
-    <div className="mb-4">
+    <div className="mb-4 border-b border-border/50 pb-3">
       <input
         ref={file}
         type="file"

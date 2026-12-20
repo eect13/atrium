@@ -59,6 +59,7 @@ import { onExternalAnchorClick } from "@/lib/core/http";
 import { fmtTime } from "@/lib/core/format";
 import { catToken } from "@/lib/calendar/event-cats";
 import { onQuickAdd, takeQuickAdd } from "@/lib/calendar/quick-add";
+import { OPEN_CAL_ACCOUNTS_EVENT, takeOpenCalAccounts } from "@/lib/state/widget-menu";
 import { useAtrium } from "@/lib/state/store";
 import type { CalMode, CalendarEvent } from "@/lib/core/types";
 
@@ -362,14 +363,22 @@ export function CalendarView() {
       setStart(toManilaInput(at));
       setEnd(toManilaInput(new Date(new Date(at).getTime() + 30 * 60_000)));
     };
+    const takeAccounts = () => {
+      if (!takeOpenCalAccounts()) return;
+      setFocusAddress(false);
+      setAccountsOpen(true);
+    };
     takeAdd();
+    takeAccounts();
     const offAdd = onQuickAdd(takeAdd);
+    window.addEventListener(OPEN_CAL_ACCOUNTS_EVENT, takeAccounts);
     const onOnline = () => {
       if (features.googleCalendar) void syncNow();
     };
     window.addEventListener("online", onOnline);
     return () => {
       offAdd();
+      window.removeEventListener(OPEN_CAL_ACCOUNTS_EVENT, takeAccounts);
       window.removeEventListener("online", onOnline);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2,19 +2,19 @@
 /**
  * Windows NSIS packer for Atrium (Tauri 2).
  *   node scripts/deploy.mjs
- * The setup exe is also copied to %USERPROFILE%\Desktop\Vibe Installers; an older
- * same-name file there is renamed -prev-YYYYMMDD-HHMM, never overwritten.
+ * Outputs one clean installer into `releases/Atrium-<version>-windows-x64-setup.exe`
+ * and prunes any older Windows installer artifacts in `releases/`.
  */
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir, platform } from "node:os";
-import { copyToVibeInstallers } from "./vibe-installers.mjs";
+import { publishRelease, releasesDir } from "./release-dir.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const WIN = platform() === "win32";
-const OUT = join(ROOT, "Installers", "Windows");
+const OUT = releasesDir(ROOT);
 const NSIS = join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
 
 function fail(msg) {
@@ -43,27 +43,21 @@ const npx = WIN ? "npx.cmd" : "npx";
 console.log("\nAtrium — Windows NSIS via Tauri 2\n");
 if (run(npx, ["tauri", "build", "--bundles", "nsis"], env) !== 0) fail("tauri build failed");
 
-const NO_VIBE_COPY = process.argv.includes("--no-vibe-copy") || process.env.ATRIUM_NO_VIBE_COPY === "1";
 const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 
-mkdirSync(OUT, { recursive: true });
 if (!existsSync(NSIS)) fail(`No NSIS output at ${NSIS}`);
 const exes = readdirSync(NSIS).filter(
   (f) => (f.endsWith("-setup.exe") || f.endsWith("_x64-setup.exe")) && f.includes(`_${PKG_VERSION}_`),
 );
 if (!exes.length) fail(`No setup exe for v${PKG_VERSION} in NSIS folder`);
-for (const f of exes) {
-  const dest = join(OUT, f.replace(/ /g, "-"));
-  copyFileSync(join(NSIS, f), dest);
-  console.log(`  ${dest}`);
-  if (!NO_VIBE_COPY) {
-    try {
-      const { dest: vibe, kept, same } = copyToVibeInstallers(dest);
-      if (kept) console.log(`  kept older file as ${kept}`);
-      console.log(same ? `  already there (same SHA-256): ${vibe}` : `  ${vibe}`);
-    } catch (err) {
-      console.error(`  copy to Desktop\\Vibe Installers failed: ${dest}`, err?.message ?? err);
-    }
-  }
-}
-console.log("\nDone. Install from Desktop\\Vibe Installers\\ (also under src-tauri/target/release/bundle/nsis/).");
+
+const filename = `Atrium-${PKG_VERSION}-windows-x64-setup.exe`;
+const { dest, pruned } = publishRelease({
+  src: join(NSIS, exes[0]),
+  filename,
+  prunePatterns: [/^Atrium.*windows.*\.exe$/i, /^Atrium.*x64-setup\.exe$/i],
+  outDir: OUT,
+});
+for (const old of pruned) console.log(`  pruned old ${old}`);
+console.log(`  ${dest}`);
+console.log("\nDone. Windows installer ready in releases\\.");

@@ -14,6 +14,8 @@ export type DashEntry = {
   id: string;
   /** Default 12-col span on lg+. */
   span: number;
+  /** Default Bento row tier on lg+ (1 = standard tile, 2 = tall tile). */
+  rows: 1 | 2;
   /** Float window kind opened from the card header, if any. */
   float?: WidgetKind;
   /** Module toggle that hides the card when off. */
@@ -41,14 +43,13 @@ const notesMenu = (c: MenuCtx): MenuGroups => ({
 });
 
 export const DASH_REGISTRY = [
-  { id: "weather", span: 5, float: "weather", need: "weather", view: "weather" },
-  { id: "agenda", span: 4, float: "calendar", view: "calendar" },
-  { id: "quote", span: 3, float: "quote", need: "quotes", view: "quotes" },
-  { id: "finance", span: 4, float: "finance", need: "finance", view: "finance" },
-  { id: "notes", span: 4, need: "notes", title: "Notes", view: "notes", primary: "new-note", floatMany: true, menu: notesMenu },
-  { id: "news", span: 4, float: "news", need: "news", view: "news" },
-  { id: "calendar", span: 8, float: "calendar", view: "calendar" },
-  { id: "clock", span: 4, float: "clock", need: "clock", view: "clock" },
+  { id: "weather", span: 4, rows: 2, float: "weather", need: "weather", view: "weather" },
+  { id: "calendar", span: 8, rows: 1, float: "calendar", view: "calendar" },
+  { id: "clock", span: 4, rows: 1, float: "clock", need: "clock", view: "clock" },
+  { id: "notes", span: 4, rows: 1, need: "notes", title: "Notes", view: "notes", primary: "new-note", floatMany: true, menu: notesMenu },
+  { id: "finance", span: 8, rows: 2, float: "finance", need: "finance", view: "finance" },
+  { id: "news", span: 4, rows: 1, float: "news", need: "news", view: "news" },
+  { id: "quote", span: 4, rows: 1, float: "quote", need: "quotes", view: "quotes" },
 ] as const satisfies readonly DashEntry[];
 
 /** Float kind → the page "Open in Atrium" lands on. */
@@ -87,6 +88,7 @@ export function dashLabel(id: DashCard): string {
 export const DASH_LABEL = Object.fromEntries(DASH_CARDS.map((id) => [id, dashLabel(id)])) as Record<DashCard, string>;
 
 export const DASH_SPAN_N = Object.fromEntries(DASH_REGISTRY.map((e) => [e.id, e.span])) as Record<DashCard, number>;
+export const DASH_ROWS_N = Object.fromEntries(DASH_REGISTRY.map((e) => [e.id, e.rows])) as Record<DashCard, 1 | 2>;
 
 export const SPAN_CLASS: Record<number, string> = {
   3: "lg:col-span-3",
@@ -95,6 +97,11 @@ export const SPAN_CLASS: Record<number, string> = {
   6: "lg:col-span-6",
   8: "lg:col-span-8",
   12: "lg:col-span-12",
+};
+
+export const ROW_CLASS: Record<1 | 2, string> = {
+  1: "lg:row-span-1",
+  2: "lg:row-span-2",
 };
 
 export const DASH_SPAN = Object.fromEntries(
@@ -112,16 +119,71 @@ export function dashVisible(order: readonly DashCard[], modules: Partial<Record<
   });
 }
 
-const SPAN_CYCLE = [3, 4, 5, 6, 8, 12] as const;
+/** Clean Bento column fractions: 1/3 (4), 1/2 (6), 2/3 (8), Full (12). */
+const SPAN_CYCLE = [4, 6, 8, 12] as const;
 
 export function dashSpanClass(id: DashCard, override?: number) {
   const n = override && SPAN_CLASS[override] ? override : DASH_SPAN_N[id];
   return SPAN_CLASS[n] ?? DASH_SPAN[id];
 }
 
+export function dashRowClass(id: DashCard, override?: 1 | 2) {
+  const r: 1 | 2 = override === 1 || override === 2 ? override : DASH_ROWS_N[id];
+  return ROW_CLASS[r];
+}
+
 export function cycleDashSpan(current?: number): number {
   const i = SPAN_CYCLE.indexOf((current as (typeof SPAN_CYCLE)[number]) ?? -1);
   return SPAN_CYCLE[(i + 1) % SPAN_CYCLE.length]!;
+}
+
+export type DashSizeOption = { label: string; span: number; rows: 1 | 2; recommended?: boolean };
+
+/** Content-suitable Bento grid size suggestions for each Dashboard card. */
+const DASH_SIZE_PRESETS: Record<DashCard, readonly DashSizeOption[]> = {
+  weather: [
+    { label: "Size: Compact (1/3 × 1 row)", span: 4, rows: 1 },
+    { label: "Size: 7-day full (1/3 × 2 rows) ★", span: 4, rows: 2, recommended: true },
+    { label: "Size: Wide (1/2 × 2 rows)", span: 6, rows: 2 },
+  ],
+  calendar: [
+    { label: "Size: Today tile (1/3 × 1 row)", span: 4, rows: 1 },
+    { label: "Size: Split month (2/3 × 1 row) ★", span: 8, rows: 1, recommended: true },
+    { label: "Size: Tall agenda (2/3 × 2 rows)", span: 8, rows: 2 },
+    { label: "Size: Full width (12 cols × 1 row)", span: 12, rows: 1 },
+  ],
+  clock: [
+    { label: "Size: Compact (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
+    { label: "Size: World clocks (1/2 × 1 row)", span: 6, rows: 1 },
+    { label: "Size: Wide banner (2/3 × 1 row)", span: 8, rows: 1 },
+  ],
+  notes: [
+    { label: "Size: 4 stickies (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
+    { label: "Size: Wide board (2/3 × 1 row)", span: 8, rows: 1 },
+    { label: "Size: Tall board (1/3 × 2 rows)", span: 4, rows: 2 },
+  ],
+  finance: [
+    { label: "Size: Compact (1/2 × 1 row)", span: 6, rows: 1 },
+    { label: "Size: Split board (2/3 × 2 rows) ★", span: 8, rows: 2, recommended: true },
+    { label: "Size: Full desk (12 cols × 2 rows)", span: 12, rows: 2 },
+  ],
+  news: [
+    { label: "Size: Headlines (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
+    { label: "Size: Tall feed (1/3 × 2 rows)", span: 4, rows: 2 },
+    { label: "Size: 2-col magazine (2/3 × 1 row)", span: 8, rows: 1 },
+  ],
+  quote: [
+    { label: "Size: Plaque (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
+    { label: "Size: Wide banner (1/2 × 1 row)", span: 6, rows: 1 },
+  ],
+};
+
+export function dashSizePresets(id: DashCard): readonly DashSizeOption[] {
+  return DASH_SIZE_PRESETS[id];
+}
+
+export function toggleDashRow(current?: number): 1 | 2 {
+  return current === 2 ? 1 : 2;
 }
 
 export function normalizeDashSpan(raw?: unknown): Partial<Record<DashCard, number>> {
@@ -130,6 +192,16 @@ export function normalizeDashSpan(raw?: unknown): Partial<Record<DashCard, numbe
   for (const id of DASH_CARDS) {
     const n = Number((raw as Record<string, unknown>)[id]);
     if (SPAN_CLASS[n]) out[id] = n;
+  }
+  return out;
+}
+
+export function normalizeDashRow(raw?: unknown): Partial<Record<DashCard, 1 | 2>> {
+  const out: Partial<Record<DashCard, 1 | 2>> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const id of DASH_CARDS) {
+    const n = Number((raw as Record<string, unknown>)[id]);
+    if (n === 1 || n === 2) out[id] = n;
   }
   return out;
 }
@@ -151,6 +223,40 @@ export function normalizeDash(raw?: unknown): DashCard[] {
     if (!seen.has(id)) out.push(id);
   }
   return out;
+}
+
+export const DASH_LAYOUT_VER = 2;
+
+const LEGACY_DEFAULT_ORDERS = [
+  "weather,quote,calendar,clock,finance,notes,news",
+  "weather,calendar,notes,clock,finance,news,quote",
+  "weather,calendar,clock,finance,notes,news,quote",
+  "weather,calendar,clock,notes,finance,quote,news",
+];
+
+/**
+ * One-time migration from pre-Bento saved layouts to the balanced 4|4|4 grid.
+ * Preserves deliberate custom user arrangements when already on DASH_LAYOUT_VER.
+ */
+export function migrateDashLayout(
+  rawOrder: unknown,
+  rawSpan: unknown,
+  rawRow: unknown,
+  savedVer: unknown,
+): { order: DashCard[]; span: Partial<Record<DashCard, number>>; row: Partial<Record<DashCard, 1 | 2>>; ver: number } {
+  const order = normalizeDash(rawOrder);
+  const span = normalizeDashSpan(rawSpan);
+  const row = normalizeDashRow(rawRow);
+  if (savedVer === DASH_LAYOUT_VER) {
+    return { order, span, row, ver: DASH_LAYOUT_VER };
+  }
+  const hadAgenda = Array.isArray(rawOrder) && rawOrder.includes("agenda");
+  const isLegacyDefault = LEGACY_DEFAULT_ORDERS.includes(order.join(","));
+  const hasLegacySpan = Object.values(span).some((n) => n === 3 || n === 5);
+  if (hadAgenda || isLegacyDefault || hasLegacySpan) {
+    return { order: [...DEFAULT_DASH], span: {}, row: {}, ver: DASH_LAYOUT_VER };
+  }
+  return { order, span, row, ver: DASH_LAYOUT_VER };
 }
 
 export function moveDash(order: DashCard[], from: string, to: string): DashCard[] {

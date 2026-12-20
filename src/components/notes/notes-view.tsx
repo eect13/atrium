@@ -1,8 +1,7 @@
 "use client";
 
-import { useFloatsAllowed } from "@/lib/core/use-platform";
-import { useRef, useState } from "react";
-import { LayoutGrid, LayoutList, PinOff } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ArrowDown, ArrowUp, ChevronUp, LayoutGrid, LayoutList, Palette, PinOff, Plus } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { AddColorWheel } from "@/components/notes/note-color";
 import { NoteInk } from "@/components/notes/note-ink";
@@ -14,28 +13,43 @@ import {
   addNotePhotos,
   useInkRedo,
 } from "@/components/notes/note-pad";
+import { useFloatsAllowed } from "@/lib/core/use-platform";
 import { inkOnPaper, NOTE_COLORS, NOTE_COLOR_NAMES, noteTitle, uid } from "@/lib/core/format";
+import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
+import { groupItems } from "@/lib/core/menu-groups";
 import { useAtrium } from "@/lib/state/store";
 import type { StickyNote } from "@/lib/core/types";
+import { cn } from "@/lib/core/utils";
+import { Button } from "../ui/button";
 import { Chip } from "../ui/chip";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { OverflowMenu } from "../ui/overflow-menu";
 
 export function NotesView() {
-  const { notes, notesLayout, addNote, updateNote, removeNote, pinNote, unpinNote, raise, setNotesLayout } = useAtrium(
-    useShallow((s) => ({
-      notes: s.notes,
-      notesLayout: s.notesLayout,
-      addNote: s.addNote,
-      updateNote: s.updateNote,
-      removeNote: s.removeNote,
-      pinNote: s.pinNote,
-      unpinNote: s.unpinNote,
-      raise: s.raise,
-      setNotesLayout: s.setNotesLayout,
-    })),
-  );
+  const { notes, notesLayout, addNote, updateNote, reorderNotes, removeNote, pinNote, unpinNote, raise, setNotesLayout } =
+    useAtrium(
+      useShallow((s) => ({
+        notes: s.notes,
+        notesLayout: s.notesLayout,
+        addNote: s.addNote,
+        updateNote: s.updateNote,
+        reorderNotes: s.reorderNotes,
+        removeNote: s.removeNote,
+        pinNote: s.pinNote,
+        unpinNote: s.unpinNote,
+        raise: s.raise,
+        setNotesLayout: s.setNotesLayout,
+      })),
+    );
   const board = useRef<HTMLDivElement>(null);
+  const paletteRef = useRef<HTMLDivElement>(null);
   const [inkId, setInkId] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ from: string; to: string } | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [defaultColor, setDefaultColor] = useState<string>(NOTE_COLORS[0]!);
+  const [ctxMenu, setCtxMenu] = useState<{ noteId: string; point: ContextPoint } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // Card 192: the mobile app has no floats, so pinned notes stay on the board and the pin is hidden.
   const floats = useFloatsAllowed();
   const boardNotes = floats ? notes.filter((n) => !n.pinned) : notes;
@@ -57,7 +71,29 @@ export function NotesView() {
   const previewRef = useRef(shown);
   previewRef.current = shown;
 
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const ac = new AbortController();
+    window.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (!paletteRef.current?.contains(e.target as Node)) setPaletteOpen(false);
+      },
+      { signal: ac.signal },
+    );
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.key === "Escape") setPaletteOpen(false);
+      },
+      { signal: ac.signal },
+    );
+    return () => ac.abort();
+  }, [paletteOpen]);
+
   function spawn(color: string) {
+    setDefaultColor(color);
+    setPaletteOpen(false);
     const y = ordered.reduce((m, n) => Math.min(m, n.y), 0) - 10;
     const id = uid();
     addNote({
@@ -71,6 +107,7 @@ export function NotesView() {
       h: 240,
       pinned: false,
     });
+    setExpandedId(id);
     // Card 228 B8: hand focus to the new note so typing (and Space) goes into it, not the swatch.
     requestAnimationFrame(() => {
       const t = document.querySelector<HTMLInputElement>(`[data-note-id="${id}"] input[aria-label="Note title"]`);
@@ -82,88 +119,198 @@ export function NotesView() {
   function finishDrag() {
     const order = previewRef.current;
     setDrag(null);
-    order.forEach((n, i) => {
-      if (n.y !== i * 10 || n.x !== 0) updateNote(n.id, { y: i * 10, x: 0 });
-    });
+    reorderNotes(order.map((n) => n.id));
+  }
+
+  function shiftNote(id: string, dir: -1 | 1) {
+    const ids = ordered.map((n) => n.id);
+    const i = ids.indexOf(id);
+    const next = i + dir;
+    if (i < 0 || next < 0 || next >= ids.length) return;
+    [ids[i], ids[next]] = [ids[next]!, ids[i]!];
+    reorderNotes(ids);
   }
 
   return (
     <div>
-      <div className="sticky top-0 z-20 mb-4 flex flex-wrap items-center gap-2 bg-background/95 py-2 backdrop-blur">
-        <h2 className="font-display text-2xl font-medium tracking-tight">Sticky notes</h2>
-        <p className="text-sm text-muted-foreground">
-          <span className="lg:hidden">{floats ? "Board or list. Pin floats on the desk." : "Board or list."}</span>
-          <span className="hidden lg:inline">{floats ? "Scroll the board. Drag a title to reorder. Pin floats on the desk." : "Scroll the board. Drag a title to reorder."}</span>
-        </p>
+      <div className="sticky top-0 z-20 mb-4 flex flex-wrap items-center gap-2 border-b border-border/60 bg-background/95 pb-3 pt-1 backdrop-blur">
+        <div className="flex min-w-0 items-baseline gap-2.5">
+          <h2 className="font-display text-2xl font-medium tracking-tight">Sticky notes</h2>
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">{shown.length}</span>
+        </div>
         <div className="grow" />
-        <Chip active={layout === "list"} onClick={() => setNotesLayout("list")}>
-          <LayoutList className="size-3.5" />
-          List
-        </Chip>
-        <Chip active={layout === "board"} onClick={() => setNotesLayout("board")}>
-          <LayoutGrid className="size-3.5" />
-          Board
-        </Chip>
-        {NOTE_COLORS.map((c, i) => (
+        <div className="flex items-center gap-1.5">
+          <Chip active={layout === "list"} onClick={() => setNotesLayout("list")}>
+            <LayoutList className="size-3.5" />
+            List
+          </Chip>
+          <Chip active={layout === "board"} onClick={() => setNotesLayout("board")}>
+            <LayoutGrid className="size-3.5" />
+            Board
+          </Chip>
+        </div>
+        <div className="relative flex items-center gap-1.5" ref={paletteRef}>
+          <Button type="button" size="sm" onClick={() => spawn(defaultColor)}>
+            <Plus className="size-4" />
+            New note
+          </Button>
           <button
-            key={c}
             type="button"
-            aria-label={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
-            title={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
-            className="size-11 rounded-md border border-border ring-1 ring-inset ring-black/10 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            style={{ background: c }}
-            onClick={() => spawn(c)}
-          />
-        ))}
-        <AddColorWheel onPick={spawn} />
+            aria-label="New note color"
+            aria-expanded={paletteOpen}
+            title="Pick note color"
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setPaletteOpen((v) => !v)}
+          >
+            <span className="size-3.5 rounded-full ring-1 ring-border" style={{ backgroundColor: defaultColor }} />
+            <Palette className="size-3.5 text-muted-foreground" />
+          </button>
+          {paletteOpen ? (
+            <div
+              role="dialog"
+              aria-label="New note color"
+              className="absolute right-0 top-12 z-40 w-60 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-float)]"
+            >
+              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                Pick paper color
+              </p>
+              <div className="grid grid-cols-4 gap-2">
+                {NOTE_COLORS.map((c, i) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
+                    title={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
+                    className="size-11 mx-auto rounded-full border border-border ring-1 ring-inset ring-black/10 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    style={{ background: c }}
+                    onClick={() => spawn(c)}
+                  />
+                ))}
+              </div>
+              <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2">
+                <span className="text-xs text-muted-foreground">Custom shade</span>
+                <AddColorWheel onPick={spawn} />
+              </div>
+            </div>
+          ) : null}
+        </div>
       </div>
-      <div
-        ref={board}
-        className={layout === "list" ? "flex flex-col gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"}
-      >
-        {shown.map((n) => (
-          <BoardNote
-            key={n.id}
-            note={n}
-            drawing={inkId === n.id}
-            dragging={drag?.from === n.id}
-            onDraw={() => setInkId((id) => (id === n.id ? null : n.id))}
-            onRaise={() => raise("note", n.id)}
-            onDragStart={() => setDrag({ from: n.id, to: n.id })}
-            onDragOver={(over) => setDrag((d) => (d?.from === n.id ? { from: n.id, to: over } : d))}
-            onDragEnd={finishDrag}
-            onUpdate={(patch) => updateNote(n.id, patch)}
-            onPin={floats ? () => pinNote(n.id) : undefined}
-            onDelete={() => removeNote(n.id)}
-          />
-        ))}
-        {!shown.length && (
-          <p className="p-8 text-sm text-muted-foreground sm:col-span-2 xl:col-span-3">
-            {notes.length
-              ? "Pinned notes are floating on the desktop. Pick a color for a new one."
-              : "Pick a paper color — refined neutrals or soft sticky tints, or open the custom picker."}
-          </p>
-        )}
-      </div>
+
+      {layout === "list" ? (
+        <div ref={board} className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/80 bg-card shadow-[var(--shadow-card)]">
+          {shown.map((n, idx) =>
+            expandedId === n.id ? (
+              <div key={n.id} className="p-2">
+                <BoardNote
+                  note={n}
+                  drawing={inkId === n.id}
+                  dragging={drag?.from === n.id}
+                  dropTarget={drag?.to === n.id && drag?.from !== n.id}
+                  onDraw={() => setInkId((id) => (id === n.id ? null : n.id))}
+                  onDoneDraw={() => setInkId(null)}
+                  onRaise={() => raise("note", n.id)}
+                  onDragStart={() => setDrag({ from: n.id, to: n.id })}
+                  onDragOver={(over) => setDrag((d) => (d?.from === n.id ? { from: n.id, to: over } : d))}
+                  onDragEnd={finishDrag}
+                  onUpdate={(patch) => updateNote(n.id, patch)}
+                  onPin={floats ? () => pinNote(n.id) : undefined}
+                  onDelete={() => {
+                    if (expandedId === n.id) setExpandedId(null);
+                    removeNote(n.id);
+                  }}
+                  onCollapse={() => setExpandedId(null)}
+                  onContextMenu={(e) => {
+                    if (!shouldOpenContextMenu(e)) return;
+                    e.preventDefault();
+                    setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
+                  }}
+                />
+              </div>
+            ) : (
+              <ListNoteRow
+                key={n.id}
+                note={n}
+                canMoveUp={idx > 0}
+                canMoveDown={idx < shown.length - 1}
+                onOpen={() => setExpandedId(n.id)}
+                onMoveUp={() => shiftNote(n.id, -1)}
+                onMoveDown={() => shiftNote(n.id, 1)}
+                onUpdate={(patch) => updateNote(n.id, patch)}
+                onPin={floats ? () => pinNote(n.id) : undefined}
+                onDelete={() => removeNote(n.id)}
+                onContextMenu={(e) => {
+                  if (!shouldOpenContextMenu(e)) return;
+                  e.preventDefault();
+                  setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
+                }}
+              />
+            ),
+          )}
+          {!shown.length ? (
+            <p className="p-8 text-sm text-muted-foreground">
+              {notes.length
+                ? "Pinned notes are floating on the desktop. Click New note to create another."
+                : "No notes yet. Click New note or pick a paper color above."}
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <div ref={board} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {shown.map((n) => (
+            <BoardNote
+              key={n.id}
+              note={n}
+              drawing={inkId === n.id}
+              dragging={drag?.from === n.id}
+              dropTarget={drag?.to === n.id && drag?.from !== n.id}
+              onDraw={() => setInkId((id) => (id === n.id ? null : n.id))}
+              onDoneDraw={() => setInkId(null)}
+              onRaise={() => raise("note", n.id)}
+              onDragStart={() => setDrag({ from: n.id, to: n.id })}
+              onDragOver={(over) => setDrag((d) => (d?.from === n.id ? { from: n.id, to: over } : d))}
+              onDragEnd={finishDrag}
+              onUpdate={(patch) => updateNote(n.id, patch)}
+              onPin={floats ? () => pinNote(n.id) : undefined}
+              onDelete={() => removeNote(n.id)}
+              onContextMenu={(e) => {
+                if (!shouldOpenContextMenu(e)) return;
+                e.preventDefault();
+                setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
+              }}
+            />
+          ))}
+          {!shown.length && (
+            <p className="p-8 text-sm text-muted-foreground sm:col-span-2 xl:col-span-3">
+              {notes.length
+                ? "Pinned notes are floating on the desktop. Click New note to create another."
+                : "No notes yet. Click New note or pick a paper color above."}
+            </p>
+          )}
+        </div>
+      )}
+
       {pinned.length > 0 && (
-        <div className="mt-4">
-          <h3 className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.06em] text-muted-foreground">
+        <div className="mt-5 border-t border-border/60 pt-4">
+          <h3 className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
             <PinOff className="size-3.5" />
             Floating on desk
           </h3>
-          {pinned.map((n) => (
-            <div key={n.id} className="flex items-center gap-2 border-b border-border py-1">
-              <span className="min-w-0 grow truncate text-sm font-medium">{noteTitle(n)}</span>
-              <NoteTools
-                color={n.color}
-                pinned
-                reveal="always"
-                onColor={(color) => updateNote(n.id, { color })}
-                onFloat={() => unpinNote(n.id)}
-                onDelete={() => removeNote(n.id)}
-              />
-            </div>
-          ))}
+          <div className="divide-y divide-border/50 rounded-xl border border-border/70 bg-card px-3">
+            {pinned.map((n) => (
+              <div key={n.id} className="flex items-center gap-2.5 py-1.5">
+                <span className="h-5 w-1.5 shrink-0 rounded-full ring-1 ring-border" style={{ backgroundColor: n.color }} />
+                <span className="min-w-0 grow truncate text-sm font-medium">{noteTitle(n)}</span>
+                <NoteTools
+                  color={n.color}
+                  pinned
+                  reveal="always"
+                  onColor={(color) => updateNote(n.id, { color })}
+                  onFloat={() => unpinNote(n.id)}
+                  onDelete={() => removeNote(n.id)}
+                />
+              </div>
+            ))}
+          </div>
           <p className="mt-2 hidden text-xs text-muted-foreground lg:block">
             Drag the bar at the top. Corners resize. Close or unpin to send it back.
           </p>
@@ -172,6 +319,170 @@ export function NotesView() {
           </p>
         </div>
       )}
+
+      {(() => {
+        const target = ctxMenu ? shown.find((n) => n.id === ctxMenu.noteId) : undefined;
+        const idx = target ? ordered.findIndex((n) => n.id === target.id) : -1;
+        const canDrawThis = target && (layout === "board" || expandedId === target.id);
+        const items = target
+          ? groupItems({
+              view: [
+                ...(layout === "list"
+                  ? [
+                      {
+                        label: expandedId === target.id ? "Collapse" : "Expand",
+                        onSelect: () => setExpandedId((cur) => (cur === target.id ? null : target.id)),
+                      },
+                    ]
+                  : []),
+                ...(canDrawThis
+                  ? [
+                      {
+                        label: inkId === target.id ? "Stop drawing" : "Draw",
+                        onSelect: () => setInkId((cur) => (cur === target.id ? null : target.id)),
+                      },
+                    ]
+                  : []),
+                ...(idx > 0 ? [{ label: "Move up", onSelect: () => shiftNote(target.id, -1) }] : []),
+                ...(idx >= 0 && idx < ordered.length - 1 ? [{ label: "Move down", onSelect: () => shiftNote(target.id, 1) }] : []),
+              ],
+              window: floats ? [{ label: "Float", onSelect: () => pinNote(target.id) }] : [],
+              danger: [{ label: "Delete note", destructive: true, onSelect: () => setConfirmDeleteId(target.id) }],
+            })
+          : [];
+        return (
+          <OverflowMenu
+            hideTrigger
+            label="Note menu"
+            menuClassName="w-52"
+            open={Boolean(target)}
+            anchorPoint={ctxMenu?.point ?? null}
+            onOpenChange={(open) => {
+              if (!open) setCtxMenu(null);
+            }}
+            items={items}
+          />
+        );
+      })()}
+
+      {(() => {
+        const delNote = confirmDeleteId ? notes.find((n) => n.id === confirmDeleteId) : undefined;
+        return (
+          <Dialog open={Boolean(delNote)} onOpenChange={(open) => { if (!open) setConfirmDeleteId(null); }}>
+            <DialogContent className="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Delete this note?</DialogTitle>
+              </DialogHeader>
+              <p className="text-sm text-muted-foreground">
+                “{delNote ? noteTitle(delNote) : ""}” will be permanently removed.
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button type="button" variant="ghost" onClick={() => setConfirmDeleteId(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => {
+                    if (delNote) {
+                      if (expandedId === delNote.id) setExpandedId(null);
+                      removeNote(delNote.id);
+                    }
+                    setConfirmDeleteId(null);
+                  }}
+                >
+                  Delete
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
+    </div>
+  );
+}
+
+function ListNoteRow({
+  note,
+  canMoveUp,
+  canMoveDown,
+  onOpen,
+  onMoveUp,
+  onMoveDown,
+  onUpdate,
+  onPin,
+  onDelete,
+  onContextMenu,
+}: {
+  note: StickyNote;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onOpen: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onUpdate: (patch: Partial<StickyNote>) => void;
+  onPin?: () => void;
+  onDelete: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+}) {
+  const title = noteTitle(note);
+  const body = note.text.trim().replace(/\s+/g, " ");
+  const snippet = body && body !== title ? body : "";
+  const extraCount = (note.photos?.length ?? 0) + (note.ink?.length ? 1 : 0);
+
+  return (
+    <div
+      data-note-id={note.id}
+      onContextMenu={onContextMenu}
+      className="group flex min-h-14 items-center gap-3 px-3 py-2 transition-colors hover:bg-muted/45"
+    >
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={onOpen}
+      >
+        <span className="h-7 w-1.5 shrink-0 rounded-full ring-1 ring-border/80" style={{ backgroundColor: note.color }} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+          {snippet ? <span className="block truncate text-xs text-muted-foreground">{snippet}</span> : null}
+        </span>
+        {extraCount > 0 ? (
+          <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {note.photos?.length ? `${note.photos.length} img` : ""}
+            {note.photos?.length && note.ink?.length ? " · " : ""}
+            {note.ink?.length ? "ink" : ""}
+          </span>
+        ) : null}
+      </button>
+      <div className="flex shrink-0 items-center gap-0.5 opacity-80 transition-opacity group-hover:opacity-100">
+        {canMoveUp ? (
+          <button
+            type="button"
+            aria-label="Move note up"
+            className="inline-flex size-9 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={onMoveUp}
+          >
+            <ArrowUp className="size-3.5" />
+          </button>
+        ) : null}
+        {canMoveDown ? (
+          <button
+            type="button"
+            aria-label="Move note down"
+            className="inline-flex size-9 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={onMoveDown}
+          >
+            <ArrowDown className="size-3.5" />
+          </button>
+        ) : null}
+        <NoteTools
+          color={note.color}
+          reveal="always"
+          onColor={(color) => onUpdate({ color })}
+          onFloat={onPin}
+          onDelete={onDelete}
+        />
+      </div>
     </div>
   );
 }
@@ -180,7 +491,9 @@ function BoardNote({
   note,
   drawing,
   dragging,
+  dropTarget = false,
   onDraw,
+  onDoneDraw,
   onRaise,
   onDragStart,
   onDragOver,
@@ -188,11 +501,15 @@ function BoardNote({
   onUpdate,
   onPin,
   onDelete,
+  onCollapse,
+  onContextMenu,
 }: {
   note: StickyNote;
   drawing: boolean;
   dragging: boolean;
+  dropTarget?: boolean;
   onDraw: () => void;
+  onDoneDraw: () => void;
   onRaise: () => void;
   onDragStart: () => void;
   onDragOver: (overId: string) => void;
@@ -200,6 +517,8 @@ function BoardNote({
   onUpdate: (patch: Partial<StickyNote>) => void;
   onPin?: () => void;
   onDelete: () => void;
+  onCollapse?: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   const ink = inkOnPaper(note.color);
   const boardRedo = useInkRedo();
@@ -236,14 +555,44 @@ function BoardNote({
   return (
     <article
       data-note-id={note.id}
-      className={`flex h-72 flex-col overflow-hidden rounded-sm shadow-[var(--shadow-border)] ${dragging ? "opacity-70" : ""}`}
-      style={{ backgroundColor: note.color, color: ink }}
+      onContextMenu={onContextMenu}
+      className={cn(
+        "flex h-72 flex-col overflow-hidden rounded-lg shadow-[var(--shadow-border)] transition-shadow",
+        dragging && "opacity-70",
+        dropTarget && "ring-2 ring-foreground/45",
+      )}
+      style={{ backgroundColor: note.color, color: ink, "--note-bg": note.color } as CSSProperties}
     >
       <header
-        className="group/bar relative z-[2] flex h-11 shrink-0 cursor-grab touch-none items-center gap-1 border-b border-current/15 px-1 active:cursor-grabbing"
+        className="group/bar relative z-[2] flex h-11 shrink-0 cursor-grab touch-none items-center gap-1 border-b border-current/15 px-1.5 active:cursor-grabbing"
         onPointerDown={drag}
       >
-        <span className="min-w-0 grow truncate px-1.5 text-xs font-semibold opacity-90">{noteTitle(note)}</span>
+        <input
+          type="text"
+          aria-label="Note title"
+          placeholder="Untitled"
+          disabled={drawing}
+          value={note.title ?? ""}
+          className={cn(
+            "min-w-0 grow bg-transparent px-1.5 text-sm font-semibold leading-snug outline-none placeholder:text-current placeholder:opacity-60",
+            drawing && "pointer-events-none",
+          )}
+          style={{ color: ink }}
+          onChange={(e) => onUpdate({ title: e.target.value })}
+          onPointerDown={(e) => e.stopPropagation()}
+        />
+        {onCollapse ? (
+          <button
+            type="button"
+            data-no-drag
+            aria-label="Collapse note"
+            className="flex size-10 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
+            style={{ color: ink }}
+            onClick={onCollapse}
+          >
+            <ChevronUp className="size-4" />
+          </button>
+        ) : null}
         <NoteTools
           ink={ink}
           color={note.color}
@@ -259,12 +608,13 @@ function BoardNote({
           color={ink}
           active={drawing}
           onChange={(inkStrokes) => onUpdate({ ink: inkStrokes })}
+          onDone={onDoneDraw}
         />
         <NotePhotos
           photos={note.photos ?? []}
           onRemove={(id) => onUpdate({ photos: (note.photos ?? []).filter((p) => p.id !== id) })}
         />
-        <NoteEditor note={note} ink={ink} drawing={drawing} onUpdate={onUpdate} />
+        <NoteEditor note={note} ink={ink} hideTitle drawing={drawing} onUpdate={onUpdate} />
       </div>
       <NoteFormat
         ink={ink}

@@ -9,6 +9,7 @@ import { normalizeMarkets, regionOf } from "@/lib/core/region";
 import { YAHOO_CORE_TAPE } from "@/lib/finance/yahoo";
 import { isPseScreen, isYahooScreen } from "@/lib/finance/screener";
 import { deskMarket, resolveIndexPair, unionYahooSymbols } from "@/lib/finance/desk-market";
+import { parseFxPair } from "@/lib/finance/market-board";
 import { writeLocal } from "@/lib/state/quota";
 
 const MARKET_SNAP = "atrium.markets.snap";
@@ -40,7 +41,19 @@ export function useMarkets() {
   const baseIndex = useAtrium((s) => s.marketPrefs.baseIndex);
   const boardQuery = useAtrium((s) => s.boardQuery);
   const searching = boardQuery.trim().length > 0;
-  const ids = watch.filter((w) => w.kind === "crypto").map((w) => w.symbol);
+  const ids = watch
+    .filter((w) => w.kind === "crypto" && !/-USD[T]?$/i.test(w.symbol))
+    .map((w) => w.symbol);
+  const fxPairs = [
+    ...new Set([
+      ...watch.filter((w) => w.kind === "fx").map((w) => w.symbol),
+      ...(tab === "fx" && quoteCcy !== "PHP" && quoteCcy !== "USD"
+        ? (["USD", "EUR", "GBP", "JPY", "CNY", "PHP", "SGD", "HKD", "KRW", "AUD", "CAD", "CHF"] as const)
+            .filter((base) => base !== quoteCcy)
+            .map((base) => `${base}${quoteCcy}`)
+        : []),
+    ]),
+  ];
   const marketIds = normalizeMarkets(profile.markets, profile.region);
   const books = marketIds.map((id) => deskMarket(id));
   const hasPse = books.some((m) => m.pseHome);
@@ -56,7 +69,14 @@ export function useMarkets() {
           pair.base,
           pair.peer,
           ...watch
-            .filter((w) => w.kind === "global" || w.kind === "cmdty" || /[.^]/.test(w.symbol))
+            .filter(
+              (w) =>
+                w.kind === "global" ||
+                w.kind === "cmdty" ||
+                (w.kind === "crypto" && /-USD[T]?$/i.test(w.symbol)) ||
+                (w.kind === "fx" && w.symbol.includes("=") && !parseFxPair(w.symbol)) ||
+                /[.^]/.test(w.symbol),
+            )
             .map((w) => w.symbol),
           ...(tab === "global" || searching
             ? WATCH_CATALOG.filter((w) => w.kind === "global").map((w) => w.symbol)
@@ -92,10 +112,10 @@ export function useMarkets() {
       tab === "all" ||
       watch.some((w) => w.kind === "crypto"));
   return useQuery({
-    queryKey: ["markets", ids, quoteCcy, yahoo, wantPse, wantCrypto, wantHome, screener, yahooRegion, foreignIds],
+    queryKey: ["markets", ids, quoteCcy, yahoo, fxPairs, wantPse, wantCrypto, wantHome, screener, yahooRegion, foreignIds],
     queryFn: async () => {
       const data = await fetchMarkets({
-        data: { ids, vs: VS_PARAM[quoteCcy], yahoo, wantPse, wantCrypto, wantHome, screener, yahooRegion, desk: deskId, desks: foreignIds.length ? foreignIds : [deskId] },
+        data: { ids, vs: VS_PARAM[quoteCcy], yahoo, fxPairs, wantPse, wantCrypto, wantHome, screener, yahooRegion, desk: deskId, desks: foreignIds.length ? foreignIds : [deskId] },
       });
       writeSnap(MARKET_SNAP, { ids, quoteCcy, data });
       if (data.quotes) rememberTape(data.quotes);

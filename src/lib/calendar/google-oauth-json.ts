@@ -25,3 +25,31 @@ export function parseGoogleOAuthJson(raw: string): { clientId: string; clientSec
   }
   return { clientId, clientSecret };
 }
+
+export type AutoDetectOAuthResult = {
+  found: boolean;
+  fileName?: string;
+  clientId?: string;
+};
+
+/**
+ * Scan Atrium's folder, ~/.atrium/, and Downloads for a Google Cloud Desktop OAuth JSON
+ * (`google-oauth.json` or `client_secret_*.json`) and import it securely into the local backend.
+ */
+export async function autoDetectGoogleOAuthJson(): Promise<AutoDetectOAuthResult> {
+  const tauri = typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
+  if (tauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<AutoDetectOAuthResult>("cal_oauth_autodetect");
+  }
+  if (
+    typeof window !== "undefined" &&
+    (window.location.protocol === "http:" || window.location.protocol === "https:") &&
+    (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
+  ) {
+    const res = await fetch("/__atrium_gcal/autodetect", { method: "POST" });
+    if (!res.ok) return { found: false };
+    return (await res.json().catch(() => ({ found: false }))) as AutoDetectOAuthResult;
+  }
+  return { found: false };
+}

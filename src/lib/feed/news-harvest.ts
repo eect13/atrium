@@ -99,8 +99,8 @@ async function loadHarvest(item: {
   }
   let pulled = await pull(urls);
   let related = prepRelated(pulled.stories, item);
-  // Dated Google RSS can return 0 for any ticker. One undated retry covers the whole book.
-  if (related.length === 0) {
+  // Dated Google RSS can return 0 or only 1–2 hits for quieter tickers. An undated retry fills older history.
+  if (related.length < 3) {
     const wide = await pull([undatedRelatedNewsUrl(item)]);
     pulled = {
       stories: [...pulled.stories, ...wide.stories],
@@ -156,4 +156,51 @@ export async function fetchRelatedStories({
   data: { label: string; symbol: string; name?: string; kind: string };
 }) {
   return harvestRelatedStories(data);
+}
+
+/**
+ * Fast widget/briefing loader for watched tickers: 1 undated query per ticker so we get the latest
+ * headlines available even if the stock has been quiet for weeks or months, sorted newest-first.
+ */
+export async function fetchWatchHeadlines(
+  items: { label: string; symbol: string; name?: string; kind: string }[],
+  opts?: { limit?: number; pull?: StoryPull },
+): Promise<{ stories: (RelatedStory & { ticker: string })[]; missed: string[] }> {
+  const sample = items.slice(0, 5);
+  const limit = opts?.limit ?? 8;
+  if (!sample.length) return { stories: [], missed: [] };
+  const pull = opts?.pull ?? pullStories;
+  const rows: (RelatedStory & { ticker: string })[] = [];
+  const missed: string[] = [];
+  const batchSize = 3;
+
+  for (let i = 0; i < sample.length; i += batchSize) {
+    const chunk = sample.slice(i, i + batchSize);
+    const results = await Promise.all(
+      chunk.map(async (item) => {
+        const hit = await pull([undatedRelatedNewsUrl(item)]);
+        const picked = prepRelated(hit.stories, item);
+        return {
+          ticker: item.label,
+          picked: picked.slice(0, 4).map((s) => ({ ...s, ticker: item.label })),
+          missed: hit.missed,
+        };
+      }),
+    );
+    for (const r of results) {
+      rows.push(...r.picked);
+      missed.push(...r.missed);
+    }
+    if (i + batchSize < sample.length) await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+
+  const seen = new Set<string>();
+  const deduped: (RelatedStory & { ticker: string })[] = [];
+  for (const s of rows.toSorted((a, b) => (Date.parse(b.date || "") || 0) - (Date.parse(a.date || "") || 0))) {
+    if (!s.link || seen.has(s.link)) continue;
+    seen.add(s.link);
+    deduped.push(s);
+    if (deduped.length >= limit) break;
+  }
+  return { stories: deduped, missed: [...new Set(missed)] };
 }

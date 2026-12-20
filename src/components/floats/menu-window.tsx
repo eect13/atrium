@@ -70,7 +70,7 @@ export function MenuWindow() {
       el.style.maxHeight = "";
       const natural = { w: el.offsetWidth * s, h: el.scrollHeight * s };
       const work = { x: mon.workArea.position.x, y: mon.workArea.position.y, w: mon.workArea.size.width, h: mon.workArea.size.height };
-      const p = placeMenu(c.anchor, natural, work, s, PAD * s);
+      const p = placeMenu(c.anchor, natural, work, s, PAD * s, Boolean(c.fromPoint));
       el.style.maxHeight = `${Math.floor(p.h / s - 2 * PAD)}px`;
       await me.setIgnoreCursorEvents(false).catch(() => undefined);
       await me.setSize(new PhysicalSize(p.w, p.h));
@@ -103,7 +103,7 @@ export function MenuWindow() {
           const it = m.items[i];
           if (!it || it.separator) return;
           void import("@tauri-apps/api/event").then(({ emitTo }) => emitTo(m.owner, MENU_EV.pick, { seq: m.seq, index: i }));
-          if (it.checked === undefined) void close(true);
+          if (it.checked === undefined || it.radio) void close(true);
         }}
       />
     </div>

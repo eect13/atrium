@@ -45,7 +45,7 @@ export function FinanceView() {
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border/50 pb-3">
         <div className="min-w-0">
           <h2 className="font-display text-xl font-medium tracking-tight sm:text-2xl">
             {shown === "markets"
@@ -54,12 +54,12 @@ export function FinanceView() {
                 ? "Options"
                 : booksName}
           </h2>
-          <p className="hidden text-xs text-muted-foreground sm:block">
+          <p className="hidden font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground sm:block">
             {shown === "markets"
-              ? "Watcher, tape, converter — all on this device."
+              ? "Watcher · tape · converter"
               : shown === "options"
-                ? "Cash tabs, board, backup — all on this device."
-                : "Register, wallet, backup — all on this device."}
+                ? "Cash tabs · board · backup"
+                : "Register · wallet · backup"}
           </p>
         </div>
         <div className="grow" />

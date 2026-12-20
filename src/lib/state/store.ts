@@ -15,6 +15,7 @@ import {
   writeBooksSnap,
 } from "../finance/books";
 import { arrangeNoteBox, isNarrow, normalizeWinBox, packNoteSeat, placeWindow, restoreBox, type DeskBox } from "../desktop/desk";
+import { defaultWidgetSize } from "../desktop/desk-snap";
 import { deskZone, fromManila, isAllDayEvent, manilaParts, NOTE_COLORS, setDeskZone, staleTagline, uid } from "../core/format";
 import { isBirthdayCal, preferGoogleRules } from "../calendar/google-cal";
 import { normalizeSort, normalizeTab } from "../finance/market-board";
@@ -41,7 +42,7 @@ import type {
 import { applyDeskProfile, DEFAULT_REGION, normalizeMarkets, regionOf } from "../core/region";
 import { isQuotaError, reportStorageQuota } from "./quota";
 import { normalizeScreen, normalizeScreenCap, normalizeScreenPe, normalizeScreenVol, normalizeScreenYld } from "../finance/screener";
-import { DEFAULT_DASH, DASH_SPAN_N, normalizeDash, normalizeDashSpan, type DashCard } from "./dash";
+import { DASH_LAYOUT_VER, DEFAULT_DASH, DASH_ROWS_N, DASH_SPAN_N, migrateDashLayout, normalizeDash, normalizeDashRow, normalizeDashSpan, type DashCard } from "./dash";
 import { normalizeCalViews, type CalView } from "../calendar/cal-view";
 import { asNewsTag, keepNewsChip } from "../feed/headline";
 import { safeLaunchView } from "../core/view-crash";
@@ -178,6 +179,8 @@ type Data = {
   dashOrder: DashCard[];
   dashLocked: boolean;
   dashSpan: Partial<Record<DashCard, number>>;
+  dashRow: Partial<Record<DashCard, 1 | 2>>;
+  dashLayoutVer: number;
   /** Per-widget options (Card 161): helper copy off by default. */
   dashPrefs: DashPrefs;
   /** @deprecated Pre-Card 128 peek mode; superseded by `calViews`. Kept for persisted back-compat. */
@@ -219,6 +222,7 @@ type State = Data & {
   toggleGcal: (id: string) => void;
   addNote: (n: StickyNote) => void;
   updateNote: (id: string, patch: Partial<StickyNote>) => void;
+  reorderNotes: (ids: string[]) => void;
   removeNote: (id: string) => void;
   pinNote: (id: string) => void;
   unpinNote: (id: string) => void;
@@ -254,6 +258,7 @@ type State = Data & {
   setDashOrder: (order: DashCard[]) => void;
   setDashLocked: (v: boolean) => void;
   setDashSpan: (id: DashCard, n: number) => void;
+  setDashRow: (id: DashCard, rows: 1 | 2) => void;
   resetDash: () => void;
   setCalPeek: (v: "auto" | "month" | "week") => void;
   setCalView: (widgetId: string, v: CalView) => void;
@@ -317,12 +322,7 @@ function asBooksName(books: Books | undefined, profileName: string): Books | und
 }
 
 function windowSize(kind: WidgetKind) {
-  if (kind === "calendar") return { w: 460, h: 580 };
-  if (kind === "news") return { w: 360, h: 240 };
-  if (kind === "weather") return { w: 320, h: 360 };
-  if (kind === "finance") return { w: 340, h: 280 };
-  if (kind === "clock") return { w: 300, h: 280 };
-  return { w: 300, h: 240 };
+  return defaultWidgetSize(kind);
 }
 
 function boxesNow(s: Pick<Data, "winBox" | "winBoxSm">) {
@@ -404,6 +404,8 @@ function blankDesk(): Data {
     dashOrder: [...DEFAULT_DASH],
     dashLocked: true,
     dashSpan: {},
+    dashRow: {},
+    dashLayoutVer: DASH_LAYOUT_VER,
     dashPrefs: { widgets: {} },
     calPeek: "auto",
     calViews: {},
@@ -622,6 +624,18 @@ export const useAtrium = create<State>()(
             return next;
           }),
         })),
+      reorderNotes: (ids) =>
+        set((s) => {
+          const rank = new Map(ids.map((id, i) => [id, i]));
+          let changed = false;
+          const notes = s.notes.map((n) => {
+            const idx = rank.get(n.id);
+            if (idx == null || (n.y === idx * 10 && n.x === 0)) return n;
+            changed = true;
+            return { ...n, y: idx * 10, x: 0 };
+          });
+          return changed ? { notes } : s;
+        }),
       removeNote: (id) => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })),
       pinNote: (id) =>
         set((s) => {
@@ -930,7 +944,14 @@ export const useAtrium = create<State>()(
           else next[id] = n;
           return { dashSpan: next };
         }),
-      resetDash: () => set({ dashOrder: [...DEFAULT_DASH], dashSpan: {} }),
+      setDashRow: (id, rows) =>
+        set((s) => {
+          const next = { ...s.dashRow };
+          if (rows === DASH_ROWS_N[id]) delete next[id];
+          else next[id] = rows;
+          return { dashRow: next };
+        }),
+      resetDash: () => set({ dashOrder: [...DEFAULT_DASH], dashSpan: {}, dashRow: {} }),
       setWidgetOpt: (id, key, on) =>
         set((s) => ({ dashPrefs: { ...s.dashPrefs, widgets: { ...s.dashPrefs.widgets, [id]: { ...(s.dashPrefs.widgets[id] ?? {}), [key]: on } } } })),
       unlockAllWindows: () => set((s) => ({ windows: s.windows.map((w) => (w.locked ? { ...w, locked: false } : w)) })),
@@ -1186,6 +1207,7 @@ export const useAtrium = create<State>()(
             ...p,
             dashLocked: p.dashLocked !== false,
             dashSpan: normalizeDashSpan(p.dashSpan),
+            dashRow: normalizeDashRow((p as { dashRow?: unknown }).dashRow),
             calPeek: p.calPeek === "month" || p.calPeek === "week" || p.calPeek === "auto" ? p.calPeek : "auto",
             newsQuery: typeof p.newsQuery === "string" ? p.newsQuery : "",
             newsTag: keepNewsChip(typeof p.newsTag === "string" ? p.newsTag : "All"),
@@ -1292,6 +1314,8 @@ export const useAtrium = create<State>()(
         dashOrder: s.dashOrder,
         dashLocked: s.dashLocked,
         dashSpan: s.dashSpan,
+        dashRow: s.dashRow,
+        dashLayoutVer: s.dashLayoutVer,
         dashPrefs: s.dashPrefs,
         calPeek: s.calPeek,
         calViews: s.calViews,
@@ -1323,6 +1347,12 @@ export const useAtrium = create<State>()(
         const sparkRaw = (prefs as { sparkRange?: string } | undefined)?.sparkRange ?? "";
         const profile = asProfile(p.profile, current.profile);
         const booksRaw = asBooksName(p.books ?? current.books, profile.name);
+        const dashLayout = migrateDashLayout(
+          p.dashOrder ?? current.dashOrder,
+          p.dashSpan ?? current.dashSpan,
+          (p as { dashRow?: unknown }).dashRow ?? (current as Data).dashRow,
+          (p as { dashLayoutVer?: unknown }).dashLayoutVer,
+        );
         return {
           ...current,
           ...(landingFeedPane((persisted as { view?: unknown } | null)?.view) ? { feedPane: "topics" as const } : {}),
@@ -1338,11 +1368,13 @@ export const useAtrium = create<State>()(
           eventCats: normalizeEventCats(p.eventCats ?? (current as Data).eventCats),
           events: normalizeEvents(p.events, current.events),
           profile,
-          windows: (p.windows ?? current.windows).map((w) => ({
-            ...w,
-            w: w.w ?? 300,
-            h: w.h ?? 240,
-          })),
+          windows: (p.windows ?? current.windows)
+            .filter((w) => w.kind !== "agenda")
+            .map((w) => ({
+              ...w,
+              w: w.w ?? 300,
+              h: w.h ?? 240,
+            })),
           winBox: normalizeWinBox(p.winBox ?? current.winBox),
           winBoxSm: normalizeWinBox(p.winBoxSm ?? current.winBoxSm),
           notes: (p.notes ?? current.notes).map((n) => ({
@@ -1363,9 +1395,11 @@ export const useAtrium = create<State>()(
             ? ((p.quoteCcy as QuoteCcy) ?? "PHP")
             : current.quoteCcy,
           railCollapsed: Boolean(p.railCollapsed ?? current.railCollapsed),
-          dashOrder: normalizeDash(p.dashOrder ?? current.dashOrder),
+          dashOrder: dashLayout.order,
           dashLocked: (p.dashLocked ?? current.dashLocked) !== false,
-          dashSpan: normalizeDashSpan(p.dashSpan ?? current.dashSpan),
+          dashSpan: dashLayout.span,
+          dashRow: dashLayout.row,
+          dashLayoutVer: dashLayout.ver,
           dashPrefs: normalizeDashPrefs((p as { dashPrefs?: unknown }).dashPrefs ?? (current as Data).dashPrefs),
           calPeek: ((p.calPeek ?? current.calPeek) === "month" || (p.calPeek ?? current.calPeek) === "week" || (p.calPeek ?? current.calPeek) === "auto") ? (p.calPeek ?? current.calPeek) as "auto" | "month" | "week" : "auto",
           calViews: normalizeCalViews((p as { calViews?: unknown }).calViews ?? (current as Data).calViews),

@@ -96,7 +96,7 @@ test("wiring: every float surface and native call is gated", () => {
   assert.doesNotMatch(src("components/calendar/calendar-toolbar.tsx"), /label: "Float"/);
   assert.match(src("components/options/options-view.tsx"), /\{floats \? \(\s*<Card id="opt-desk"/);
   assert.match(src("components/notes/notes-view.tsx"), /onPin=\{floats \? \(\) => pinNote\(n\.id\) : undefined\}/);
-  for (const f of ["components/floats/desk-chrome.tsx", "components/shell/atrium-app.tsx", "components/options/options-view.tsx", "components/notes/notes-view.tsx", "components/shell/dashboard-view.tsx"])
+  for (const f of ["components/floats/desk-chrome.tsx", "components/shell/atrium-app.tsx", "components/options/options-view.tsx", "components/notes/notes-view.tsx", "lib/state/widget-menu.ts"])
     assert.match(src(f), /const floats = useFloatsAllowed\(\);/, `${f} uses the hydration-safe hook`);
   // Card 222 (Critic 221 R1): the hook now also subscribes to the lg width on the website; still hydration-safe (server = true).
   assert.match(src("lib/core/use-platform.ts"), /useSyncExternalStore\(subFloatWidth, floatsNow, \(\) => true\)[\s\S]*if \(!floatsAllowed\(\)\) return false;/);

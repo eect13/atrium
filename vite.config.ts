@@ -1,8 +1,76 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { defineConfig, type Plugin } from "vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { publicHttpUrl } from "./src/lib/core/http.ts";
+import { handleLocalGcal } from "./scripts/local-gcal-oauth.mjs";
+
+const PROXY_CAP = 1_500_000;
+
+async function handleLocalProxy(req: IncomingMessage, res: ServerResponse, next: () => void) {
+  const urlStr = req.url ?? "";
+  if (!urlStr.startsWith("/__atrium_proxy")) return next();
+  if (req.method !== "GET") {
+    res.statusCode = 405;
+    res.end("Method not allowed");
+    return;
+  }
+  const u = new URL(urlStr, "http://127.0.0.1");
+  const target = publicHttpUrl(u.searchParams.get("url") ?? "");
+  if (!target) {
+    res.statusCode = 400;
+    res.end("Invalid proxy URL");
+    return;
+  }
+  try {
+    const upstream = await fetch(target, {
+      headers: {
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
+        accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
+      },
+      signal: AbortSignal.timeout(12_000),
+      redirect: "follow",
+    });
+    const text = await upstream.text();
+    if (text.length > PROXY_CAP) {
+      res.statusCode = 502;
+      res.end("Response too large");
+      return;
+    }
+    res.statusCode = upstream.status;
+    res.setHeader("content-type", upstream.headers.get("content-type") ?? "text/plain; charset=utf-8");
+    const ra = upstream.headers.get("retry-after");
+    if (ra) res.setHeader("retry-after", ra);
+    res.setHeader("cache-control", "no-store");
+    res.end(text);
+  } catch (err) {
+    res.statusCode = 502;
+    res.end(err instanceof Error ? err.message : "Upstream request failed");
+  }
+}
+
+function atriumLocalProxy(): Plugin {
+  return {
+    name: "atrium-local-proxy",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => void handleLocalGcal(req, res, next));
+      server.middlewares.use((req, res, next) => void handleLocalProxy(req, res, next));
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const url = (req.url ?? "").split("?")[0] ?? "";
+        if (url === "" || url === "/" || url.endsWith(".html")) {
+          res.setHeader("cache-control", "no-store, must-revalidate");
+        }
+        next();
+      });
+      server.middlewares.use((req, res, next) => void handleLocalGcal(req, res, next));
+      server.middlewares.use((req, res, next) => void handleLocalProxy(req, res, next));
+    },
+  };
+}
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 
@@ -33,7 +101,7 @@ export default defineConfig({
   worker: {
     format: "es",
   },
-  plugins: [tailwindcss(), viteReact()],
+  plugins: [atriumLocalProxy(), tailwindcss(), viteReact()],
   build: {
     outDir: join(projectRoot, "dist"),
     emptyOutDir: true,

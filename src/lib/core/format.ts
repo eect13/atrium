@@ -435,7 +435,18 @@ const ZERO_DECIMAL = new Set(["JPY", "KRW", "VND", "IDR", "CLP", "HUF", "ISK"]);
 /** Market quote that keeps cents for FX and drops them for large notionals. */
 export function moneyQuote(n: number, ccy = "PHP") {
   const abs = Math.abs(Number(n));
-  const digits = ZERO_DECIMAL.has(ccy) ? 0 : abs >= 100_000 ? 0 : abs >= 1 ? 2 : 4;
+  const digits =
+    ZERO_DECIMAL.has(ccy) && abs >= 1
+      ? 0
+      : abs >= 100_000
+        ? 0
+        : abs >= 1
+          ? 2
+          : abs >= 0.01
+            ? 4
+            : abs >= 0.0001
+              ? 6
+              : 8;
   const num = Number(n).toLocaleString("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,

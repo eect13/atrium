@@ -9,12 +9,31 @@ test("widget options: helper text is off by default; stored picks win; junk is d
   assert.equal(WIDGET_DEFAULTS.clock.shared, false);
   assert.equal(widgetOpts(undefined, "calendar").upNext, true);
   assert.equal(widgetOpts({ widgets: { clock: { helper: true } } }, "clock").helper, true);
-  assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { helper: "yes", seconds: false }, calendar: { mode: "week" }, finance: { watchNews: true }, bogus: { a: true } } }), {
-    widgets: { clock: { seconds: false }, calendar: { mode: "week" }, finance: { watchNews: true } },
+  assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { helper: "yes", seconds: false }, calendar: { mode: "week" }, finance: { mode: "both", watchNews: true }, bogus: { a: true } } }), {
+    widgets: { clock: { seconds: false }, calendar: { mode: "week" }, finance: { mode: "both", watchNews: true } },
   });
-  assert.deepEqual(normalizeDashPrefs({ widgets: { calendar: { mode: "year" } } }), { widgets: {} });
+  assert.deepEqual(normalizeDashPrefs({ widgets: { calendar: { mode: "year" }, finance: { mode: "bad" } } }), { widgets: {} });
   assert.equal(widgetOpts(undefined, "calendar").mode, "auto");
+  assert.equal(widgetOpts(undefined, "calendar").showSchedule, true);
+  assert.equal(widgetOpts(undefined, "clock").clockOnly, false);
+  assert.equal(widgetOpts(undefined, "clock").align, "auto");
+  assert.deepEqual(
+    normalizeDashPrefs({ widgets: { clock: { align: "center", clockOnly: true }, calendar: { showSchedule: false }, news: { align: "nope" } } }),
+    { widgets: { clock: { align: "center", clockOnly: true }, calendar: { showSchedule: false } } },
+  );
+  assert.equal(widgetOpts(undefined, "finance").mode, "overview");
+  assert.equal(widgetOpts({ widgets: { finance: { watchNews: true } } }, "finance").mode, "both");
   assert.equal(widgetOpts(undefined, "finance").watchNews, false);
+  assert.equal(widgetOpts(undefined, "weather").hourly, true);
+  assert.equal(widgetOpts(undefined, "weather").tempUnit, "c");
+  assert.deepEqual(normalizeDashPrefs({ widgets: { weather: { tempUnit: "f" } } }), { widgets: { weather: { tempUnit: "f" } } });
+  assert.equal(widgetOpts(undefined, "notes").snippets, true);
+  assert.equal(widgetOpts(undefined, "quote").attribution, true);
+  assert.equal(widgetOpts(undefined, "news").categories, true);
+  assert.deepEqual(
+    normalizeDashPrefs({ widgets: { weather: { hourly: false, forecast: "no" }, quote: { attribution: false } } }),
+    { widgets: { weather: { hourly: false }, quote: { attribution: false } } },
+  );
   assert.deepEqual(normalizeDashPrefs(null), { widgets: {} });
 });
 

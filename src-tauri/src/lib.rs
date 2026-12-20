@@ -137,6 +137,7 @@ pub fn run() {
             net::open_url,
             gcal::cal_oauth_start,
             gcal::cal_oauth_cancel,
+            gcal::cal_oauth_autodetect,
             gcal::cal_gcal_status,
             gcal::cal_gcal_request,
             gcal::cal_gcal_disconnect,

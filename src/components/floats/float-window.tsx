@@ -1,12 +1,22 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Lock } from "lucide-react";
 import { clampDesk, clampSize, keyBox, resizeFrom, snapDesk, type ResizeCorner, type ResizeEdge } from "@/lib/desktop/desk";
+import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
 import { inkOnPaper } from "@/lib/core/format";
 import { cn } from "@/lib/core/utils";
 import { mergeGroups, type MenuGroups } from "@/lib/core/menu-groups";
 import { TitleBar, type TitleAction } from "@/components/floats/widget-shell";
+import { WidgetBarControls } from "@/components/floats/widget-bar-controls";
+import { WeatherCardWash } from "@/components/weather/weather-panel";
 import { useViewRows } from "@/lib/state/widget-menu";
+import { refreshWidgetData, widgetHasRefresh } from "@/lib/state/widget-refresh";
+import { cardAlpha } from "@/lib/desktop/desk-snap";
+import { widgetLook } from "@/lib/state/widget-prefs";
+import { useAtrium } from "@/lib/state/store";
+import type { WidgetKind } from "@/lib/core/types";
 
 export { clampDesk, fitBox, placeWindow } from "@/lib/desktop/desk";
 
@@ -59,9 +69,12 @@ export function FloatWindow({
   w,
   h,
   title,
-  minW = 220,
-  minH = 140,
+  minW = 180,
+  minH = 160,
   paper,
+  ghost = false,
+  locked = false,
+  frame = false,
   actions,
   overlay,
   viewKind,
@@ -81,12 +94,15 @@ export function FloatWindow({
   minW?: number;
   minH?: number;
   paper?: string;
+  ghost?: boolean;
+  locked?: boolean;
+  frame?: boolean;
   /** Card 219: title-bar actions (priority/steps apply; no inline bypass). */
   actions?: TitleAction[];
   /** Popover anchors that ride with the window (note Colour… / Delete confirm). */
   overlay?: ReactNode;
-  /** Card 218 F2: widget kind whose view switches join this ⋯ (same as the native float). */
-  viewKind?: string;
+  /** Card 218 F2: widget kind whose shared create/view/go menu joins this ⋯ (strict parity with Dashboard & native float). */
+  viewKind?: WidgetKind;
   /** Card 216: feature ⋯ groups (view options, Open in Atrium…); Close is appended last. */
   menu?: MenuGroups;
   onMove: (x: number, y: number) => void;
@@ -97,7 +113,10 @@ export function FloatWindow({
 }) {
   const articleRef = useRef<HTMLElement>(null);
   const dragAcRef = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
   const viewRows = useViewRows(viewKind ?? "");
+  const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
+  const [ctxPt, setCtxPt] = useState<ContextPoint | null>(null);
   const dragging = useRef(false);
   const live = useRef({ x, y, w, h });
   if (!dragging.current) live.current = { x, y, w, h };
@@ -105,7 +124,7 @@ export function FloatWindow({
   useEffect(() => () => dragAcRef.current?.abort(), []);
 
   function drag(e: React.PointerEvent, kind: "move" | Handle) {
-    if (e.button !== 0) return;
+    if (locked || e.button !== 0) return;
     if (e.cancelable) e.preventDefault();
     onRaise();
     dragging.current = true;
@@ -178,14 +197,21 @@ export function FloatWindow({
 
   const geom = live.current;
   const ink = paper ? inkOnPaper(paper) : undefined;
+  const widgetOverlay = !paper;
 
   return (
     <article
       ref={articleRef}
       aria-label={title}
+      data-ghost={ghost ? "" : undefined}
       className={cn(
-        "group absolute flex flex-col overflow-hidden rounded-xl shadow-[var(--shadow-float)]",
-        paper ? "" : "bg-card text-card-foreground",
+        "widget-reveal group group/w @container absolute flex flex-col overflow-hidden rounded-[18px]",
+        paper
+          ? "shadow-[var(--shadow-float)] ring-1 ring-black/15"
+          : ghost
+            ? "widget-ghost text-card-foreground hover:ring-1 hover:ring-border/40"
+            : "widget-glass text-card-foreground",
+        !paper && !ghost && frame && "ring-1 ring-foreground/20",
       )}
       style={{
         left: geom.x,
@@ -193,30 +219,46 @@ export function FloatWindow({
         width: geom.w,
         height: geom.h,
         zIndex: z,
-        backgroundColor: paper || undefined,
+        background: paper || (ghost ? undefined : deskOpacity < 100 ? cardAlpha(deskOpacity) : undefined),
         color: ink,
-      }}
+        ...(paper ? { "--note-bg": paper } : {}),
+      } as CSSProperties}
+      data-locked={locked ? "" : undefined}
       onPointerDown={onRaise}
+      onContextMenu={(e) => {
+        if (!shouldOpenContextMenu(e)) return;
+        e.preventDefault();
+        setCtxPt({ x: e.clientX, y: e.clientY });
+      }}
     >
+      {viewKind === "weather" && !ghost && !paper ? <WeatherCardWash /> : null}
       {/* Card 216 §6: the shared title bar; the header itself takes Arrow (move) / Shift+Arrow (resize). */}
       <TitleBar
         tabIndex={0}
         aria-label={`${title}: arrows move, Shift+arrows resize`}
+        desk={widgetOverlay}
+        overlay={widgetOverlay}
         className={cn(
-          "group/bar cursor-grab touch-none border-b border-current/15 px-2 pl-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing",
-          paper ? "" : "border-border/40 bg-card",
+          "group/bar touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          !locked && "cursor-grab active:cursor-grabbing",
+          paper ? "border-b border-current/15 px-2 pl-4" : "",
         )}
         title={title}
         titleClassName={paper ? "text-current opacity-80" : undefined}
+        trail={locked ? <Lock aria-hidden className="pointer-events-none size-3 shrink-0 text-muted-foreground opacity-55" /> : null}
+        modeSlot={viewKind ? <WidgetBarControls kind={viewKind} /> : undefined}
         actions={actions}
         menuLabel={`${title} menu`}
+        onRefresh={viewKind && widgetHasRefresh(viewKind) ? () => refreshWidgetData(viewKind, queryClient) : undefined}
+        contextPoint={ctxPt}
+        onContextClose={() => setCtxPt(null)}
         groups={mergeGroups({ view: viewRows }, menu, { close: [{ label: "Close", onSelect: onClose }] })}
         onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest("button,input,label,a,[data-no-drag]")) return;
+          if (locked || (e.target as HTMLElement).closest("button,input,label,a,[data-no-drag]")) return;
           drag(e, "move");
         }}
         onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return;
+          if (locked || e.target !== e.currentTarget) return;
           const next = keyBox(live.current, e.key, e.shiftKey, minW, minH);
           if (!next) return;
           e.preventDefault();
@@ -226,9 +268,9 @@ export function FloatWindow({
           if (next.w !== w || next.h !== h) onResize(next.w, next.h);
         }}
       />
-      <div className="scroll-auto min-h-0 flex-1 bg-inherit px-4 py-3">{children}</div>
+      <div className={cn("scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col px-3.5 pb-3.5", paper ? "pt-3" : "pt-0.5")}>{children}</div>
       {overlay}
-      <ResizeHandles onCorner={(e, corner) => drag(e, corner)} />
+      {!locked ? <ResizeHandles onCorner={(e, corner) => drag(e, corner)} /> : null}
     </article>
   );
 }

@@ -101,6 +101,26 @@ export const FINANCE_GLOSSARY: Record<string, { title: string; meaning: string; 
     meaning: "PSEi weights companies by publicly tradable shares (free float), not total shares. MTAR is the minimum turnover liquidity rule for index membership.",
     howToRead: "Higher index weight means bigger impact during index rebalances and foreign fund flows.",
   },
+  Inverse: {
+    title: "Inverse Exchange Rate",
+    meaning: "How many units of the base currency equal 1 unit of the quote currency (1 ÷ spot rate).",
+    howToRead: "Useful when converting in the opposite direction — e.g. CNY/PHP shows pesos per yuan while the inverse shows yuan per peso.",
+  },
+  Spot: {
+    title: "Spot Exchange Rate",
+    meaning: "Current indicative mid-market conversion rate between the base and quote currency.",
+    howToRead: "Bank/remittance spreads typically sit slightly above or below the mid-market spot rate.",
+  },
+  Range24h: {
+    title: "24-Hour High–Low Range",
+    meaning: "Where the current price sits between its lowest (0%) and highest (100%) print over the past 24 hours.",
+    howToRead: "Crypto trades 24/7, so this bar shows intraday volatility relative to the last day.",
+  },
+  Mcap: {
+    title: "Market Capitalization",
+    meaning: "Total market value of all circulating supply (price × circulating supply).",
+    howToRead: "Larger caps tend to be more liquid and less volatile than smaller-cap tokens.",
+  },
 };
 
 export function glossaryFor(label: string) {

@@ -5,7 +5,6 @@
  */
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
-import { isTauri } from "../core/http.ts";
 import { features } from "../core/features.ts";
 import { uid } from "../core/format.ts";
 import { isQuotaError, reportStorageQuota } from "../state/quota.ts";
@@ -143,11 +142,6 @@ export function hasGoogleClientConfig(): boolean {
 
 export async function refreshStatus(): Promise<ConnStatus> {
   if (!features.googleCalendar) return { state: "disconnected" };
-  if (!isTauri()) {
-    const s: ConnStatus = { state: "disconnected", configured: false };
-    set({ status: s });
-    return s;
-  }
   let s: ConnStatus;
   try {
     s = await nativeGcalStatus();
@@ -283,7 +277,7 @@ let syncing: Promise<void> | null = null;
 
 /** Flush queued writes, refresh the calendar list, pull every shown calendar. */
 export function syncNow(): Promise<void> {
-  if (!features.googleCalendar || !isTauri()) return Promise.resolve();
+  if (!features.googleCalendar) return Promise.resolve();
   if (syncing) return syncing;
   syncing = (async () => {
     set({ syncing: true });
@@ -387,7 +381,7 @@ export async function resolveGoogleInstanceId(
   masterRemoteId: string,
   occStart: string,
 ): Promise<string | null> {
-  if (!features.googleCalendar || !isTauri()) return null;
+  if (!features.googleCalendar) return null;
   return source().findInstanceId(calendarId, masterRemoteId, occStart);
 }
 

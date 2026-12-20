@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clearHarvestCache, harvestRelatedStories, type StoryPull } from "./news-harvest.ts";
-import type { RelatedStory } from "./news.ts";
+import { clearHarvestCache, fetchWatchHeadlines, harvestRelatedStories, type StoryPull } from "./news-harvest.ts";
+import { isRelatedStory, issuerSearchQuery, newsDeskId, type RelatedStory } from "./news.ts";
 
 function story(title: string, src = "Reuters"): RelatedStory {
   return {
@@ -125,4 +125,62 @@ test("empty dated harvest retries an undated related pull", async () => {
   assert.ok(urls.some((u) => !decodeURIComponent(u).includes("after:")));
   assert.ok(desk.facts.length + desk.rumors.length + desk.earlier.length > 0);
   clearHarvestCache();
+});
+
+test("fetchWatchHeadlines pulls undated latest news per ticker, keeps older desk stories, and reports missed", async () => {
+  const pullOk: StoryPull = async (urls) => {
+    assert.equal(urls.length, 1);
+    assert.ok(!decodeURIComponent(urls[0] ?? "").includes("after:"));
+    return {
+      stories: [
+        {
+          ...story("BDO Unibank profit jumps"),
+          date: "2024-03-01T00:00:00Z",
+        },
+      ],
+      missed: [],
+    };
+  };
+  const ok = await fetchWatchHeadlines(
+    [{ label: "BDO", symbol: "BDO.PS", name: "BDO Unibank", kind: "stock" }],
+    { pull: pullOk },
+  );
+  assert.equal(ok.stories.length, 1);
+  assert.equal(ok.stories[0]?.ticker, "BDO");
+  assert.deepEqual(ok.missed, []);
+
+  const pullMiss: StoryPull = async () => ({ stories: [], missed: ["Google News"] });
+  const fail = await fetchWatchHeadlines(
+    [{ label: "BDO", symbol: "BDO.PS", name: "BDO Unibank", kind: "stock" }],
+    { pull: pullMiss },
+  );
+  assert.equal(fail.stories.length, 0);
+  assert.deepEqual(fail.missed, ["Google News"]);
+});
+
+test("ROCK (Rockwell Land) strictly rejects rock music, NBA Rockets, and non-PH collisions while keeping stock news", async () => {
+  const rock = { label: "ROCK", symbol: "ROCK", name: "Rockwell Land Corporation", kind: "stock" };
+  assert.equal(newsDeskId(rock), "PH");
+  const q = issuerSearchQuery(rock);
+  assert.ok(q.q.includes("Rockwell Land"));
+  assert.ok(!/\bOR ROCK\b/.test(q.q), "never searches bare English word ROCK");
+
+  assert.equal(isRelatedStory({ title: "Rockwell Land net income climbs 18% on residential sales", src: "BusinessWorld" }, rock), true);
+  assert.equal(isRelatedStory({ title: "Houston Rockets rock Lakers in NBA overtime thriller", src: "ESPN" }, rock), false);
+  assert.equal(isRelatedStory({ title: "Classic rock festival announces 2026 band lineup", src: "Rolling Stone" }, rock), false);
+  assert.equal(isRelatedStory({ title: "Rockwell Automation posts quarterly industrial outlook", src: "Reuters" }, rock), false);
+  assert.equal(isRelatedStory({ title: "Norman Rockwell painting fetches record at auction", src: "AP" }, rock), false);
+
+  // fetchWatchHeadlines must never leak off-topic noise when a query returns junk.
+  const junkPull: StoryPull = async () => ({
+    stories: [
+      story("Houston Rockets beat Celtics in NBA thriller", "BusinessWorld"),
+      story("Classic rock music album tops charts", "BusinessWorld"),
+      story("Rockwell Land expands Cebu project", "BusinessWorld"),
+    ],
+    missed: [],
+  });
+  const res = await fetchWatchHeadlines([rock], { pull: junkPull });
+  assert.equal(res.stories.length, 1);
+  assert.match(res.stories[0]!.title, /Rockwell Land/);
 });

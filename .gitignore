@@ -4,10 +4,12 @@ dist
 .DS_Store
 .env
 .env.local
+google-oauth.json
+client_secret*.json
 .node_modules.lock
 
 # Tauri / native build outputs
 src-tauri/target
 src-tauri/gen
-Installers/Windows/*.exe
-Installers/Android/*.apk
+releases/*.exe
+releases/*.apk

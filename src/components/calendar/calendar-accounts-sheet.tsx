@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, ExternalLink, Eye, EyeOff, FileUp, Lock, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Eye, EyeOff, FileUp, FolderSearch, Lock, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { fetchIcsUrl } from "@/lib/feed/feeds";
 import { parseICSAsync } from "@/lib/calendar/parse-ics-async";
 import { useAtrium } from "@/lib/state/store";
 import { calendarColourOf, isWritableRole } from "@/lib/calendar/source";
+import { autoDetectGoogleOAuthJson } from "@/lib/calendar/google-oauth-json";
 import { LEGACY_ICS, maskIcsUrl, type IcsSourceMeta } from "@/lib/calendar/ics-source";
 import {
   addIcsSource,
@@ -120,15 +121,21 @@ export function SyncBanner({ kind, at, pending = 0, onRetry, onSignIn, onAllow }
 }
 
 /** Local-only Google Desktop OAuth Client ID setup (zero Vercel/Postgres server required). */
-function GoogleOAuthSetup({ onReady }: { onReady?: () => void }) {
+function GoogleOAuthSetup({ forceOpen = false, onReady }: { forceOpen?: boolean; onReady?: () => void }) {
   const clientId = useCalAccounts((s) => s.googleClientId);
   const clientSecret = useCalAccounts((s) => s.googleClientSecret);
   const hasBuiltIn = useCalAccounts((s) => Boolean(s.status && "hasBuiltInClient" in s.status && (s.status as { hasBuiltInClient?: boolean }).hasBuiltInClient));
   const configured = hasGoogleClientConfig();
-  const [open, setOpen] = useState(!configured);
+  const [open, setOpen] = useState(!configured || forceOpen);
   const [draftId, setDraftId] = useState(clientId);
   const [draftSecret, setDraftSecret] = useState(clientSecret);
+  const [dragging, setDragging] = useState(false);
+  const [detecting, setDetecting] = useState(false);
   const jsonFile = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
 
   useEffect(() => {
     setDraftId(clientId);
@@ -149,8 +156,43 @@ function GoogleOAuthSetup({ onReady }: { onReady?: () => void }) {
     }
   }
 
+  async function runAutoDetect() {
+    setDetecting(true);
+    try {
+      const hit = await autoDetectGoogleOAuthJson();
+      if (!hit.found) {
+        toast("No client_secret*.json or google-oauth.json found in Atrium, ~/.atrium, or Downloads.");
+        return;
+      }
+      await refreshStatus();
+      setOpen(false);
+      toast(`Auto-imported ${hit.fileName ?? "Google OAuth JSON"} — ready to sign in`);
+      onReady?.();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not scan for Google OAuth JSON");
+    } finally {
+      setDetecting(false);
+    }
+  }
+
   return (
-    <div className="mt-3 rounded-xl border border-border/80 bg-muted/50 p-3">
+    <div
+      className={cn(
+        "mt-3 rounded-xl border bg-muted/50 p-3 transition-colors",
+        dragging ? "border-foreground bg-muted" : "border-border/80",
+      )}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        const f = e.dataTransfer.files?.[0];
+        if (f) void importJson(f);
+      }}
+    >
       <button
         type="button"
         className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-xs font-medium text-foreground"
@@ -160,9 +202,9 @@ function GoogleOAuthSetup({ onReady }: { onReady?: () => void }) {
         <span>
           {configured
             ? hasBuiltIn && !clientId
-              ? "Built-in Google OAuth client active"
+              ? "Auto-detected Google OAuth client ready"
               : "Google OAuth app configured"
-            : "Quick setup · Connect your Google OAuth app"}
+            : "Quick setup · Auto-import or drop Google OAuth JSON"}
         </span>
         <span className="shrink-0 text-muted-foreground">{open ? "Hide" : "Configure"}</span>
       </button>
@@ -181,12 +223,14 @@ function GoogleOAuthSetup({ onReady }: { onReady?: () => void }) {
                 Google Cloud Credentials
                 <ExternalLink className="size-3" aria-hidden />
               </a>{" "}
-              (with Google Calendar API enabled).
+              (with Google Calendar API enabled — free, no billing).
             </li>
             <li>
               Create an <strong>OAuth client ID</strong> of type <strong>Desktop app</strong> and download its JSON file.
             </li>
-            <li>Import the downloaded JSON below — or paste your Client ID &amp; Secret manually.</li>
+            <li>
+              Click <strong>Auto-detect JSON</strong> (scans Downloads &amp; Atrium folder), or drag &amp; drop the JSON file here.
+            </li>
           </ol>
 
           <input
@@ -200,10 +244,19 @@ function GoogleOAuthSetup({ onReady }: { onReady?: () => void }) {
               if (f) void importJson(f);
             }}
           />
-          <Button type="button" variant="outline" className="h-11 w-full justify-center gap-2" onClick={() => jsonFile.current?.click()}>
-            <FileUp className="size-4" aria-hidden />
-            Import Google OAuth JSON…
-          </Button>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Button type="button" variant="outline" className="h-11 w-full justify-center gap-2" disabled={detecting} onClick={() => void runAutoDetect()}>
+              <FolderSearch className="size-4" aria-hidden />
+              {detecting ? "Scanning…" : "Auto-detect JSON"}
+            </Button>
+            <Button type="button" variant="outline" className="h-11 w-full justify-center gap-2" onClick={() => jsonFile.current?.click()}>
+              <FileUp className="size-4" aria-hidden />
+              Import JSON…
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Only want read-only Google Calendar with <strong>zero API setup</strong>? Paste your Google Calendar’s private iCal address under <strong>Other calendars</strong> below.
+          </p>
 
           <form
             className="space-y-2 border-t border-border/70 pt-2.5"
@@ -388,6 +441,7 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
   const [confirm, setConfirm] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [setupPrompt, setSetupPrompt] = useState(false);
   const file = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     if (open && g) void refreshStatus();
@@ -415,6 +469,11 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
   const sources = icsSourcesWithLegacy(events, acc.icsSources);
 
   async function signIn(hint?: string) {
+    if (!hasGoogleClientConfig()) {
+      setSetupPrompt(true);
+      toast("Import your Google OAuth JSON or enter your Client ID below first.");
+      return;
+    }
     try {
       await connectGoogle({ loginHint: hint });
     } catch (e) {
@@ -547,9 +606,9 @@ export function CalendarAccountsSheet({ open, onOpenChange, focusAddress = false
             ) : (
               <div>
                 <p className="text-sm">See and edit your Google calendars directly from this device — no cloud relay.</p>
-                <GoogleSignInButton className="mt-3" disabled={!hasGoogleClientConfig()} onClick={() => void signIn()} />
+                <GoogleSignInButton className="mt-3" onClick={() => void signIn()} />
                 <GoogleSecurityNote />
-                <GoogleOAuthSetup />
+                <GoogleOAuthSetup forceOpen={setupPrompt} onReady={() => setSetupPrompt(false)} />
               </div>
             )}
           </Section>

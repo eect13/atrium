@@ -16,14 +16,18 @@ import {
   BOARD_SORTS,
   BOARD_TABS,
   BLUECHIPS,
+  CRYPTO_GROUPS,
   PRIMARY_TABS,
   PSE_TABS,
   SCREEN_SORTS,
+  cryptoGroupOf,
   displayLast,
+  fxPairItem,
   kindBoardRows,
   matchQuery,
   normalizeTab,
   pairLabel,
+  parseFxPair,
   positionPnl,
   positionValue,
   rankByQuery,
@@ -33,6 +37,7 @@ import {
   universeRows,
   type BoardRow,
   type BoardSort,
+  type CryptoGroup,
 } from "@/lib/finance/market-board";
 import {
   PSE_SCREENS,
@@ -128,6 +133,8 @@ export function FinanceMarkets() {
   const [viewOpen, setViewOpen] = useState(false);
   const [addQuery, setAddQuery] = useState("");
   const [addNeedle, setAddNeedle] = useState("");
+  const [fxFilter, setFxFilter] = useState<"all" | "php" | "usd" | "quote">("all");
+  const [cryptoGroup, setCryptoGroup] = useState<CryptoGroup>("all");
   const queryClient = useQueryClient();
 
   const tab = normalizeTab(marketPrefs.tab);
@@ -182,7 +189,7 @@ export function FinanceMarkets() {
     enabled: addOpen && addNeedle.length >= 1,
     staleTime: 60_000,
   });
-  const tape = [...new Set([...market.tape, "USDPHP", "bitcoin", "ethereum"])]
+  const tape = [...new Set([...market.tape, "USDPHP", "CNYPHP", "bitcoin", "ethereum"])]
     .map((id) => (id === "bitcoin" ? (quotes.bitcoin ?? quotes.BTC) : id === "ethereum" ? (quotes.ethereum ?? quotes.ETH) : quotes[id]))
     .filter((q): q is MarketQuote => Boolean(q));
   const psei = quotes[PSEI_SYMBOL];
@@ -217,6 +224,11 @@ export function FinanceMarkets() {
     push(compareSym, "global");
     if (tab === "crypto" || tab === "fx" || tab === "global" || tab === "cmdty") {
       for (const c of WATCH_CATALOG.filter((w) => w.kind === tab)) push(c.symbol, c.kind);
+      if (tab === "fx" && fxFilter === "quote" && quoteCcy !== "PHP" && quoteCcy !== "USD") {
+        for (const base of ["USD", "EUR", "GBP", "JPY", "CNY", "PHP", "SGD", "HKD", "KRW", "AUD", "CAD", "CHF"] as const) {
+          if (base !== quoteCcy) push(`${base}${quoteCcy}`, "fx");
+        }
+      }
     }
     if (tab === "screen") {
       if (pseScreenOn) {
@@ -234,7 +246,7 @@ export function FinanceMarkets() {
       }
     }
     return out.slice(0, 40);
-  }, [watch, tab, markets.data?.screen, pseScreenOn, hasPse, foreignBooks, compareSym, baseSym, market.index.symbol]);
+  }, [watch, tab, fxFilter, quoteCcy, markets.data?.screen, pseScreenOn, hasPse, foreignBooks, compareSym, baseSym, market.index.symbol]);
 
   const sparkFetchItems = useMemo(() => sparkItems.filter(sparkFetchable), [sparkItems]);
 
@@ -343,7 +355,33 @@ export function FinanceMarkets() {
             for (const w of watch) {
               out.push({ key: w.id, item: w, q: quotes[w.symbol], watching: true });
             }
-          } else if (tab === "crypto" || tab === "fx" || tab === "global" || tab === "cmdty") {
+          } else if (tab === "fx") {
+            const allFx = kindBoardRows("fx", quotes, WATCH_CATALOG, watching);
+            if (fxFilter === "quote" && quoteCcy !== "PHP" && quoteCcy !== "USD") {
+              for (const base of ["USD", "EUR", "GBP", "JPY", "CNY", "PHP", "SGD", "HKD", "KRW", "AUD", "CAD", "CHF"] as const) {
+                if (base === quoteCcy) continue;
+                const item = fxPairItem(base, quoteCcy);
+                out.push({ key: item.id, item, q: quotes[item.symbol], watching: watching(item) });
+              }
+            } else if (fxFilter === "php") {
+              for (const r of allFx) {
+                if (r.item.symbol.endsWith("PHP")) out.push(r);
+              }
+            } else if (fxFilter === "usd") {
+              for (const r of allFx) {
+                if (r.item.symbol.startsWith("USD") || r.item.symbol.endsWith("USD")) out.push(r);
+              }
+            } else {
+              for (const r of allFx) out.push(r);
+            }
+          } else if (tab === "crypto") {
+            const allCrypto = kindBoardRows("crypto", quotes, WATCH_CATALOG, watching);
+            for (const r of allCrypto) {
+              if (cryptoGroup === "all" || cryptoGroupOf(r.item.label) === cryptoGroup || cryptoGroupOf(r.item.symbol) === cryptoGroup) {
+                out.push(r);
+              }
+            }
+          } else if (tab === "global" || tab === "cmdty") {
             for (const r of kindBoardRows(tab, quotes, WATCH_CATALOG, watching)) out.push(r);
           } else if (tab === "screen") {
             const usdPer = usdPerFromFx(markets.data?.fx);
@@ -406,7 +444,7 @@ export function FinanceMarkets() {
     const filtered = withSpark.filter((r) => matchQuery(query, r.item));
     const sorted = sortRows(filtered, sortUse, sortDir, { cryptoUsdt: marketPrefs.cryptoUsdt });
     return query.trim() ? rankByQuery(sorted, query) : sorted;
-  }, [tab, watch, watching, quotes, query, sortUse, sortDir, marketPrefs.cryptoUsdt, marketPrefs.screenPe, marketPrefs.screenCap, marketPrefs.screenVol, marketPrefs.screenYld, liveBlue, range, remoteSparks, markets.data?.screen, markets.data?.home, markets.data?.fx, pseScreenOn, hasPse, foreignBooks]);
+  }, [tab, fxFilter, cryptoGroup, quoteCcy, watch, watching, quotes, query, sortUse, sortDir, marketPrefs.cryptoUsdt, marketPrefs.screenPe, marketPrefs.screenCap, marketPrefs.screenVol, marketPrefs.screenYld, liveBlue, range, remoteSparks, markets.data?.screen, markets.data?.home, markets.data?.fx, pseScreenOn, hasPse, foreignBooks]);
 
   useEffect(() => {
     if (!boardFocus) return;
@@ -577,10 +615,16 @@ export function FinanceMarkets() {
       r.item.kind === "stock" || r.item.kind === "global" || r.item.kind === "fx" || r.item.kind === "cmdty" || isPseiItem(r.item)
         ? newsRowHint(r.item)
         : "";
+    let inverseHint = "";
+    if (r.item.kind === "fx" && r.q?.price && r.q.price > 0) {
+      const parsed = parseFxPair(r.item.symbol) ?? parseFxPair(r.item.label);
+      if (parsed) inverseHint = `1 ${parsed.quote} = ${moneyQuote(1 / r.q.price, parsed.base)}`;
+    }
     const parts = [
       r.item.name ?? r.item.kind,
+      inverseHint,
       peLabel(r.q?.pe),
-      r.q?.marketCap && (tab === "screen" || r.item.kind === "global") ? capLabel(r.q.marketCap) : "",
+      r.q?.marketCap && (tab === "screen" || tab === "crypto" || r.item.kind === "global") ? capLabel(r.q.marketCap) : "",
       tab === "screen" && r.q?.yieldPct ? yldLabel(r.q.yieldPct) : "",
       marketPrefs.showVol ? volLabel(r.q) : "",
       holdVal > 0 ? peso(holdVal) : "",
@@ -597,7 +641,7 @@ export function FinanceMarkets() {
           className="h-11 pl-9 pr-11"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="BDO, AAPL, Gold, Bitcoin…"
+          placeholder="BDO, AAPL, BTC USD, CNY/PHP, Gold…"
           aria-label="Search markets"
         />
         {query.trim() ? (
@@ -639,6 +683,57 @@ export function FinanceMarkets() {
           {PSE_TABS.map((t) => (
             <Chip key={t.id} active={tab === t.id} onClick={() => goTab(t.id)}>
               {t.label}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+      {tab === "fx" && !query.trim() ? (
+        <div className="scroll-auto mb-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1">
+          <Chip active={fxFilter === "all"} onClick={() => setFxFilter("all")}>
+            All pairs
+          </Chip>
+          <Chip active={fxFilter === "php"} onClick={() => setFxFilter("php")}>
+            vs PHP
+          </Chip>
+          <Chip active={fxFilter === "usd"} onClick={() => setFxFilter("usd")}>
+            vs USD
+          </Chip>
+          {quoteCcy !== "PHP" && quoteCcy !== "USD" ? (
+            <Chip active={fxFilter === "quote"} onClick={() => setFxFilter("quote")}>
+              vs {quoteCcy}
+            </Chip>
+          ) : null}
+        </div>
+      ) : null}
+      {tab === "crypto" && !query.trim() ? (
+        <div className="scroll-auto mb-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1">
+          {quoteCcy !== "USD" ? (
+            <div className="mr-1 flex shrink-0 items-center gap-1 rounded-full border border-border p-0.5">
+              <button
+                type="button"
+                className={cn(
+                  "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                  marketPrefs.cryptoUsdt ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setMarketPrefs({ cryptoUsdt: true })}
+              >
+                USD
+              </button>
+              <button
+                type="button"
+                className={cn(
+                  "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                  !marketPrefs.cryptoUsdt ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setMarketPrefs({ cryptoUsdt: false })}
+              >
+                {quoteCcy}
+              </button>
+            </div>
+          ) : null}
+          {CRYPTO_GROUPS.map((g) => (
+            <Chip key={g.id} active={cryptoGroup === g.id} onClick={() => setCryptoGroup(g.id)}>
+              {g.label}
             </Chip>
           ))}
         </div>
@@ -901,6 +996,7 @@ export function FinanceMarkets() {
           {tape.length ? (
             tape.map((q) => {
               const item = asItem(q, q.kind);
+              const shown = displayLast(q, { cryptoUsdt: marketPrefs.cryptoUsdt });
               return (
                 <button
                   key={q.id}
@@ -910,7 +1006,7 @@ export function FinanceMarkets() {
                 >
                   <p className="font-mono text-xs text-muted-foreground">{q.label}</p>
                   <p className={`tabular-nums text-sm ${(q.change ?? 0) >= 0 ? "text-ok" : "text-destructive"}`}>
-                    {moneyQuote(q.price, q.ccy)}
+                    {shown ? moneyQuote(shown.price, shown.ccy) : moneyQuote(q.price, q.ccy)}
                   </p>
                 </button>
               );
@@ -991,6 +1087,7 @@ export function FinanceMarkets() {
           active={tapeMovers.active}
           pending={quotesPending}
           activeLabel={tab === "crypto" ? "Volume" : "Active"}
+          cryptoUsdt={marketPrefs.cryptoUsdt}
           onOpen={(q) => {
             const item = asItem(q, q.kind);
             setOpen({ key: q.id, item, q, watching: watching(item) });
@@ -1052,6 +1149,18 @@ export function FinanceMarkets() {
             ))}
           </CardContent>
         </Card>
+      ) : null}
+
+      {tab === "fx" && !query.trim() ? (
+        <FxConverter
+          fx={fx}
+          quotes={quotes}
+          autoOpen
+          defaultFrom="CNY"
+          defaultTo="PHP"
+          onWatchPair={putOnWatch}
+          isWatching={watching}
+        />
       ) : null}
 
       <Card className="mb-4">
@@ -1168,7 +1277,7 @@ export function FinanceMarkets() {
                 : "Yahoo list of up to 100 names, then PE, cap, volume, and yield on this desk. Delayed, not a full-market screen, not for trading."
               : tab === "cmdty"
                 ? "Last from Yahoo Finance. Delayed, not for trading. Commodities stay in dollars unless you turn on peso convert."
-                : `Spark range is on the board — ${SPARK_RANGES.find((r) => r.id === range)?.label ?? "3M"} default. Coins use Binance, FX uses Frankfurter, PSE names use this desk's tape. PSEi last from Yahoo. Not for trading.`}
+                : `Spark range is on the board — ${SPARK_RANGES.find((r) => r.id === range)?.label ?? "3M"} default. Coins use Binance/CoinGecko, FX uses Open ER-API & Frankfurter, PSE names use this desk's tape. PSEi last from Yahoo. Not for trading.`}
           </p>
           {markets.data?.gaps?.length ? (
             <p className="mt-2 px-5 text-xs text-muted-foreground">
@@ -1183,7 +1292,14 @@ export function FinanceMarkets() {
         </CardContent>
       </Card>
 
-      <FxConverter fx={fx} />
+      {tab !== "fx" || query.trim() ? (
+        <FxConverter
+          fx={fx}
+          quotes={quotes}
+          onWatchPair={putOnWatch}
+          isWatching={watching}
+        />
+      ) : null}
 
       <Dialog open={Boolean(open)} onOpenChange={(v) => !v && setOpen(null)}>
         <DialogContent>
@@ -1201,6 +1317,7 @@ export function FinanceMarkets() {
               showVol={marketPrefs.showVol}
               sparkRange={range}
               quotes={quotes}
+              fx={fx}
               nameSpark={remoteSpark(open.item.symbol, open.item.id, open.q?.id)}
               indexSpark={remoteSpark(market.index.symbol, homeIndex?.id)}
               indexLabel={market.index.label ?? market.index.symbol}

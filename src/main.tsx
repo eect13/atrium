@@ -10,6 +10,24 @@ if (!el) {
 }
 const root = el;
 
+// Auto-recover once if a rebuilt preview bundle invalidates a lazy-loaded JS chunk while the tab is open.
+const CHUNK_RELOAD_KEY = "atrium.chunk-reload.v1";
+window.addEventListener("vite:preloadError", (event) => {
+  event.preventDefault();
+  try {
+    if (sessionStorage.getItem(CHUNK_RELOAD_KEY)) return;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch {
+    /* private mode */
+  }
+  window.location.reload();
+});
+try {
+  sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+} catch {
+  /* ignore */
+}
+
 const flo = parseFloatHash();
 const menuWindow = new URLSearchParams(location.search).get("float") === "menu";
 

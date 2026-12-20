@@ -521,6 +521,70 @@ fn default_client_secret() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+fn parse_oauth_json_str(raw: &str) -> Option<(String, Option<String>)> {
+    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let root = val
+        .get("installed")
+        .filter(|v| v.is_object())
+        .or_else(|| val.get("web").filter(|v| v.is_object()))
+        .unwrap_or(&val);
+    let cid = root.get("client_id")?.as_str()?.trim().to_string();
+    if !cid.to_ascii_lowercase().ends_with(".apps.googleusercontent.com") {
+        return None;
+    }
+    let csec = root
+        .get("client_secret")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Some((cid, csec))
+}
+
+fn find_local_oauth_json(app: &tauri::AppHandle, include_downloads: bool) -> Option<(String, String, Option<String>)> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(d) = cal_dir(app) {
+        dirs.push(d);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            dirs.push(parent.to_path_buf());
+        }
+    }
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        let h = PathBuf::from(home);
+        dirs.push(h.join(".atrium"));
+        if include_downloads {
+            dirs.push(h.join("Downloads"));
+        }
+    }
+    let mut best: Option<(SystemTime, String, String, Option<String>)> = None;
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+            let low = name.to_ascii_lowercase();
+            if !(low == "google-oauth.json" || (low.starts_with("client_secret") && low.ends_with(".json"))) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.len() > 65_536 {
+                continue;
+            }
+            let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+            let Some((cid, csec)) = parse_oauth_json_str(&raw) else { continue };
+            let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
+            if best.as_ref().map(|b| mtime > b.0).unwrap_or(true) {
+                best = Some((mtime, name.to_string(), cid, csec));
+            }
+        }
+    }
+    best.map(|(_, name, cid, csec)| (name, cid, csec))
+}
+
 fn has_write_scope(scopes: &str) -> bool {
     scopes.split_whitespace().any(|s| {
         s == "https://www.googleapis.com/auth/calendar.events"
@@ -719,15 +783,18 @@ pub async fn cal_oauth_start(
     client_secret: Option<String>,
     login_hint: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    let auto = find_local_oauth_json(&app, false);
     let cid = client_id
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .or_else(default_client_id)
+        .or_else(|| auto.as_ref().map(|a| a.1.clone()))
         .ok_or_else(|| "missing_client_id".to_string())?;
     let csec = client_secret
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .or_else(default_client_secret);
+        .or_else(default_client_secret)
+        .or_else(|| auto.and_then(|a| a.2));
 
     OAUTH_CANCEL.store(false, Ordering::SeqCst);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
@@ -824,6 +891,28 @@ pub async fn cal_oauth_start(
 }
 
 #[tauri::command]
+pub fn cal_oauth_autodetect(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let Some((file_name, cid, csec)) = find_local_oauth_json(&app, true) else {
+        return Ok(serde_json::json!({ "found": false }));
+    };
+    if let Ok(dir) = cal_dir(&app) {
+        let _ = std::fs::create_dir_all(&dir);
+        let payload = serde_json::json!({
+            "installed": {
+                "client_id": cid,
+                "client_secret": csec.unwrap_or_default(),
+            }
+        });
+        let _ = std::fs::write(dir.join("google-oauth.json"), payload.to_string());
+    }
+    Ok(serde_json::json!({
+        "found": true,
+        "fileName": file_name,
+        "clientId": cid,
+    }))
+}
+
+#[tauri::command]
 pub async fn cal_gcal_status(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     let app_clone = app.clone();
     let read = tauri::async_runtime::spawn_blocking(move || {
@@ -836,10 +925,11 @@ pub async fn cal_gcal_status(app: tauri::AppHandle) -> Result<serde_json::Value,
     let secret = match read {
         Ok(Some(s)) => s,
         Ok(None) | Err(OpenError::Corrupt) => {
+            let has_client = default_client_id().is_some() || find_local_oauth_json(&app, false).is_some();
             return Ok(serde_json::json!({
                 "state": "disconnected",
-                "configured": default_client_id().is_some(),
-                "hasBuiltInClient": default_client_id().is_some(),
+                "configured": has_client,
+                "hasBuiltInClient": has_client,
             }));
         }
         Err(OpenError::Transient(msg)) => {

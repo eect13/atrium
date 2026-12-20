@@ -113,39 +113,11 @@ export function ClockView() {
             aria-labelledby="clock-hour24-label"
           />
         </label>
-        <label className="flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground">
-          <span>Work hours</span>
-          <select
-            aria-label="Work hours start"
-            className="h-11 rounded-md border border-input bg-card px-2 text-sm tabular-nums text-foreground"
-            value={clockPrefs.workHours.start}
-            onChange={(e) => updateClock((p) => ({ ...p, workHours: { ...p.workHours, start: Number(e.target.value) } }))}
-          >
-            {Array.from({ length: 24 }, (_, h) => h)
-              .filter((h) => h < clockPrefs.workHours.end)
-              .map((h) => (
-                <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
-              ))}
-          </select>
-          <span aria-hidden>–</span>
-          <select
-            aria-label="Work hours end"
-            className="h-11 rounded-md border border-input bg-card px-2 text-sm tabular-nums text-foreground"
-            value={clockPrefs.workHours.end}
-            onChange={(e) => updateClock((p) => ({ ...p, workHours: { ...p.workHours, end: Number(e.target.value) } }))}
-          >
-            {Array.from({ length: 24 }, (_, h) => h + 1)
-              .filter((h) => h > clockPrefs.workHours.start)
-              .map((h) => (
-                <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>
-              ))}
-          </select>
-        </label>
         <FloatBtn kind="clock" />
       </div>
 
       <section
-        className="mb-4 rounded-2xl bg-card p-[18px_20px] shadow-[0_0_0_1px_rgb(242_242_240/0.08)]"
+        className="widget-glass mb-4 rounded-2xl p-[18px_20px]"
         aria-label="Local time"
       >
         <p className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
@@ -229,7 +201,7 @@ export function ClockView() {
                   finishDrag(z);
                 }}
                 className={cn(
-                  "flex min-h-[88px] items-stretch gap-1 rounded-[14px] bg-card p-2.5 shadow-[0_0_0_1px_rgb(242_242_240/0.08)]",
+                  "widget-glass flex min-h-[88px] items-stretch gap-1 rounded-[14px] p-2.5",
                   dragging && "opacity-60",
                   over && "ring-1 ring-ring",
                 )}

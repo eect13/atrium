@@ -143,7 +143,7 @@ test("C204 migration: bands/freeBusy dropped, seconds off by default, look norma
   assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { bands: false, seconds: true }, calendar: { freeBusy: false } } }), { widgets: { clock: { seconds: true } } });
   const p = normalizeDashPrefs({ widgets: {}, look: { clockStyle: "analog", compact: true, deskOpacity: 10, deskSnap: "nope" } });
   assert.deepEqual(p.look, { clockStyle: "analog", compact: true, deskOpacity: 40 });
-  assert.deepEqual(widgetLook(undefined), { clockStyle: "digital", compact: false, deskOpacity: 86, deskSnap: "off", deskNew: { lock: false, behind: false, frame: false } });
+  assert.deepEqual(widgetLook(undefined), { clockStyle: "digital", compact: false, deskOpacity: 86, deskSnap: "off", deskDim: true, deskNew: { lock: false, behind: false, frame: false } });
   assert.match(read("src/lib/state/store.ts"), /dashPrefs: \{ \.\.\.s\.dashPrefs, widgets:/);
 });
 
@@ -174,7 +174,8 @@ test("C204 Google status row + widget is Reconnect-only", () => {
 test("C204 no time bars: DayBand and the free/busy strip are gone; clock ladder + analog", () => {
   const w = read("src/components/widgets/widgets.tsx");
   assert.doesNotMatch(w, /DayBand|freeBusy|CalendarPeek/);
-  assert.match(w, /@\[220px\]:text-\[76px\]/);
+  assert.match(w, /@\[220px\]:text-\[52px\]/);
+  assert.match(w, /@\[420px\]:text-\[76px\]/);
   assert.match(w, /@\[420px\]:block/);
   assert.match(read("src/components/clock/analog-clock.tsx"), /role="img"/);
   // Card 217 (Form 216b): the Notes-only header is gone; width rules live in the shared TitleBar.

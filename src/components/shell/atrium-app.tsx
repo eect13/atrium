@@ -70,6 +70,7 @@ import { NOTE_COLORS, deskZone, isoDate, uid } from "@/lib/core/format";
 import { applyDeskProfile, normalizeMarkets, regionOf } from "@/lib/core/region";
 import { useModHint } from "@/lib/core/keys";
 import { parseWhen } from "@/lib/calendar/parse-when";
+import { NEWS_REFRESH_SIGNAL } from "@/lib/state/widget-refresh";
 import { useAtrium } from "@/lib/state/store";
 import { tabSortPatch } from "@/lib/finance/market-board";
 import type { Feed, ModuleId, NewsItem, ViewId } from "@/lib/core/types";
@@ -225,6 +226,7 @@ function ViewFallback() {
 
 function DeskClock() {
   const profile = useAtrium((s) => s.profile);
+  const hour24 = useAtrium((s) => s.clockPrefs.hour24);
   const [clock, setClock] = useState("");
   useEffect(() => {
     applyDeskProfile(profile);
@@ -237,6 +239,7 @@ function DeskClock() {
           hour: "numeric",
           minute: "2-digit",
           second: "2-digit",
+          hour12: !hour24,
           timeZone: z.tz,
         })} · ${city}`,
       );
@@ -244,13 +247,13 @@ function DeskClock() {
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [profile]);
+  }, [profile, hour24]);
   return (
     <>
-      <span className="tabular-nums text-[0.65rem] uppercase tracking-[0.08em] text-muted-foreground lg:hidden">
+      <span className="font-mono tabular-nums text-[0.65rem] uppercase tracking-[0.1em] text-muted-foreground lg:hidden">
         {(profile.tz || regionOf(profile.region).tz).split("/").pop()?.replace(/_/g, " ")}
       </span>
-      <span className="hidden tabular-nums text-xs text-muted-foreground lg:inline">{clock}</span>
+      <span className="hidden font-mono tabular-nums text-xs text-muted-foreground lg:inline">{clock}</span>
     </>
   );
 }
@@ -275,13 +278,15 @@ function NavButton({
       aria-label={collapsed ? label : undefined}
       onClick={onClick}
       className={cn(
-        "flex min-h-11 items-center rounded-md text-left text-sm transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "relative flex min-h-11 items-center rounded-lg text-left text-sm transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         collapsed ? "w-full justify-center px-0" : "gap-3 px-3",
-        on ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+        on
+          ? "bg-muted font-medium text-foreground before:absolute before:bottom-2.5 before:left-0 before:top-2.5 before:w-0.5 before:rounded-full before:bg-foreground"
+          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
       )}
     >
       <Icon className="size-4 shrink-0" />
-      {collapsed ? null : <span className="font-medium">{label}</span>}
+      {collapsed ? null : <span className="truncate">{label}</span>}
     </button>
   );
   if (!collapsed) return btn;
@@ -549,6 +554,16 @@ export function AtriumApp() {
     },
   });
 
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === NEWS_REFRESH_SIGNAL) {
+        void queryClient.invalidateQueries({ queryKey: ["feeds"] });
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [queryClient]);
+
   function runCommand(raw: string) {
     const s = raw.trim();
     if (!s) return;
@@ -694,12 +709,12 @@ export function AtriumApp() {
           !floats && "pt-[max(env(safe-area-inset-top),1.5rem)] pl-[max(env(safe-area-inset-left),0.5rem)]",
         )}
       >
-        <div className={cn("mb-6 flex items-center gap-3", railCollapsed ? "justify-center px-0" : "px-2")}>
+        <div className={cn("mb-4 flex items-center gap-3 border-b border-border/50 pb-4", railCollapsed ? "justify-center px-0" : "px-2")}>
           <AtriumBadge />
           {railCollapsed ? null : (
             <div>
               <p className="text-sm font-medium tracking-wide">Atrium</p>
-              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">{`v${APP_VERSION}`}</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{`v${APP_VERSION}`}</p>
             </div>
           )}
         </div>
@@ -806,7 +821,7 @@ export function AtriumApp() {
                     placeholder="Search"
                     autoComplete="off"
                     spellCheck={false}
-                    className="h-10 bg-muted pl-9 pr-3 text-base md:pr-16 md:text-sm"
+                    className="h-10 rounded-lg border border-border/75 bg-muted/65 pl-9 pr-3 text-base focus-visible:bg-card md:pr-16 md:text-sm"
                     role="combobox"
                     aria-label="Command bar"
                     aria-autocomplete="list"
@@ -850,6 +865,7 @@ export function AtriumApp() {
               ) : null}
             </div>
             <DeskClock />
+            <span aria-hidden className="hidden h-5 w-px bg-border/60 lg:block" />
             <DeskMenu />
             <ThemeToggle />
           </div>

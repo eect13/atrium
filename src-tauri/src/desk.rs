@@ -64,10 +64,26 @@ pub fn quit_now(app: &AppHandle) {
 
 pub const UNLOCK_EVENT: &str = "atrium:unlock-all";
 pub const SHORTCUT_LABEL: &str = "Ctrl+Shift+F12";
+pub const SUMMON_SHORTCUT_LABEL: &str = "Ctrl+Shift+A";
 static SHORTCUT_OK: AtomicBool = AtomicBool::new(false);
 
 pub fn unlock_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::F12)
+}
+
+pub fn summon_shortcut() -> Shortcut {
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyA)
+}
+
+pub fn toggle_main(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let visible = w.is_visible().unwrap_or(false);
+    let focused = w.is_focused().unwrap_or(false);
+    if visible && focused {
+        let _ = w.hide();
+    } else {
+        focus_main(app);
+    }
 }
 
 pub fn shortcut_ok() -> bool {
@@ -90,15 +106,18 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .with_handler(|app, sc, ev| {
             if ev.state() == ShortcutState::Pressed && *sc == unlock_shortcut() {
                 unlock_all(app);
+            } else if ev.state() == ShortcutState::Pressed && *sc == summon_shortcut() {
+                toggle_main(app);
             }
         })
         .build()
 }
 
-/// Register the shortcut; on failure (another app owns it) remember that and carry on.
+/// Register the shortcuts; on failure (another app owns it) remember that for unlock and carry on.
 pub fn register_shortcut(app: &AppHandle) {
     let ok = app.global_shortcut().register(unlock_shortcut()).is_ok();
     SHORTCUT_OK.store(ok, Ordering::Relaxed);
+    let _ = app.global_shortcut().register(summon_shortcut());
 }
 
 pub fn unregister_shortcut(app: &AppHandle) {
@@ -106,7 +125,7 @@ pub fn unregister_shortcut(app: &AppHandle) {
 }
 
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Atrium", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", format!("Open Atrium\t{SUMMON_SHORTCUT_LABEL}"), true, None::<&str>)?;
     let show = MenuItem::with_id(app, "show", "Show widgets", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Hide widgets", true, None::<&str>)?;
     let unlock = MenuItem::with_id(app, "unlock", format!("Unlock all widgets\t{SHORTCUT_LABEL}"), true, None::<&str>)?;
@@ -162,5 +181,12 @@ mod tests {
         assert!(sc.matches(Modifiers::CONTROL | Modifiers::SHIFT, Code::F12));
         assert!(!sc.matches(Modifiers::CONTROL, Code::F12));
         assert!(!shortcut_ok(), "nothing claims success before register_shortcut ran");
+    }
+
+    #[test]
+    fn summon_shortcut_is_ctrl_shift_a() {
+        let sc = summon_shortcut();
+        assert!(sc.matches(Modifiers::CONTROL | Modifiers::SHIFT, Code::KeyA));
+        assert!(!sc.matches(Modifiers::CONTROL, Code::KeyA));
     }
 }

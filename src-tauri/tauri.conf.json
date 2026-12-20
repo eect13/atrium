@@ -39,7 +39,7 @@
     "copyright": "Copyright © 2026 Eric Emerson Tan",
     "homepage": "https://github.com/eect13/atrium",
     "shortDescription": "Personal command center for calendar, notes, finance, and news",
-    "longDescription": "Atrium is a local-first desk: calendar, sticky notes, finance, quotes, and news. Times are Asia/Manila. Data stays in atrium.v1.",
+    "longDescription": "Atrium is a local-first personal command center for calendar, weather, clock, sticky notes, finance, quotes, and news. Multi-region and multi-currency. Data stays on your device in atrium.v1.",
     "icon": [
       "icons/icon.ico",
       "icons/32x32.png",

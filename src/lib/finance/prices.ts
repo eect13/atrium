@@ -1,25 +1,20 @@
 import type { QuoteCcy, WatchItem, WatchKind } from "../core/types";
 import { BOOK_CCY } from "../core/types";
-import { BINANCE_PAIRS, DEFAULT_GECKO_IDS, BLUECHIPS } from "./market-board";
+import { BINANCE_PAIRS, DEFAULT_GECKO_IDS, BLUECHIPS, fxPairItem, parseFxPair, resolveSearchWatch } from "./market-board";
 import { sessionSpark } from "./sparks";
 import { fetchYahooLast, fetchYahooScreener, searchYahooTickers, type YahooLast, isYahooIndex, pseTickerFromYahoo } from "./yahoo";
 import { WATCH_CATALOG } from "../core/types";
 import { SCREEN_FETCH, isYahooScreen } from "./screener";
-import { httpJson, isTauri } from "../core/http";
+import { httpJson } from "../core/http";
 import { deskMarket, isHomeSymbol } from "./desk-market";
 import { sourceGaps } from "../core/source-gaps";
-import type { BookFx } from "./books";
+import { phpPerUnit, type BookFx } from "./books";
 
 export type PriceMap = Record<string, { php: number; php_24h_change?: number }>;
 export type PriceResult = { failed?: boolean; quotes: PriceMap };
 
-const FETCH_MS = 3_500;
-
-async function remoteJson<T>(url: string, headers?: Record<string, string>, timeout = FETCH_MS): Promise<T> {
-  if (isTauri()) return httpJson<T>(url, headers);
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json() as Promise<T>;
+async function remoteJson<T>(url: string, headers?: Record<string, string>): Promise<T> {
+  return httpJson<T>(url, headers);
 }
 
 
@@ -86,6 +81,9 @@ type GeckoRow = {
   current_price: number;
   price_change_percentage_24h: number | null;
   total_volume?: number;
+  marketCap?: number;
+  high?: number;
+  low?: number;
   spark?: number[];
 };
 
@@ -98,8 +96,64 @@ function asCcy(vs: Vs): QuoteCcy {
   return vs.toUpperCase() as QuoteCcy;
 }
 
-function fxQuote(id: string, label: string, price: number): MarketQuote {
-  return { id, label, price, kind: "fx", ccy: "PHP", php: price, pair: label };
+function buildFxQuote(id: string, base: string, quote: string, fx: MarketSnapshot["fx"], name?: string): MarketQuote | null {
+  const b = base.toUpperCase();
+  const q = quote.toUpperCase();
+  const basePhp = phpPerUnit(b, fx);
+  const quotePhp = phpPerUnit(q, fx);
+  if (!basePhp || !quotePhp || !(basePhp > 0) || !(quotePhp > 0)) return null;
+  const price = basePhp / quotePhp;
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const prevBase = b === "PHP" ? 1 : fx.prevPer?.[b];
+  const prevQuote = q === "PHP" ? 1 : fx.prevPer?.[q];
+  let change: number | undefined;
+  if (prevBase && prevQuote && prevBase > 0 && prevQuote > 0) {
+    const prevRate = prevBase / prevQuote;
+    if (prevRate > 0 && Number.isFinite(prevRate)) {
+      change = ((price - prevRate) / prevRate) * 100;
+    }
+  }
+  let spark: number[] | undefined;
+  const bHist = b === "PHP" ? null : fx.history?.[b];
+  const qHist = q === "PHP" ? null : fx.history?.[q];
+  if (bHist && qHist) {
+    const len = Math.min(bHist.length, qHist.length);
+    if (len >= 3) {
+      const series = Array.from({ length: len }, (_, i) => {
+        const bv = bHist[bHist.length - len + i]!;
+        const qv = qHist[qHist.length - len + i]!;
+        return bv > 0 && qv > 0 ? bv / qv : 0;
+      }).filter((n) => n > 0 && Number.isFinite(n));
+      if (series.length >= 3) spark = series;
+    }
+  } else if (bHist && bHist.length >= 3 && q === "PHP") {
+    spark = bHist.filter((n) => n > 0 && Number.isFinite(n));
+  } else if (qHist && qHist.length >= 3 && b === "PHP") {
+    spark = qHist.filter((n) => n > 0 && Number.isFinite(n)).map((n) => 1 / n);
+  }
+  if (spark && spark.length >= 2) {
+    spark = [...spark.slice(0, -1), price];
+  } else {
+    spark = sparkFromChange(price, change, id);
+  }
+  const high = spark && spark.length >= 2 ? Math.max(...spark) : undefined;
+  const low = spark && spark.length >= 2 ? Math.min(...spark) : undefined;
+  const pair = `${b}/${q}`;
+  return {
+    id,
+    label: pair,
+    name: name ?? pair,
+    price,
+    change: change != null && Number.isFinite(change) ? change : undefined,
+    kind: "fx",
+    ccy: q,
+    php: basePhp,
+    usd: fx.usdphp ? basePhp / fx.usdphp : undefined,
+    pair,
+    high,
+    low,
+    spark,
+  };
 }
 
 function phpPer(vs: Vs, fx: MarketSnapshot["fx"]) {
@@ -120,32 +174,124 @@ function fromPhp(php: number, vs: Vs, fx: MarketSnapshot["fx"] | null): { price:
   return { price: php / per, ccy: asCcy(vs) };
 }
 
-async function loadFx(): Promise<MarketSnapshot["fx"] | null> {
-  try {
-    const json = await remoteJson<{ rates?: Record<string, number> }>("https://open.er-api.com/v6/latest/USD");
-    const php = json.rates?.PHP;
-    const eur = json.rates?.EUR;
-    const jpy = json.rates?.JPY;
-    const gbp = json.rates?.GBP;
-    if (!php) return null;
-    const per: Record<string, number> = { USD: php, PHP: 1 };
-    for (const [code, rate] of Object.entries(json.rates ?? {})) {
-      const n = Number(rate);
-      if (!code || !(n > 0)) continue;
-      per[code.toUpperCase()] = php / n;
-    }
-    per.USD = php;
-    per.PHP = 1;
-    return {
-      usdphp: php,
-      eurphp: per.EUR ?? (eur ? php / eur : php),
-      jpyphp: per.JPY ?? (jpy ? php / jpy : 0),
-      gbpphp: per.GBP ?? (gbp ? php / gbp : 0),
-      per,
-    };
-  } catch {
-    return null;
+function fxFromRates(rates: Record<string, number> | undefined): MarketSnapshot["fx"] | null {
+  const php = rates?.PHP;
+  const eur = rates?.EUR;
+  const jpy = rates?.JPY;
+  const gbp = rates?.GBP;
+  if (!php) return null;
+  const per: Record<string, number> = { USD: php, PHP: 1 };
+  for (const [code, rate] of Object.entries(rates ?? {})) {
+    const n = Number(rate);
+    if (!code || !(n > 0)) continue;
+    per[code.toUpperCase()] = php / n;
   }
+  per.USD = php;
+  per.PHP = 1;
+  return {
+    usdphp: php,
+    eurphp: per.EUR ?? (eur ? php / eur : php),
+    jpyphp: per.JPY ?? (jpy ? php / jpy : 0),
+    gbpphp: per.GBP ?? (gbp ? php / gbp : 0),
+    per,
+  };
+}
+
+let fxHistoryCache: {
+  exp: number;
+  prevPer: Record<string, number>;
+  history: Record<string, number[]>;
+  latestRates?: Record<string, number>;
+} | null = null;
+
+async function loadFxHistory(): Promise<typeof fxHistoryCache> {
+  if (fxHistoryCache && fxHistoryCache.exp > Date.now()) return fxHistoryCache;
+  try {
+    const end = new Date();
+    const start = new Date(end.getTime() - 14 * 86_400_000);
+    const a = start.toISOString().slice(0, 10);
+    const b = end.toISOString().slice(0, 10);
+    const json = await remoteJson<{ rates?: Record<string, Record<string, number>> }>(
+      `https://api.frankfurter.dev/v1/${a}..${b}?base=USD`,
+    );
+    const rawDays = json.rates ?? {};
+    const dates = Object.keys(rawDays).toSorted();
+    if (!dates.length) return fxHistoryCache;
+    const perByDay: Array<Record<string, number>> = [];
+    for (const d of dates) {
+      const dayRates = rawDays[d];
+      const php = Number(dayRates?.PHP);
+      if (!Number.isFinite(php) || php <= 0) continue;
+      const per: Record<string, number> = { USD: php, PHP: 1 };
+      for (const [code, rate] of Object.entries(dayRates ?? {})) {
+        const n = Number(rate);
+        if (!code || !(n > 0) || !Number.isFinite(n)) continue;
+        per[code.toUpperCase()] = php / n;
+      }
+      perByDay.push(per);
+    }
+    if (!perByDay.length) return fxHistoryCache;
+    const latest = perByDay[perByDay.length - 1]!;
+    let prevPer: Record<string, number> = {};
+    if (perByDay.length >= 2) {
+      prevPer = perByDay[perByDay.length - 2]!;
+      // If the last two entries are identical across majors, step back one more business day.
+      if (
+        perByDay.length >= 3 &&
+        prevPer.USD === latest.USD &&
+        prevPer.EUR === latest.EUR
+      ) {
+        prevPer = perByDay[perByDay.length - 3]!;
+      }
+    }
+    const history: Record<string, number[]> = {};
+    for (const code of Object.keys(latest)) {
+      const series = perByDay.map((p) => p[code] ?? 0).filter((n) => n > 0 && Number.isFinite(n));
+      if (series.length >= 3) history[code] = series;
+    }
+    const lastDate = dates[dates.length - 1]!;
+    fxHistoryCache = {
+      exp: Date.now() + 10 * 60_000,
+      prevPer,
+      history,
+      latestRates: rawDays[lastDate],
+    };
+    return fxHistoryCache;
+  } catch {
+    return fxHistoryCache;
+  }
+}
+
+async function loadFx(): Promise<MarketSnapshot["fx"] | null> {
+  const [erRes, hist] = await Promise.all([
+    remoteJson<{ rates?: Record<string, number> }>("https://open.er-api.com/v6/latest/USD")
+      .then((json) => fxFromRates(json.rates))
+      .catch(() => null),
+    loadFxHistory(),
+  ]);
+  let base = erRes;
+  if (!base && hist?.latestRates) {
+    base = fxFromRates(hist.latestRates);
+  }
+  if (!base) {
+    try {
+      const json = await remoteJson<{ rates?: Record<string, number> }>(
+        "https://api.frankfurter.dev/v1/latest?base=USD",
+      );
+      base = fxFromRates(json.rates);
+    } catch {
+      return null;
+    }
+  }
+  if (!base) return null;
+  if (hist) {
+    return {
+      ...base,
+      prevPer: Object.keys(hist.prevPer).length ? hist.prevPer : undefined,
+      history: Object.keys(hist.history).length ? hist.history : undefined,
+    };
+  }
+  return base;
 }
 
 const GECKO_TICKER: Record<string, string> = Object.fromEntries(
@@ -194,6 +340,9 @@ async function geckoMarkets(ids: string[], vs: Vs): Promise<GeckoRow[]> {
       current_price: number;
       price_change_percentage_24h: number | null;
       total_volume?: number;
+      market_cap?: number;
+      high_24h?: number;
+      low_24h?: number;
       sparkline_in_7d?: { price?: number[] };
     }>>(
       `https://api.coingecko.com/api/v3/coins/markets?vs_currency=${vs}&ids=${[...new Set(ids)].join(",")}&sparkline=true&price_change_percentage=24h`,
@@ -207,6 +356,9 @@ async function geckoMarkets(ids: string[], vs: Vs): Promise<GeckoRow[]> {
       current_price: row.current_price,
       price_change_percentage_24h: row.price_change_percentage_24h,
       total_volume: row.total_volume,
+      marketCap: row.market_cap,
+      high: row.high_24h,
+      low: row.low_24h,
       spark: row.sparkline_in_7d?.price?.length ? downsampleSpark(row.sparkline_in_7d.price) : undefined,
     }));
   } catch {
@@ -313,6 +465,8 @@ function sparkFromChange(price: number, change?: number, seed = "tape"): number[
 }
 
 function yahooKind(symbol: string): WatchKind {
+  if (/-USD[T]?$/i.test(symbol)) return "crypto";
+  if (/=X$/i.test(symbol)) return "fx";
   const hit = WATCH_CATALOG.find((w) => w.symbol === symbol && (w.kind === "global" || w.kind === "cmdty"));
   if (hit?.kind === "cmdty") return "cmdty";
   return "global";
@@ -348,9 +502,10 @@ function asYahooQuote(row: YahooLast, fx: MarketSnapshot["fx"] | null): MarketQu
     php = undefined;
     usd = ccy === "USD" ? row.price : usd;
   }
+  const cryptoTicker = kind === "crypto" ? row.symbol.replace(/-USD[T]?$/i, "").toUpperCase() : undefined;
   return {
     id: row.symbol,
-    label: catalog?.label ?? row.symbol,
+    label: cryptoTicker ?? catalog?.label ?? row.symbol,
     name: catalog?.name ?? row.name,
     price: row.price,
     change: row.change,
@@ -358,6 +513,7 @@ function asYahooQuote(row: YahooLast, fx: MarketSnapshot["fx"] | null): MarketQu
     ccy,
     php,
     usd,
+    pair: cryptoTicker ? `${cryptoTicker}/USD` : undefined,
     volume: row.volume,
     avgVolume: row.avgVolume,
     high: row.high,
@@ -404,19 +560,16 @@ async function fetchPse(url: string): Promise<{ rows: MarketQuote[]; asOf?: stri
   const headers: Record<string, string> = { accept: "application/json" };
   const prev = g.__atriumPse;
   if (prev?.etag) headers["if-none-match"] = prev.etag;
-  if (isTauri()) {
+  try {
     const parsed = parsePse(await remoteJson<{ stocks?: PseRow[]; stock?: PseRow[]; as_of?: string }>(url, headers));
     if (!parsed.rows.length) throw new Error("empty");
     return parsed;
+  } catch (err) {
+    if (prev?.rows.length && String(err).includes("304")) {
+      return { rows: prev.rows, asOf: prev.asOf, etag: prev.etag };
+    }
+    throw err;
   }
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_MS) });
-  if (res.status === 304 && prev?.rows.length) {
-    return { rows: prev.rows, asOf: prev.asOf, etag: prev.etag };
-  }
-  if (!res.ok) throw new Error("pse");
-  const parsed = parsePse((await res.json()) as { stocks?: PseRow[]; stock?: PseRow[]; as_of?: string });
-  if (!parsed.rows.length) throw new Error("empty");
-  return { ...parsed, etag: res.headers.get("etag") ?? undefined };
 }
 
 function stampPse(hit: { rows: MarketQuote[]; asOf?: string; etag?: string }): PseTape {
@@ -477,13 +630,25 @@ function assemble(
   yahoo: MarketQuote[],
   screen: MarketQuote[] = [],
   home: MarketQuote[] = [],
+  fxPairs: string[] = [],
+  wantCrypto = true,
 ): MarketSnapshot {
   const quotes: Record<string, MarketQuote> = {};
   if (fx) {
-    quotes.USDPHP = fxQuote("USDPHP", "USD/PHP", fx.usdphp);
-    quotes.EURPHP = fxQuote("EURPHP", "EUR/PHP", fx.eurphp);
-    quotes.JPYPHP = fxQuote("JPYPHP", "JPY/PHP", fx.jpyphp);
-    quotes.GBPPHP = fxQuote("GBPPHP", "GBP/PHP", fx.gbpphp);
+    for (const item of WATCH_CATALOG) {
+      if (item.kind !== "fx") continue;
+      const parsed = parseFxPair(item.symbol);
+      if (!parsed) continue;
+      const q = buildFxQuote(parsed.id, parsed.base, parsed.quote, fx, item.name);
+      if (q) quotes[q.id] = q;
+    }
+    for (const raw of fxPairs) {
+      const parsed = parseFxPair(raw);
+      if (!parsed || quotes[parsed.id]) continue;
+      const meta = fxPairItem(parsed.base, parsed.quote);
+      const q = buildFxQuote(parsed.id, parsed.base, parsed.quote, fx, meta.name);
+      if (q) quotes[q.id] = q;
+    }
   }
   const ccy = asCcy(vs);
   for (const row of gecko) {
@@ -501,6 +666,9 @@ function assemble(
       php,
       usd,
       volume: row.total_volume,
+      marketCap: row.marketCap,
+      high: row.high,
+      low: row.low,
       spark: row.spark?.length ? row.spark : sparkFromChange(row.current_price, row.price_change_percentage_24h ?? undefined, row.id),
       pair: `${row.symbol.toUpperCase()}/USDT`,
     };
@@ -518,7 +686,27 @@ function assemble(
       usd,
       price: converted.price,
       ccy: converted.ccy,
+      marketCap: prev?.marketCap ?? b.marketCap,
       spark: prev?.spark && prev.spark.length > 2 ? prev.spark : b.spark,
+    };
+  }
+  if (wantCrypto && !quotes.tether && fx?.usdphp) {
+    const php = fx.usdphp;
+    const converted = fromPhp(php, vs, fx);
+    quotes.tether = {
+      id: "tether",
+      label: "USDT",
+      name: "Tether",
+      price: converted.price,
+      change: 0,
+      kind: "crypto",
+      ccy: converted.ccy,
+      php,
+      usd: 1,
+      high: 1.001,
+      low: 0.999,
+      pair: "USDT/USD",
+      spark: sparkFromChange(1, 0, "tether"),
     };
   }
   const coins = Object.values(quotes).filter((q) => q.kind === "crypto");
@@ -597,6 +785,7 @@ export async function fetchMarkets({
     ids?: string[];
     vs?: Vs;
     yahoo?: string[];
+    fxPairs?: string[];
     wantPse?: boolean;
     wantCrypto?: boolean;
     wantHome?: boolean;
@@ -611,16 +800,17 @@ export async function fetchMarkets({
     const wantCrypto = data.wantCrypto !== false;
     const wantHome = data.wantHome === true;
     const yahooSyms = [...new Set((data.yahoo ?? []).filter(Boolean))];
+    const fxPairs = [...new Set((data.fxPairs ?? []).map((p) => p.trim().toUpperCase()).filter(Boolean))];
     const screener = isYahooScreen(data.screener?.trim() || "") ? data.screener!.trim() : "";
     const yahooRegion = data.yahooRegion?.trim() || "US";
     const deskId = data.desk?.trim() || yahooRegion;
     const deskIds = [...new Set((data.desks?.length ? data.desks : [deskId]).map((id) => id.trim()).filter(Boolean))].slice(0, 8);
     const homeRegions = [...new Set(deskIds.map((id) => deskMarket(id).yahooRegion || "US"))];
     const extraGecko = (data.ids ?? []).filter(
-      (id) => !id.includes("PHP") && id !== "USDPHP" && !/^[A-Z^=]{1,12}$/.test(id) && !id.includes("="),
+      (id) => !id.includes("PHP") && id !== "USDPHP" && !/-USD[T]?$/i.test(id) && !/^[A-Z^=]{1,12}$/.test(id) && !id.includes("="),
     );
     const geckoIds = [...new Set(extraGecko)];
-    const key = `${vs}|g:${geckoIds.toSorted().join(",")}|y:${yahooSyms.toSorted().join(",")}|p:${wantPse ? 1 : 0}|c:${wantCrypto ? 1 : 0}|h:${wantHome ? 1 : 0}|s:${screener}|r:${yahooRegion}|d:${deskIds.toSorted().join(",")}`;
+    const key = `${vs}|g:${geckoIds.toSorted().join(",")}|y:${yahooSyms.toSorted().join(",")}|f:${fxPairs.toSorted().join(",")}|p:${wantPse ? 1 : 0}|c:${wantCrypto ? 1 : 0}|h:${wantHome ? 1 : 0}|s:${screener}|r:${yahooRegion}|d:${deskIds.toSorted().join(",")}`;
     const snap = g.__atriumMarkets;
     if (snap && snap.key === key && snap.exp > Date.now()) return snap.data;
     const needHome = wantHome && screener !== "most_actives";
@@ -662,7 +852,7 @@ export async function fetchMarkets({
       crypto: wantCrypto && binance.length === 0 && gecko.length === 0,
       screen: Boolean(screener) && screenRaw.length === 0,
     });
-    const snapshot = assemble(vs, fx, gecko, pse, binance, yahoo, screen, home);
+    const snapshot = assemble(vs, fx, gecko, pse, binance, yahoo, screen, home, fxPairs, wantCrypto);
     if (gaps.length) snapshot.gaps = gaps;
     if (!snapshot.failed && !gaps.length) {
       g.__atriumMarkets = {
@@ -678,27 +868,7 @@ export async function fetchMarkets({
 }
 
 export function asWatchFromSearch(hit: { symbol: string; name: string; type: string; exch: string }): WatchItem {
-  const ps = /\.PS$/i.test(hit.symbol);
-  const symbol = ps ? hit.symbol.replace(/\.PS$/i, "").toUpperCase() : hit.symbol;
-  const exch = hit.exch.toUpperCase();
-  const type = hit.type.toUpperCase();
-  const kind: WatchKind =
-    ps || exch.includes("PSE") || exch.includes("PHILIPPINE")
-      ? "stock"
-      : type === "CRYPTOCURRENCY"
-        ? "crypto"
-        : type === "CURRENCY"
-          ? "fx"
-          : type === "FUTURE" || type === "COMMODITY"
-            ? "cmdty"
-            : "global";
-  return {
-    id: kind === "stock" ? `pse-${symbol}` : `yh-${hit.symbol}`,
-    symbol: kind === "crypto" ? hit.symbol.toLowerCase() : symbol,
-    label: kind === "stock" ? symbol : hit.symbol,
-    name: hit.name,
-    kind,
-  };
+  return resolveSearchWatch(hit, WATCH_CATALOG);
 }
 
 export async function searchTickers({ data }: { data: { q: string } }): Promise<WatchItem[]> {

@@ -16,12 +16,14 @@ test("C212 defaults: all off (unlocked, not behind, frameless); stored defaults 
   assert.deepEqual(widgetLook(p).deskNew, { lock: true, behind: false, frame: false });
 });
 
-test("C212 Stay behind and Keep on top are exclusive; Lock and Frame toggle alone", () => {
+test("C212 Stay behind and Keep on top are exclusive; Ghost and Frame are exclusive; Lock toggles alone", () => {
   assert.deepEqual(toggleDeskFlag({ onTop: true }, "behind"), { behind: true, onTop: false });
   assert.deepEqual(toggleDeskFlag({ behind: true }, "onTop"), { onTop: true, behind: false });
   assert.deepEqual(toggleDeskFlag({ behind: true }, "behind"), { behind: false });
   assert.deepEqual(toggleDeskFlag({}, "locked"), { locked: true });
   assert.deepEqual(toggleDeskFlag({ frame: true }, "frame"), { frame: false });
+  assert.deepEqual(toggleDeskFlag({ frame: true }, "ghost"), { ghost: true, frame: false });
+  assert.deepEqual(toggleDeskFlag({ ghost: true }, "frame"), { frame: true, ghost: false });
 });
 
 test("C212 flags persist as window items through main (sole writer) and never resurrect a closed widget", () => {

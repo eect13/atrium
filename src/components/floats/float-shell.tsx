@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Layers, Lock } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useNoteFloatTools } from "@/components/notes/note-float-tools";
 import { NoteInk } from "@/components/notes/note-ink";
 import { NoteEditor, NoteFormat, NotePhotos, addNotePhotos, useInkRedo } from "@/components/notes/note-pad";
 import { WidgetBody } from "@/components/widgets/widgets";
+import { WeatherCardWash } from "@/components/weather/weather-panel";
 import { TitleBar } from "@/components/floats/widget-shell";
-import { SHELL_REVEAL, useViewRows } from "@/lib/state/widget-menu";
-import { FLOAT_VIEW } from "@/lib/state/dash";
+import { WidgetBarControls } from "@/components/floats/widget-bar-controls";
+import { useFloatWidgetGroups } from "@/lib/state/widget-menu";
+import { mergeGroups } from "@/lib/core/menu-groups";
 import { openInAtrium } from "@/lib/desktop/open-in-atrium";
 import { toggleDeskFlag } from "@/lib/desktop/desk-flags";
 import { cn } from "@/lib/core/utils";
-import { inkOnPaper, noteTitle } from "@/lib/core/format";
-import { applyDeskFlags, closeThisWindow, setNativeAlwaysOnTop, snapThisWindow, watchNativeBounds, watchNativeClose } from "@/lib/desktop/native-float";
-import { cardAlpha, deskNeighbours, snapBox } from "@/lib/desktop/desk-snap";
+import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
+import { inkOnPaper } from "@/lib/core/format";
+import { applyDeskFlags, closeThisWindow, resizeThisWindow, revealThisWindow, setNativeAlwaysOnTop, snapThisWindow, watchNativeBounds, watchNativeClose } from "@/lib/desktop/native-float";
+import { cardAlpha, deskNeighbours, snapBox, widgetSizePresets } from "@/lib/desktop/desk-snap";
+import { refreshWidgetData, widgetHasRefresh } from "@/lib/state/widget-refresh";
 import { widgetLook } from "@/lib/state/widget-prefs";
 import { useAtrium } from "@/lib/state/store";
 import { startRealmSync } from "@/lib/state/realm-wire";
@@ -49,10 +54,25 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
     })),
   );
   const [drawing, setDrawing] = useState(false);
+  const [ctxPt, setCtxPt] = useState<ContextPoint | null>(null);
+  const queryClient = useQueryClient();
+  const [focused, setFocused] = useState(() => (typeof document === "undefined" ? true : document.hasFocus()));
   const pinnedTop = useAtrium((s) => (kind === "note" ? s.notes.find((n) => n.id === id)?.onTop : s.windows.find((w) => w.id === id)?.onTop) === true);
   const [newsSnap, setNewsSnap] = useState(readNewsSnapshot);
   const inkRedo = useInkRedo();
   const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
+  const deskDim = useAtrium((s) => widgetLook(s.dashPrefs).deskDim);
+
+  useEffect(() => {
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -66,11 +86,21 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
     if (kind === "note") void setNativeAlwaysOnTop(pinnedTop);
   }, [kind, pinnedTop]);
   useEffect(() => {
-    // Card 204: the widget window is transparent; only the card paints (with its opacity).
-    if (kind !== "widget") return;
+    // Transparent outer window so CSS drop shadows inside the 8px padding never clip.
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
-  }, [kind]);
+    // Reveal hidden float only after first paint to eliminate WebView2 white/black flash.
+    let dead = false;
+    const f1 = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!dead) void revealThisWindow();
+      });
+    });
+    return () => {
+      dead = true;
+      cancelAnimationFrame(f1);
+    };
+  }, []);
   const note = notes.find((n) => n.id === id);
   const win = windows.find((w) => w.id === id);
   const gone = (kind === "note" && !note) || (kind === "widget" && !win);
@@ -104,7 +134,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
     if (gone) void closeThisWindow();
   }, [gone]);
 
-  const viewRows = useViewRows(win?.kind ?? "");
+  const sharedGroups = useFloatWidgetGroups(win?.kind ?? "quote");
   const noteTools = useNoteFloatTools({
     color: note?.color ?? "",
     ink: note ? inkOnPaper(note.color) : undefined,
@@ -160,10 +190,10 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
         type="button"
         aria-label={label}
         aria-pressed={on}
-        className={cn("inline-flex size-11 items-center justify-center rounded-md hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", on ? "text-foreground" : "text-muted-foreground")}
+        className={cn("inline-flex size-6 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", on ? "text-foreground" : "text-muted-foreground")}
         onClick={onSelect}
       >
-        <Icon className="size-4" />
+        <Icon className="size-3" />
       </button>
     ),
   });
@@ -172,83 +202,135 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   if (kind === "note" && note) {
     const ink = inkOnPaper(note.color);
     return (
-      <article data-note-surface className="group/w relative flex h-dvh max-h-dvh flex-col overflow-hidden" style={{ background: note.color, color: ink }}>
-        <TitleBar
-          className="cursor-grab px-2 pl-3 active:cursor-grabbing"
-          data-tauri-drag-region
-          title={noteTitle(note)}
-          titleClassName="text-current opacity-80"
-          titleProps={{ "data-tauri-drag-region": true }}
-          desk
-          actions={[noteTools.colorAction]}
-          menuLabel="Note menu"
-          groups={{
-            window: [{ label: "Keep on top", checked: pinnedTop, onSelect: togglePin }],
-            go: [{ label: "Back to board", onSelect: () => void dismiss(() => unpinNote(note.id)) }, goHome("notes")],
-            close: [{ label: "Close", onSelect: () => void dismiss(() => unpinNote(note.id)) }],
-            danger: [noteTools.deleteRow],
+      <div className="h-dvh max-h-dvh p-2">
+        <article
+          data-note-surface
+          className="widget-reveal group/w relative flex h-full flex-col overflow-hidden rounded-[18px] shadow-[var(--shadow-float)] ring-1 ring-black/15"
+          style={{ background: note.color, color: ink, "--note-bg": note.color } as CSSProperties}
+          onContextMenu={(e) => {
+            if (!shouldOpenContextMenu(e)) return;
+            e.preventDefault();
+            setCtxPt({ x: e.clientX, y: e.clientY });
           }}
-        />
-        {noteTools.anchors}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-auto">
-          <NoteInk strokes={note.ink ?? []} color={ink} active={drawing} onChange={(inkStrokes) => updateNote(note.id, { ink: inkStrokes })} />
-          <NotePhotos photos={note.photos ?? []} onRemove={(pid) => updateNote(note.id, { photos: (note.photos ?? []).filter((p) => p.id !== pid) })} />
-          <NoteEditor note={note} ink={ink} drawing={drawing} contained onUpdate={(patch) => updateNote(note.id, patch)} />
-        </div>
-        <NoteFormat
-          ink={ink}
-          drawing={drawing}
-          docked
-          canUndo={Boolean(note.ink?.length)}
-          canRedo={inkRedo.canRedoFor(note.id)}
-          onDraw={() => setDrawing((v) => !v)}
-          onUndo={() => inkRedo.pushUndo(note.id, note.ink, (inkStrokes) => updateNote(note.id, { ink: inkStrokes }))}
-          onRedo={() => inkRedo.popRedo(note.id, note.ink, (inkStrokes) => updateNote(note.id, { ink: inkStrokes }))}
-          onClear={() => {
-            inkRedo.forget(note.id);
-            updateNote(note.id, { ink: [] });
-          }}
-          onPhoto={(files) => void addNotePhotos(note.photos, files).then((photos) => updateNote(note.id, { photos }))}
-        />
-      </article>
+        >
+          <TitleBar
+            className="cursor-grab border-b border-current/15 px-2 pl-3 active:cursor-grabbing"
+            data-tauri-drag-region
+            title="Note"
+            titleClassName="text-current opacity-75"
+            titleProps={{ "data-tauri-drag-region": true }}
+            desk
+            actions={[noteTools.colorAction]}
+            menuLabel="Note menu"
+            contextPoint={ctxPt}
+            onContextClose={() => setCtxPt(null)}
+            groups={{
+              window: [{ label: "Keep on top", checked: pinnedTop, onSelect: togglePin }],
+              go: [{ label: "Back to board", onSelect: () => void dismiss(() => unpinNote(note.id)) }, goHome("notes")],
+              close: [{ label: "Close", onSelect: () => void dismiss(() => unpinNote(note.id)) }],
+              danger: [noteTools.deleteRow],
+            }}
+          />
+          {noteTools.anchors}
+          <div data-no-drag className="scroll-auto relative flex min-h-0 flex-1 flex-col">
+            <NoteInk
+              strokes={note.ink ?? []}
+              color={ink}
+              active={drawing}
+              onChange={(inkStrokes) => updateNote(note.id, { ink: inkStrokes })}
+              onDone={() => setDrawing(false)}
+            />
+            <NotePhotos photos={note.photos ?? []} onRemove={(pid) => updateNote(note.id, { photos: (note.photos ?? []).filter((p) => p.id !== pid) })} />
+            <NoteEditor note={note} ink={ink} drawing={drawing} contained onUpdate={(patch) => updateNote(note.id, patch)} />
+          </div>
+          <NoteFormat
+            ink={ink}
+            drawing={drawing}
+            docked
+            canUndo={Boolean(note.ink?.length)}
+            canRedo={inkRedo.canRedoFor(note.id)}
+            onDraw={() => setDrawing((v) => !v)}
+            onUndo={() => inkRedo.pushUndo(note.id, note.ink, (inkStrokes) => updateNote(note.id, { ink: inkStrokes }))}
+            onRedo={() => inkRedo.popRedo(note.id, note.ink, (inkStrokes) => updateNote(note.id, { ink: inkStrokes }))}
+            onClear={() => {
+              inkRedo.forget(note.id);
+              updateNote(note.id, { ink: [] });
+            }}
+            onPhoto={(files) => void addNotePhotos(note.photos, files).then((photos) => updateNote(note.id, { photos }))}
+          />
+        </article>
+      </div>
     );
   }
 
   if (kind === "widget" && win) {
-    const flip = (key: "locked" | "behind" | "frame" | "onTop") => {
+    const flip = (key: "locked" | "behind" | "frame" | "onTop" | "ghost") => {
       const patch = toggleDeskFlag(win, key);
       updateWindow(win.id, patch);
     };
+    const applySize = (w: number, h: number) => {
+      updateWindow(win.id, { w, h });
+      void resizeThisWindow(w, h);
+    };
+    const isGhost = Boolean(win.ghost);
+    const sizeRows = widgetSizePresets(win.kind).map((p) => ({
+      label: p.label,
+      checked: Math.abs(win.w - p.w) <= 16 && Math.abs(win.h - p.h) <= 16,
+      radio: true,
+      onSelect: () => applySize(p.w, p.h),
+    }));
     return (
-      <div
-        className={cn("group/w relative flex h-dvh max-h-dvh flex-col overflow-hidden rounded-xl text-card-foreground", win.frame && "shadow-float ring-1 ring-border")}
-        style={{ background: cardAlpha(deskOpacity) }}
-        data-locked={win.locked ? "" : undefined}
-      >
-        <TitleBar
-          desk
-          className={cn("border-b border-border/40 px-2 pl-4", !win.locked && "cursor-grab active:cursor-grabbing")}
-          title={WIDGET_LABEL[win.kind]}
-          titleClassName={SHELL_REVEAL}
-          titleProps={win.locked ? {} : { "data-tauri-drag-region": true }}
-          trail={win.locked ? <Lock aria-hidden className="pointer-events-none size-3 shrink-0 text-muted-foreground opacity-0 group-hover/w:opacity-45" /> : null}
-          menuLabel={`${WIDGET_LABEL[win.kind]} menu`}
-          actions={[
-            flagAction("lock", Lock, "Lock position", Boolean(win.locked), () => flip("locked")),
-            flagAction("behind", Layers, "Stay behind windows", Boolean(win.behind), () => flip("behind")),
-          ]}
-          groups={{
-            view: viewRows,
-            window: [
-              { label: "Frame", checked: Boolean(win.frame), onSelect: () => flip("frame") },
-              { label: "Keep on top", checked: pinnedTop && !win.behind, onSelect: () => flip("onTop") },
-            ],
-            go: [goHome(FLOAT_VIEW[win.kind])],
-            close: [{ label: "Close", onSelect: () => void dismiss(() => closeWindow(win.id)) }],
+      <div className="h-dvh max-h-dvh p-2">
+        <div
+          data-tauri-drag-region={!win.locked ? true : undefined}
+          className={cn(
+            "widget-reveal group/w @container relative flex h-full flex-col overflow-hidden rounded-[18px] text-card-foreground transition-shadow",
+            isGhost
+              ? "widget-ghost hover:ring-1 hover:ring-border/35"
+              : "widget-glass",
+            !isGhost && win.frame && "ring-1 ring-foreground/20",
+            deskDim && !focused && "widget-unfocused",
+          )}
+          style={isGhost ? { background: "transparent" } : deskOpacity < 100 ? { background: cardAlpha(deskOpacity) } : undefined}
+          data-locked={win.locked ? "" : undefined}
+          data-ghost={isGhost ? "" : undefined}
+          onContextMenu={(e) => {
+            if (!shouldOpenContextMenu(e)) return;
+            e.preventDefault();
+            setCtxPt({ x: e.clientX, y: e.clientY });
           }}
-        />
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-          <WidgetBody kind={win.kind} headlines={newsSnap.items} newsMissed={newsSnap.missed} />
+        >
+          {win.kind === "weather" && !isGhost ? <WeatherCardWash /> : null}
+          <TitleBar
+            desk
+            overlay
+            data-tauri-drag-region={!win.locked ? true : undefined}
+            className={cn("relative z-[1]", !win.locked && "cursor-grab active:cursor-grabbing")}
+            title={WIDGET_LABEL[win.kind]}
+            titleProps={win.locked ? {} : { "data-tauri-drag-region": true }}
+            trail={win.locked ? <Lock aria-hidden className="pointer-events-none size-3 shrink-0 text-muted-foreground opacity-55" /> : null}
+            modeSlot={<WidgetBarControls kind={win.kind} />}
+            menuLabel={`${WIDGET_LABEL[win.kind]} menu`}
+            onRefresh={widgetHasRefresh(win.kind) ? () => refreshWidgetData(win.kind, queryClient) : undefined}
+            contextPoint={ctxPt}
+            onContextClose={() => setCtxPt(null)}
+            actions={[
+              flagAction("lock", Lock, "Lock position", Boolean(win.locked), () => flip("locked")),
+              flagAction("behind", Layers, "Stay behind windows", Boolean(win.behind), () => flip("behind")),
+            ]}
+            groups={mergeGroups(sharedGroups, {
+              window: [
+                ...sizeRows,
+                { label: "Ghost mode", checked: isGhost, onSelect: () => flip("ghost") },
+                { label: "Frame", checked: Boolean(win.frame), onSelect: () => flip("frame") },
+                { label: "Keep on top", checked: pinnedTop && !win.behind, onSelect: () => flip("onTop") },
+              ],
+              close: [{ label: "Close", onSelect: () => void dismiss(() => closeWindow(win.id)) }],
+            })}
+          />
+          <div data-no-drag className="scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-0.5">
+            <WidgetBody kind={win.kind} headlines={newsSnap.items} newsMissed={newsSnap.missed} />
+          </div>
         </div>
       </div>
     );

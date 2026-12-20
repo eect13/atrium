@@ -9,8 +9,10 @@ export type MenuRow = {
   label: ReactNode;
   onSelect: () => void;
   destructive?: boolean;
-  /** A toggle row (menuitemcheckbox with a Switch look). The menu stays open. */
+  /** A toggle row (menuitemcheckbox with a Switch look) or selected radio option (when `radio: true`). */
   checked?: boolean;
+  /** Mutually exclusive choice (renders a clean ✓ checkmark instead of an ON/OFF toggle switch). */
+  radio?: boolean;
 };
 export type MenuItem = { separator: true } | MenuRow;
 

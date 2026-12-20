@@ -12,7 +12,7 @@ test("C235 flag: features.googleCalendar follows VITE_GOOGLE_CALENDAR, default o
   assert.equal(features.googleCalendar, ON);
   assert.match(read("src/lib/core/features.ts"), /googleCalendar: env\.VITE_GOOGLE_CALENDAR !== "false"/);
   // One gate: nothing outside features.ts reads the env var.
-  for (const f of ["src/lib/calendar/accounts.ts", "src/lib/calendar/google-cal.ts", "src/components/calendar/calendar-view.tsx", "src/components/options/options-view.tsx", "src/components/calendar/calendar-accounts-sheet.tsx", "src/components/calendar/calendar-toolbar.tsx", "src/components/widgets/calendar-tiles.tsx", "src/components/widgets/widgets.tsx", "src/components/shell/atrium-app.tsx"]) {
+  for (const f of ["src/lib/calendar/accounts.ts", "src/lib/calendar/google-cal.ts", "src/components/calendar/calendar-view.tsx", "src/components/options/options-view.tsx", "src/components/calendar/calendar-accounts-sheet.tsx", "src/components/calendar/calendar-toolbar.tsx", "src/components/widgets/calendar-tiles.tsx", "src/lib/state/widget-menu.ts", "src/components/shell/atrium-app.tsx"]) {
     assert.doesNotMatch(read(f), /VITE_GOOGLE_CALENDAR/, f);
     assert.match(read(f), /features\.googleCalendar/, `${f} is gated`);
   }
@@ -50,7 +50,7 @@ test("C235 move-ups: menu, toolbar, sheet, Options and empty states (Form 234 §
   const o = read("src/components/options/options-view.tsx");
   assert.match(o, /if \(!features\.googleCalendar\) return <CalendarsOptionsCard \/>;/);
   assert.match(o, /under Calendar › Calendars\.<\/p>/);
-  assert.match(read("src/components/widgets/widgets.tsx"), /: "Nothing today\."/);
+  assert.match(read("src/components/widgets/calendar-tiles.tsx"), /"Nothing today"/);
   assert.match(read("src/components/calendar/calendar-view.tsx"), /No events<\/p>/);
   assert.equal(calendarsSummary([], String), "None yet");
   assert.equal(

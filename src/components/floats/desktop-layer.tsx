@@ -1,7 +1,8 @@
 "use client";
 
-import { FLOAT_VIEW } from "@/lib/state/dash";
 import { openInAtrium } from "@/lib/desktop/open-in-atrium";
+import { mergeGroups } from "@/lib/core/menu-groups";
+import { floatWidgetActionGroups } from "@/lib/state/widget-menu";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { FloatWindow } from "@/components/floats/float-window";
@@ -10,7 +11,8 @@ import { NoteInk } from "@/components/notes/note-ink";
 import { NoteEditor, NoteFormat, NotePhotos, addNotePhotos, useInkRedo } from "@/components/notes/note-pad";
 import { WidgetBody } from "@/components/widgets/widgets";
 import { boxOffscreen, fitBox } from "@/lib/desktop/desk";
-import { inkOnPaper, noteTitle } from "@/lib/core/format";
+import { widgetSizePresets } from "@/lib/desktop/desk-snap";
+import { inkOnPaper } from "@/lib/core/format";
 import { useAtrium } from "@/lib/state/store";
 import { WIDGET_LABEL, type NewsItem, type StickyNote, type ViewId, type WidgetKind } from "@/lib/core/types";
 import { closeNativeFloat, isTauri, openNativeFloat } from "@/lib/desktop/native-float";
@@ -152,12 +154,27 @@ export function DesktopLayer({
             w={win.w}
             h={win.h}
             title={WIDGET_LABEL[win.kind]}
+            ghost={Boolean(win.ghost)}
+            locked={Boolean(win.locked)}
+            frame={Boolean(win.frame)}
             onMove={(x, y) => updateWindow(win.id, { x, y })}
             onResize={(w, h) => updateWindow(win.id, { w, h })}
             onRaise={() => raise("win", win.id)}
             onClose={() => closeWindow(win.id)}
             viewKind={win.kind}
-            menu={{ go: [{ label: "Open in Atrium", onSelect: () => void openInAtrium(FLOAT_VIEW[win.kind], setView) }] }}
+            menu={mergeGroups(floatWidgetActionGroups(win.kind), {
+              window: [
+                { label: "Lock position", checked: Boolean(win.locked), onSelect: () => updateWindow(win.id, { locked: !win.locked }) },
+                ...widgetSizePresets(win.kind).map((p) => ({
+                  label: p.label,
+                  checked: Math.abs(win.w - p.w) <= 16 && Math.abs(win.h - p.h) <= 16,
+                  radio: true,
+                  onSelect: () => updateWindow(win.id, { w: p.w, h: p.h }),
+                })),
+                { label: "Ghost mode", checked: Boolean(win.ghost), onSelect: () => updateWindow(win.id, { ghost: !win.ghost }) },
+                { label: "Frame", checked: Boolean(win.frame), onSelect: () => updateWindow(win.id, { frame: !win.frame }) },
+              ],
+            })}
           >
             <WidgetBody kind={win.kind} headlines={headlines} newsLoading={newsLoading} newsError={newsError} newsMissed={newsMissed} />
           </FloatWindow>
@@ -204,7 +221,7 @@ function InPageNote({
         z={n.z}
         w={n.w}
         h={n.h}
-        title={noteTitle(n)}
+        title="Note"
         paper={n.color}
         minW={200}
         minH={160}
@@ -223,6 +240,7 @@ function InPageNote({
               color={ink}
               active={drawing}
               onChange={(inkStrokes) => updateNote(n.id, { ink: inkStrokes })}
+              onDone={onDraw}
             />
             <NotePhotos
               photos={n.photos ?? []}

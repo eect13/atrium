@@ -1,4 +1,5 @@
-import type { BoardSort, BoardTab, WatchItem, WatchKind } from "../core/types.ts";
+import { BOOK_CCY, type BoardSort, type BoardTab, type BookCcy, type WatchItem, type WatchKind } from "../core/types.ts";
+import { CCY_META } from "../core/format.ts";
 import { nameWeight } from "./psei-weight.ts";
 
 export type { BoardSort, BoardTab };
@@ -118,9 +119,169 @@ export const BINANCE_PAIRS: Record<string, { gecko: string; ticker: string; name
   ETHUSDT: { gecko: "ethereum", ticker: "ETH", name: "Ethereum" },
   SOLUSDT: { gecko: "solana", ticker: "SOL", name: "Solana" },
   XRPUSDT: { gecko: "ripple", ticker: "XRP", name: "XRP" },
+  BNBUSDT: { gecko: "binancecoin", ticker: "BNB", name: "BNB" },
+  DOGEUSDT: { gecko: "dogecoin", ticker: "DOGE", name: "Dogecoin" },
+  ADAUSDT: { gecko: "cardano", ticker: "ADA", name: "Cardano" },
+  TRXUSDT: { gecko: "tron", ticker: "TRX", name: "TRON" },
+  AVAXUSDT: { gecko: "avalanche-2", ticker: "AVAX", name: "Avalanche" },
+  LINKUSDT: { gecko: "chainlink", ticker: "LINK", name: "Chainlink" },
+  TONUSDT: { gecko: "the-open-network", ticker: "TON", name: "Toncoin" },
+  SUIUSDT: { gecko: "sui", ticker: "SUI", name: "Sui" },
+  DOTUSDT: { gecko: "polkadot", ticker: "DOT", name: "Polkadot" },
+  LTCUSDT: { gecko: "litecoin", ticker: "LTC", name: "Litecoin" },
+  BCHUSDT: { gecko: "bitcoin-cash", ticker: "BCH", name: "Bitcoin Cash" },
+  SHIBUSDT: { gecko: "shiba-inu", ticker: "SHIB", name: "Shiba Inu" },
+  UNIUSDT: { gecko: "uniswap", ticker: "UNI", name: "Uniswap" },
+  USDCUSDT: { gecko: "usd-coin", ticker: "USDC", name: "USD Coin" },
 };
 
 export const DEFAULT_GECKO_IDS = Object.values(BINANCE_PAIRS).map((p) => p.gecko);
+
+export const CRYPTO_GROUPS = [
+  { id: "all", label: "All" },
+  { id: "majors", label: "Majors" },
+  { id: "l1", label: "Layer 1" },
+  { id: "defi", label: "DeFi" },
+  { id: "memes", label: "Memes" },
+  { id: "stable", label: "Stablecoins" },
+] as const;
+
+export type CryptoGroup = (typeof CRYPTO_GROUPS)[number]["id"];
+
+export const CRYPTO_CATEGORY: Record<string, Exclude<CryptoGroup, "all">> = {
+  BTC: "majors",
+  ETH: "majors",
+  BNB: "majors",
+  XRP: "majors",
+  LTC: "majors",
+  BCH: "majors",
+  SOL: "l1",
+  ADA: "l1",
+  TRX: "l1",
+  AVAX: "l1",
+  TON: "l1",
+  SUI: "l1",
+  DOT: "l1",
+  LINK: "defi",
+  UNI: "defi",
+  DOGE: "memes",
+  SHIB: "memes",
+  USDT: "stable",
+  USDC: "stable",
+};
+
+export function cryptoGroupOf(symbolOrLabel: string): Exclude<CryptoGroup, "all"> | undefined {
+  const raw = symbolOrLabel
+    .trim()
+    .toUpperCase()
+    .replace(/-USD[T]?$/, "");
+  const key = raw.length > 4 && raw.endsWith("USDT") ? raw.slice(0, -4) : raw;
+  const byBinance = Object.values(BINANCE_PAIRS).find(
+    (p) => p.gecko.toUpperCase() === key || p.ticker === key,
+  );
+  if (byBinance) return CRYPTO_CATEGORY[byBinance.ticker];
+  if (key === "TETHER") return "stable";
+  return CRYPTO_CATEGORY[key];
+}
+
+const BOOK_CCY_SET = new Set<string>(BOOK_CCY);
+
+export function parseFxPair(raw: string): { id: string; base: BookCcy; quote: BookCcy; label: string } | null {
+  const cleaned = raw.trim().toUpperCase().replace(/[\s/_-]+/g, "").replace(/=X$/i, "");
+  if (!cleaned) return null;
+  if (cleaned.length === 3 && cleaned !== "USD" && BOOK_CCY_SET.has(cleaned)) {
+    const quote = cleaned as BookCcy;
+    return { id: `USD${quote}`, base: "USD", quote, label: `USD/${quote}` };
+  }
+  if (cleaned.length === 6) {
+    const base = cleaned.slice(0, 3);
+    const quote = cleaned.slice(3, 6);
+    if (base !== quote && BOOK_CCY_SET.has(base) && BOOK_CCY_SET.has(quote)) {
+      return { id: `${base}${quote}`, base: base as BookCcy, quote: quote as BookCcy, label: `${base}/${quote}` };
+    }
+  }
+  return null;
+}
+
+export function fxPairItem(base: BookCcy, quote: BookCcy): WatchItem {
+  const sym = `${base}${quote}`;
+  const baseName = CCY_META[base]?.name ?? base;
+  const quoteName = CCY_META[quote]?.name ?? quote;
+  const name = quote === "PHP" ? baseName : `${baseName} / ${quoteName}`;
+  return {
+    id: sym.toLowerCase(),
+    symbol: sym,
+    label: `${base}/${quote}`,
+    name,
+    kind: "fx",
+  };
+}
+
+export function resolveSearchWatch(
+  hit: { symbol: string; name: string; type: string; exch: string },
+  catalog: WatchItem[] = [],
+): WatchItem {
+  const ps = /\.PS$/i.test(hit.symbol);
+  const symbol = ps ? hit.symbol.replace(/\.PS$/i, "").toUpperCase() : hit.symbol;
+  const exch = hit.exch.toUpperCase();
+  const type = hit.type.toUpperCase();
+  const kind: WatchKind =
+    ps || exch.includes("PSE") || exch.includes("PHILIPPINE")
+      ? "stock"
+      : type === "CRYPTOCURRENCY"
+        ? "crypto"
+        : type === "CURRENCY"
+          ? "fx"
+          : type === "FUTURE" || type === "COMMODITY"
+            ? "cmdty"
+            : "global";
+  if (kind === "crypto") {
+    const ticker = hit.symbol.replace(/-USD[T]?$/i, "").toUpperCase();
+    const binance = BINANCE_PAIRS[`${ticker}USDT`];
+    if (binance) {
+      const cat = catalog.find((w) => w.kind === "crypto" && w.symbol === binance.gecko);
+      if (cat) return cat;
+      return { id: binance.ticker.toLowerCase(), symbol: binance.gecko, label: binance.ticker, name: binance.name, kind: "crypto" };
+    }
+    return { id: `yh-${hit.symbol}`, symbol: hit.symbol.toUpperCase(), label: ticker, name: hit.name, kind: "crypto" };
+  }
+  if (kind === "fx") {
+    const parsed = parseFxPair(hit.symbol);
+    if (parsed) {
+      const cat = catalog.find((w) => w.kind === "fx" && w.symbol === parsed.id);
+      if (cat) return cat;
+      return fxPairItem(parsed.base, parsed.quote);
+    }
+    return { id: `yh-${hit.symbol}`, symbol: hit.symbol, label: hit.symbol, name: hit.name, kind: "fx" };
+  }
+  return {
+    id: kind === "stock" ? `pse-${symbol}` : `yh-${hit.symbol}`,
+    symbol,
+    label: kind === "stock" ? symbol : hit.symbol,
+    name: hit.name,
+    kind,
+  };
+}
+
+const FX_SEARCH_ALIASES: Record<string, string> = {
+  CNY: "yuan rmb renminbi china chinese",
+  JPY: "yen japan japanese",
+  EUR: "euro europe european",
+  GBP: "pound sterling uk british",
+  KRW: "won korea korean",
+  SGD: "singapore",
+  HKD: "hong kong",
+  TWD: "taiwan",
+  THB: "baht thailand thai",
+  MYR: "ringgit malaysia malaysian",
+  INR: "rupee india indian",
+  AED: "dirham uae dubai emirates",
+  AUD: "australian australia",
+  CAD: "canadian canada",
+  CHF: "swiss franc switzerland",
+  USD: "dollar us america",
+  PHP: "peso philippine philippines",
+};
 
 export const PRIMARY_TABS: { id: BoardTab; label: string; short?: string }[] = [
   { id: "watcher", label: "Watcher" },
@@ -222,12 +383,27 @@ function needleOf(q: string) {
     .replace(/^pse[:\s-]+/, "");
 }
 
+function fxAliasesFor(label: string, symbol: string): string {
+  const parsed = parseFxPair(symbol) ?? parseFxPair(label);
+  const parts: string[] = ["forex fx currency"];
+  if (parsed) {
+    if (parsed.base === "PHP" || parsed.quote === "PHP") parts.push("peso");
+    const a = FX_SEARCH_ALIASES[parsed.base];
+    const b = FX_SEARCH_ALIASES[parsed.quote];
+    if (a) parts.push(a);
+    if (b) parts.push(b);
+  } else if (/php/i.test(`${label} ${symbol}`)) {
+    parts.push("peso");
+  }
+  return parts.join(" ");
+}
+
 function hayOf(item: { label: string; symbol: string; name?: string; kind?: string }) {
   const extra =
     item.kind === "fx"
-      ? "peso forex fx"
+      ? fxAliasesFor(item.label, item.symbol)
       : item.kind === "crypto"
-        ? "crypto coin"
+        ? "crypto coin usd usdt"
         : item.kind === "stock"
           ? "stock pse"
           : item.kind === "global"
@@ -246,7 +422,7 @@ export function matchQuery(q: string, item: { label: string; symbol: string; nam
   if (label === needle || symbol === needle) return true;
   if (label.startsWith(needle) || symbol.startsWith(needle)) return true;
   const hay = hayOf(item);
-  return needle.split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
+  return needle.split(/[\s/]+/).filter(Boolean).every((t) => hay.includes(t));
 }
 
 /** Higher is a closer ticker match. Used so “BDO” is not buried under a 24h sort. */

@@ -1,7 +1,7 @@
-import { BINANCE_PAIRS, downsample } from "./market-board.ts";
+import { BINANCE_PAIRS, downsample, parseFxPair } from "./market-board.ts";
 import { isoDate } from "../core/format.ts";
 import { fetchYahooSpark } from "./yahoo.ts";
-import { httpJson, isTauri } from "../core/http.ts";
+import { httpJson } from "../core/http.ts";
 import { writeLocal } from "../state/quota.ts";
 
 export const SPARK_RANGES = [
@@ -178,8 +178,6 @@ export function writeTapeSpark(id: string, values: number[], days: number) {
   writeLocal(TAPE_KEY, JSON.stringify(prev));
 }
 
-const FETCH_MS = 8_000;
-
 const RANGE_BINANCE: Record<SparkRange, { interval: string; limit: number }> = {
   "1d": { interval: "15m", limit: 96 },
   "1w": { interval: "1h", limit: 168 },
@@ -201,13 +199,7 @@ async function binanceKline(symbol: string, range: SparkRange): Promise<number[]
   ];
   for (const url of urls) {
     try {
-      const rows = isTauri()
-        ? await httpJson<Array<[number, string, string, string, string]>>(url)
-        : await (async () => {
-            const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) });
-            if (!res.ok) throw new Error(String(res.status));
-            return res.json() as Promise<Array<[number, string, string, string, string]>>;
-          })();
+      const rows = await httpJson<Array<[number, string, string, string, string]>>(url);
       if (!Array.isArray(rows) || rows.length < 4) continue;
       const closes = rows.map((r) => Number(r[4])).filter((n) => Number.isFinite(n) && n > 0);
       if (closes.length >= 4) return downsample(closes, 48);
@@ -218,28 +210,19 @@ async function binanceKline(symbol: string, range: SparkRange): Promise<number[]
   return [];
 }
 
-async function frankfurterSpark(from: string, range: SparkRange): Promise<number[]> {
+async function frankfurterSpark(from: string, to: string, range: SparkRange): Promise<number[]> {
   // ECB posts daily business-day rates; 1d window has <=2 points, so widen to at least 7 days.
   const days = Math.max(7, daysOf(range));
   const end = new Date();
   const start = new Date(end.getTime() - days * 86400000);
   const a = start.toISOString().slice(0, 10);
   const b = end.toISOString().slice(0, 10);
-  const url = `https://api.frankfurter.dev/v1/${a}..${b}?base=${from}&symbols=PHP`;
+  const url = `https://api.frankfurter.dev/v1/${a}..${b}?base=${from}&symbols=${to}`;
   try {
-    const json = isTauri()
-      ? await httpJson<{ rates?: Record<string, { PHP?: number }> }>(url)
-      : await (async () => {
-          const res = await fetch(url, {
-            signal: AbortSignal.timeout(FETCH_MS),
-            redirect: "follow",
-          });
-          if (!res.ok) throw new Error(String(res.status));
-          return res.json() as Promise<{ rates?: Record<string, { PHP?: number }> }>;
-        })();
+    const json = await httpJson<{ rates?: Record<string, Record<string, number>> }>(url);
     const vals = Object.keys(json.rates ?? {})
       .toSorted()
-      .map((d) => json.rates?.[d]?.PHP)
+      .map((d) => json.rates?.[d]?.[to])
       .filter((n): n is number => Number.isFinite(n) && (n as number) > 0);
     return vals.length >= 3 ? downsample(vals, 48) : [];
   } catch {
@@ -302,24 +285,38 @@ export async function fetchSparks({
         continue;
       }
       if (item.kind === "crypto") {
-        const pair = geckoToBinance[item.id] ?? (item.id.endsWith("USDT") ? item.id : "");
-        if (!pair) continue;
-        jobs.push(
-          binanceKline(pair, data.range).then((vals) => {
-            if (vals.length) {
-              writeSparkPart(data.range, item.id, vals);
-              out[item.id] = vals;
-            }
-          }),
-        );
-      } else if (item.kind === "fx") {
-        const from = item.id.replace(/PHP$/, "");
-        if (from === "USD" || from === "EUR" || from === "JPY" || from === "GBP") {
+        const direct = geckoToBinance[item.id] ?? (item.id.endsWith("USDT") ? item.id : "");
+        const yahooCrypto = /^[A-Z0-9]+-USD$/i.test(item.id);
+        if (direct) {
           jobs.push(
-            frankfurterSpark(from, data.range).then((vals) => {
+            binanceKline(direct, data.range).then((vals) => {
               if (vals.length) {
                 writeSparkPart(data.range, item.id, vals);
                 out[item.id] = vals;
+              }
+            }),
+          );
+        } else if (yahooCrypto) {
+          const base = item.id.replace(/-USD$/i, "").toUpperCase();
+          jobs.push(
+            binanceKline(`${base}USDT`, data.range).then(async (vals) => {
+              const final = vals.length ? vals : await fetchYahooSpark(item.id, data.range);
+              if (final.length) {
+                writeSparkPart(data.range, item.id, final);
+                out[item.id] = final;
+              }
+            }),
+          );
+        }
+      } else if (item.kind === "fx") {
+        const parsed = parseFxPair(item.id);
+        if (parsed) {
+          jobs.push(
+            frankfurterSpark(parsed.base, parsed.quote, data.range).then(async (vals) => {
+              const final = vals.length ? vals : await fetchYahooSpark(`${parsed.base}${parsed.quote}=X`, data.range);
+              if (final.length) {
+                writeSparkPart(data.range, item.id, final);
+                out[item.id] = final;
               }
             }),
           );

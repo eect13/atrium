@@ -43,7 +43,7 @@ On Windows this verifies the DPAPI seal/unseal round trip, atomic state file wri
 
 `tauri android build` links the compiled Rust library (`.so`) into `src-tauri/gen/android/app/src/main/jniLibs/` with a **symlink**. On Windows, creating symlinks requires **Developer Mode** (Settings → System → For developers → Developer Mode: On) or an elevated shell.
 
-- Release signing (optional): set `ATRIUM_ANDROID_KEYSTORE`, `ATRIUM_ANDROID_KEY_ALIAS`, and `ATRIUM_ANDROID_KEY_PASS` before running `apk.bat` (`node scripts/pack-android.mjs`). Without them, `pack-android.mjs` signs with the local debug keystore.
+- Release signing (optional): set `ATRIUM_ANDROID_KEYSTORE`, `ATRIUM_ANDROID_KEY_ALIAS`, and `ATRIUM_ANDROID_KEY_PASS` before running `build-android.bat` (`node scripts/pack-android.mjs`). Without them, `pack-android.mjs` signs with the local debug keystore.
 - Target WebView baseline: Chrome / Android System WebView 110+ (TypeScript `lib` is ES2023; use `src/lib/core/group-by.ts` instead of `Object.groupBy`).
 
 ## Android Native Sources (`src-tauri/android/`)

@@ -21,8 +21,8 @@ export const MENU_EV = {
 
 /** Physical screen px of the trigger. */
 export type MenuAnchor = { x: number; y: number; w: number; h: number };
-export type WireRow = { separator?: boolean; label?: string; checked?: boolean; destructive?: boolean };
-export type MenuOpen = { seq: number; owner: string; label: string; menuClassName: string; theme: "dark" | "light"; anchor: MenuAnchor; items: WireRow[] };
+export type WireRow = { separator?: boolean; label?: string; checked?: boolean; radio?: boolean; destructive?: boolean };
+export type MenuOpen = { seq: number; owner: string; label: string; menuClassName: string; theme: "dark" | "light"; anchor: MenuAnchor; fromPoint?: boolean; items: WireRow[] };
 
 /** Plain text of a row label (labels are strings; a few are small elements). */
 export function nodeText(n: ReactNode): string {
@@ -34,7 +34,7 @@ export function nodeText(n: ReactNode): string {
 }
 
 export function wireRows(items: MenuItem[]): WireRow[] {
-  return items.map((it) => (it.separator ? { separator: true } : { label: nodeText(it.label), checked: it.checked, destructive: it.destructive }));
+  return items.map((it) => (it.separator ? { separator: true } : { label: nodeText(it.label), checked: it.checked, radio: it.radio, destructive: it.destructive }));
 }
 
 /** This page is a native desktop float (note-/widget- window), not main or the web. */
@@ -49,7 +49,7 @@ export function inNativeFloat(): boolean {
  * does not fit in the work area; shift into it (8px margin); height capped at work area − 16px.
  * `pad` is the transparent margin around the panel (room for its shadow).
  */
-export function placeMenu(a: MenuAnchor, panel: { w: number; h: number }, work: { x: number; y: number; w: number; h: number }, scale: number, pad = 0) {
+export function placeMenu(a: MenuAnchor, panel: { w: number; h: number }, work: { x: number; y: number; w: number; h: number }, scale: number, pad = 0, alignStart = false) {
   const m = 8 * scale;
   const gap = 4 * scale;
   const w = Math.min(panel.w + 2 * pad, work.w - 2 * m);
@@ -60,7 +60,7 @@ export function placeMenu(a: MenuAnchor, panel: { w: number; h: number }, work: 
   const fitsAbove = above >= work.y + m;
   let y = fitsBelow || !fitsAbove ? below : above;
   y = Math.min(Math.max(y, work.y + m), work.y + work.h - m - h);
-  let x = a.x + a.w - w + pad;
+  let x = alignStart ? a.x - pad : a.x + a.w - w + pad;
   x = Math.min(Math.max(x, work.x + m), work.x + work.w - m - w);
   return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), flipped: !(fitsBelow || !fitsAbove) };
 }
@@ -72,7 +72,8 @@ let seqN = 0;
 export async function openNativeMenu(o: {
   label: string;
   menuClassName: string;
-  trigger: HTMLElement;
+  trigger?: HTMLElement | null;
+  point?: { x: number; y: number } | null;
   items: () => MenuItem[];
   onClosed: (refocus: boolean) => void;
 }): Promise<NativeMenuHandle | null> {
@@ -82,8 +83,12 @@ export async function openNativeMenu(o: {
     const me = getCurrentWebviewWindow();
     const seq = ++seqN + Math.floor(Math.random() * 1e6) * 1000;
     const [scale, pos] = await Promise.all([me.scaleFactor(), me.innerPosition()]);
-    const r = o.trigger.getBoundingClientRect();
-    const anchor = { x: pos.x + r.left * scale, y: pos.y + r.top * scale, w: r.width * scale, h: r.height * scale };
+    const r = o.trigger?.getBoundingClientRect();
+    const anchor = o.point
+      ? { x: pos.x + o.point.x * scale, y: pos.y + o.point.y * scale, w: 0, h: 0 }
+      : r
+        ? { x: pos.x + r.left * scale, y: pos.y + r.top * scale, w: r.width * scale, h: r.height * scale }
+        : { x: pos.x, y: pos.y, w: 240 * scale, h: 0 };
     const offs: (() => void)[] = [];
     let done = false;
     const finish = (refocus: boolean) => {
@@ -92,7 +97,7 @@ export async function openNativeMenu(o: {
       offs.forEach((f) => f());
       if (refocus) void me.setFocus().catch(() => undefined);
       o.onClosed(refocus);
-      if (refocus) o.trigger.focus();
+      if (refocus) o.trigger?.focus();
     };
     const shown = new Promise<boolean>((res) => {
       const t = setTimeout(() => res(false), 1200);
@@ -117,7 +122,7 @@ export async function openNativeMenu(o: {
       await me.onResized(() => void emitTo(MENU_LABEL, MENU_EV.close, { seq })),
     );
     const theme = document.documentElement.classList.contains("light") ? "light" : "dark";
-    const payload: MenuOpen = { seq, owner: me.label, label: o.label, menuClassName: o.menuClassName, theme, anchor, items: wireRows(o.items()) };
+    const payload: MenuOpen = { seq, owner: me.label, label: o.label, menuClassName: o.menuClassName, theme, anchor, fromPoint: Boolean(o.point), items: wireRows(o.items()) };
     await emitTo(MENU_LABEL, MENU_EV.open, payload);
     if (!(await shown)) {
       done = true;

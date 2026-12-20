@@ -23,6 +23,9 @@
     "deploy": "node scripts/deploy.mjs",
     "deploy:windows": "node scripts/deploy.mjs",
     "deploy:android": "node scripts/pack-android.mjs",
+    "build:windows": "node scripts/deploy.mjs",
+    "build:android": "node scripts/pack-android.mjs",
+    "build:all": "node scripts/deploy.mjs && node scripts/pack-android.mjs",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
     "tauri": "tauri"
