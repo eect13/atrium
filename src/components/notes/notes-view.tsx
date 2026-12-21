@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowDown, ArrowUp, ChevronUp, LayoutGrid, LayoutList, Palette, PinOff, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronUp, Layers, LayoutGrid, LayoutList, Palette, PinOff, Plus, Search, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { AddColorWheel } from "@/components/notes/note-color";
 import { NoteInk } from "@/components/notes/note-ink";
@@ -26,7 +26,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
 import { OverflowMenu } from "../ui/overflow-menu";
 
 export function NotesView() {
-  const { notes, notesLayout, addNote, updateNote, reorderNotes, removeNote, pinNote, unpinNote, raise, setNotesLayout } =
+  const { notes, notesLayout, addNote, updateNote, reorderNotes, removeNote, pinNote, unpinNote, unpinAllNotes, raise, setNotesLayout } =
     useAtrium(
       useShallow((s) => ({
         notes: s.notes,
@@ -37,6 +37,7 @@ export function NotesView() {
         removeNote: s.removeNote,
         pinNote: s.pinNote,
         unpinNote: s.unpinNote,
+        unpinAllNotes: s.unpinAllNotes,
         raise: s.raise,
         setNotesLayout: s.setNotesLayout,
       })),
@@ -48,15 +49,28 @@ export function NotesView() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [defaultColor, setDefaultColor] = useState<string>(NOTE_COLORS[0]!);
+  const [query, setQuery] = useState("");
+  const [colorFilter, setColorFilter] = useState<string | null>(null);
+  const [groupByColor, setGroupByColor] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ noteId: string; point: ContextPoint } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // Card 192: the mobile app has no floats, so pinned notes stay on the board and the pin is hidden.
   const floats = useFloatsAllowed();
   const boardNotes = floats ? notes.filter((n) => !n.pinned) : notes;
   const pinned = floats ? notes.filter((n) => n.pinned) : [];
+  const usedColors = Array.from(new Set(boardNotes.map((n) => n.color.toLowerCase())));
   const layout = notesLayout === "list" ? "list" : "board";
   const ordered = [...boardNotes].sort((a, b) => a.y - b.y || a.x - b.x);
-  let shown = ordered;
+  const q = query.trim().toLowerCase();
+  const filtered = ordered.filter((n) => {
+    if (colorFilter && n.color.toLowerCase() !== colorFilter) return false;
+    if (q) {
+      const hay = `${n.title ?? ""} ${n.text ?? ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  let shown = filtered;
   if (drag && drag.from !== drag.to) {
     const ids = ordered.map((n) => n.id);
     const from = ids.indexOf(drag.from);
@@ -65,9 +79,14 @@ export function NotesView() {
       ids.splice(from, 1);
       ids.splice(to, 0, drag.from);
       const byId = new Map(ordered.map((n) => [n.id, n]));
-      shown = ids.map((id) => byId.get(id)!);
+      shown = ids.map((id) => byId.get(id)!).filter((n) => filtered.some((f) => f.id === n.id));
     }
   }
+  const colorName = (c: string) => {
+    const idx = NOTE_COLORS.findIndex((p) => p.toLowerCase() === c.toLowerCase());
+    return idx >= 0 ? (NOTE_COLOR_NAMES[idx] ?? "Paper") : "Custom";
+  };
+  const activeFilters = Boolean(q || colorFilter);
   const previewRef = useRef(shown);
   previewRef.current = shown;
 
@@ -132,69 +151,177 @@ export function NotesView() {
   }
 
   return (
-    <div>
-      <div className="sticky top-0 z-20 mb-4 flex flex-wrap items-center gap-2 border-b border-border/60 bg-background/95 pb-3 pt-1 backdrop-blur">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <h2 className="font-display text-2xl font-medium tracking-tight">Sticky notes</h2>
-          <span className="font-mono text-xs tabular-nums text-muted-foreground">{shown.length}</span>
-        </div>
-        <div className="grow" />
-        <div className="flex items-center gap-1.5">
-          <Chip active={layout === "list"} onClick={() => setNotesLayout("list")}>
-            <LayoutList className="size-3.5" />
-            List
-          </Chip>
-          <Chip active={layout === "board"} onClick={() => setNotesLayout("board")}>
-            <LayoutGrid className="size-3.5" />
-            Board
-          </Chip>
-        </div>
-        <div className="relative flex items-center gap-1.5" ref={paletteRef}>
-          <Button type="button" size="sm" onClick={() => spawn(defaultColor)}>
-            <Plus className="size-4" />
-            New note
-          </Button>
-          <button
-            type="button"
-            aria-label="New note color"
-            aria-expanded={paletteOpen}
-            title="Pick note color"
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setPaletteOpen((v) => !v)}
-          >
-            <span className="size-3.5 rounded-full ring-1 ring-border" style={{ backgroundColor: defaultColor }} />
-            <Palette className="size-3.5 text-muted-foreground" />
-          </button>
-          {paletteOpen ? (
-            <div
-              role="dialog"
+    <div className="space-y-4">
+      <div className="sticky top-0 z-20 space-y-2.5 border-b border-border/60 bg-background/95 pb-3 pt-1 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 items-baseline gap-2.5">
+            <h2 className="font-display text-2xl font-medium tracking-tight">Sticky notes</h2>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {activeFilters ? `${shown.length} / ${ordered.length}` : shown.length}
+            </span>
+          </div>
+          <div className="grow" />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Chip active={layout === "list"} onClick={() => setNotesLayout("list")}>
+              <LayoutList className="size-3.5" />
+              List
+            </Chip>
+            <Chip active={layout === "board"} onClick={() => setNotesLayout("board")}>
+              <LayoutGrid className="size-3.5" />
+              Board
+            </Chip>
+            {usedColors.length > 1 ? (
+              <Chip active={groupByColor} onClick={() => setGroupByColor((v) => !v)}>
+                <Layers className="size-3.5" />
+                Group
+              </Chip>
+            ) : null}
+          </div>
+          <div className="relative flex items-center gap-1.5" ref={paletteRef}>
+            <Button type="button" size="sm" onClick={() => spawn(defaultColor)}>
+              <Plus className="size-4" />
+              New note
+            </Button>
+            <button
+              type="button"
               aria-label="New note color"
-              className="absolute right-0 top-12 z-40 w-60 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-float)]"
+              aria-expanded={paletteOpen}
+              title="Pick note color"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground shadow-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setPaletteOpen((v) => !v)}
             >
-              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                Pick paper color
-              </p>
-              <div className="grid grid-cols-4 gap-2">
-                {NOTE_COLORS.map((c, i) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
-                    title={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
-                    className="size-11 mx-auto rounded-full border border-border ring-1 ring-inset ring-black/10 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    style={{ background: c }}
-                    onClick={() => spawn(c)}
-                  />
-                ))}
+              <span className="size-3.5 rounded-full ring-1 ring-border" style={{ backgroundColor: defaultColor }} />
+              <Palette className="size-3.5 text-muted-foreground" />
+            </button>
+            {paletteOpen ? (
+              <div
+                role="dialog"
+                aria-label="New note color"
+                className="absolute right-0 top-12 z-40 w-60 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-float)]"
+              >
+                <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                  Pick paper color
+                </p>
+                <div className="grid grid-cols-4 gap-2">
+                  {NOTE_COLORS.map((c, i) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
+                      title={`Add ${NOTE_COLOR_NAMES[i] ?? "colour"} note`}
+                      className="size-11 mx-auto rounded-full border border-border ring-1 ring-inset ring-black/10 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      style={{ background: c }}
+                      onClick={() => spawn(c)}
+                    />
+                  ))}
+                </div>
+                <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2">
+                  <span className="text-xs text-muted-foreground">Custom shade</span>
+                  <AddColorWheel onPick={spawn} />
+                </div>
               </div>
-              <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2">
-                <span className="text-xs text-muted-foreground">Custom shade</span>
-                <AddColorWheel onPick={spawn} />
-              </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
         </div>
+        {ordered.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] max-w-xs flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search notes…"
+                aria-label="Search notes"
+                className="h-8 w-full rounded-full border border-border/75 bg-muted/45 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  className="absolute right-1.5 top-1/2 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  onClick={() => setQuery("")}
+                >
+                  <X className="size-3" aria-hidden />
+                </button>
+              ) : null}
+            </div>
+            {usedColors.length > 1 ? (
+              <div role="group" aria-label="Filter by paper color" className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={colorFilter === null}
+                  onClick={() => setColorFilter(null)}
+                  className={cn(
+                    "h-7 rounded-full px-2.5 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors",
+                    colorFilter === null ? "bg-foreground text-background" : "bg-muted/60 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  All
+                </button>
+                {usedColors.map((c) => {
+                  const active = colorFilter === c;
+                  const label = colorName(c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`Filter ${label}`}
+                      aria-pressed={active}
+                      title={label}
+                      onClick={() => setColorFilter(active ? null : c)}
+                      className={cn(
+                        "size-6 rounded-full border border-border transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+                      )}
+                      style={{ backgroundColor: c }}
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
+
+      {pinned.length > 0 ? (
+        <section className="rounded-xl border border-border/75 bg-card/65 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+              <PinOff className="size-3" aria-hidden />
+              Floating on desk · {pinned.length}
+            </h3>
+            {pinned.length > 1 ? (
+              <button
+                type="button"
+                className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground hover:text-foreground"
+                onClick={() => unpinAllNotes()}
+              >
+                Unpin all
+              </button>
+            ) : null}
+          </div>
+          <div className="divide-y divide-border/45">
+            {pinned.map((n) => (
+              <div key={n.id} className="flex items-center gap-2.5 py-1.5 first:pt-0 last:pb-0">
+                <span className="h-5 w-1.5 shrink-0 rounded-full ring-1 ring-border" style={{ backgroundColor: n.color }} />
+                <span className="min-w-0 grow truncate text-sm font-medium">{noteTitle(n)}</span>
+                <NoteTools
+                  color={n.color}
+                  pinned
+                  reveal="always"
+                  onColor={(color) => updateNote(n.id, { color })}
+                  onFloat={() => unpinNote(n.id)}
+                  onDelete={() => removeNote(n.id)}
+                />
+              </div>
+            ))}
+          </div>
+          <p className="mt-1.5 hidden text-[11px] text-muted-foreground lg:block">
+            Drag the top bar to move, corners to resize, or unpin to bring back here.
+          </p>
+        </section>
+      ) : null}
 
       {layout === "list" ? (
         <div ref={board} className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/80 bg-card shadow-[var(--shadow-card)]">
@@ -256,6 +383,51 @@ export function NotesView() {
             </p>
           ) : null}
         </div>
+      ) : groupByColor && usedColors.length > 1 ? (
+        <div ref={board} className="space-y-5">
+          {usedColors
+            .map((c) => ({ color: c, items: shown.filter((n) => n.color.toLowerCase() === c) }))
+            .filter((g) => g.items.length > 0)
+            .map((g) => (
+              <section key={g.color} className="space-y-2.5">
+                <h3 className="flex items-center gap-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  <span className="size-2.5 rounded-full border border-border" style={{ backgroundColor: g.color }} />
+                  {colorName(g.color)} · {g.items.length}
+                </h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {g.items.map((n) => (
+                    <BoardNote
+                      key={n.id}
+                      note={n}
+                      drawing={inkId === n.id}
+                      dragging={drag?.from === n.id}
+                      dropTarget={drag?.to === n.id && drag?.from !== n.id}
+                      onDraw={() => setInkId((id) => (id === n.id ? null : n.id))}
+                      onDoneDraw={() => setInkId(null)}
+                      onRaise={() => raise("note", n.id)}
+                      onDragStart={() => setDrag({ from: n.id, to: n.id })}
+                      onDragOver={(over) => setDrag((d) => (d?.from === n.id ? { from: n.id, to: over } : d))}
+                      onDragEnd={finishDrag}
+                      onUpdate={(patch) => updateNote(n.id, patch)}
+                      onPin={floats ? () => pinNote(n.id) : undefined}
+                      onDelete={() => removeNote(n.id)}
+                      onContextMenu={(e) => {
+                        if (!shouldOpenContextMenu(e)) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
+                      }}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          {!shown.length ? (
+            <p className="p-8 text-sm text-muted-foreground">
+              {activeFilters ? "No notes match your search or color filter." : "No notes yet."}
+            </p>
+          ) : null}
+        </div>
       ) : (
         <div ref={board} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((n) => (
@@ -284,42 +456,13 @@ export function NotesView() {
           ))}
           {!shown.length && (
             <p className="p-8 text-sm text-muted-foreground sm:col-span-2 xl:col-span-3">
-              {notes.length
-                ? "Pinned notes are floating on the desktop. Click New note to create another."
-                : "No notes yet. Click New note or pick a paper color above."}
+              {activeFilters
+                ? "No notes match your search or color filter."
+                : notes.length
+                  ? "Pinned notes are floating on the desktop. Click New note to create another."
+                  : "No notes yet. Click New note or pick a paper color above."}
             </p>
           )}
-        </div>
-      )}
-
-      {pinned.length > 0 && (
-        <div className="mt-5 border-t border-border/60 pt-4">
-          <h3 className="mb-2 flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.1em] text-muted-foreground">
-            <PinOff className="size-3.5" />
-            Floating on desk
-          </h3>
-          <div className="divide-y divide-border/50 rounded-xl border border-border/70 bg-card px-3">
-            {pinned.map((n) => (
-              <div key={n.id} className="flex items-center gap-2.5 py-1.5">
-                <span className="h-5 w-1.5 shrink-0 rounded-full ring-1 ring-border" style={{ backgroundColor: n.color }} />
-                <span className="min-w-0 grow truncate text-sm font-medium">{noteTitle(n)}</span>
-                <NoteTools
-                  color={n.color}
-                  pinned
-                  reveal="always"
-                  onColor={(color) => updateNote(n.id, { color })}
-                  onFloat={() => unpinNote(n.id)}
-                  onDelete={() => removeNote(n.id)}
-                />
-              </div>
-            ))}
-          </div>
-          <p className="mt-2 hidden text-xs text-muted-foreground lg:block">
-            Drag the bar at the top. Corners resize. Close or unpin to send it back.
-          </p>
-          <p className="mt-2 text-xs text-muted-foreground lg:hidden">
-            Pinned notes float on a wide screen. Unpin to edit them here.
-          </p>
         </div>
       )}
 

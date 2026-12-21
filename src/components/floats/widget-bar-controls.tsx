@@ -106,7 +106,7 @@ export function WidgetBarControls({ kind }: { kind: string }) {
         role="group"
         aria-label="Feed widget view"
         data-no-drag
-        className="hidden shrink-0 items-center gap-0.5 rounded-full bg-muted/75 p-0.5 @[320px]:inline-flex"
+        className="hidden shrink-0 items-center gap-0.5 rounded-full bg-muted/75 p-0.5 @[380px]:inline-flex"
       >
         {(
           [

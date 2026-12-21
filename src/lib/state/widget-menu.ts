@@ -52,7 +52,7 @@ const WIDGET_OPT_ANCHOR: Partial<Record<DashCard | WidgetKind, string>> = {
   agenda: "opt-calendar",
   weather: "opt-profile",
   finance: "opt-widgets",
-  notes: "opt-widgets",
+  notes: "opt-notes",
   news: "opt-feed-widget",
   quote: "opt-widgets",
   system: "opt-system-widget",

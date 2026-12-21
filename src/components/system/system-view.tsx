@@ -164,14 +164,14 @@ export function SystemView() {
               </div>
             </section>
 
-            {/* GPU (Windows NVML / PDH) */}
+            {/* GPU (NVIDIA NVML / AMD & Intel DXGI+PDH / Linux DRM / Android sysfs + WebGL) */}
             {stats.gpu ? (
               <section className="widget-glass flex flex-col justify-between rounded-[18px] p-5">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                       <Monitor className="size-3.5" aria-hidden />
-                      GPU
+                      GPU{stats.gpu.vendor ? ` · ${stats.gpu.vendor}` : ""}
                     </span>
                     <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                       {stats.gpu.tempC != null
@@ -181,15 +181,22 @@ export function SystemView() {
                           : "—"}
                     </span>
                   </div>
-                  <p className={cn("mt-2 font-display text-4xl font-medium tracking-tight tabular-nums", textTone(gpuTone))}>
-                    {Math.round(stats.gpu.utilPct)}%
+                  <p className={cn("mt-2 font-display text-4xl font-medium tracking-tight tabular-nums", stats.gpu.utilAvailable ? textTone(gpuTone) : "text-foreground")}>
+                    {stats.gpu.utilAvailable ? `${Math.round(stats.gpu.utilPct)}%` : "—"}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground" title={stats.gpu.name}>
                     {stats.gpu.name}
                   </p>
+                  {!stats.gpu.utilAvailable ? (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground/80">
+                      {stats.platform === "android"
+                        ? "GPU load restricted by Android OS"
+                        : "GPU load not exposed by browsers"}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="mt-4 space-y-2.5">
-                  {gpuHistory.length >= 2 ? (
+                  {stats.gpu.utilAvailable && gpuHistory.length >= 2 ? (
                     <Spark values={gpuHistory} up={gpuTone === "ok"} className="h-12 w-full" />
                   ) : (
                     <div className="h-12 rounded-lg bg-muted/40" />
@@ -197,14 +204,16 @@ export function SystemView() {
                   <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
                       className={cn("h-full rounded-full transition-[width] duration-300", barTone(gpuTone))}
-                      style={{ width: `${Math.min(100, stats.gpu.utilPct)}%` }}
+                      style={{ width: `${stats.gpu.utilAvailable ? Math.min(100, stats.gpu.utilPct) : 0}%` }}
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
                     <span>
                       {stats.gpu.vramTotalBytes > 0
-                        ? `VRAM ${formatBytes(stats.gpu.vramUsedBytes)} / ${formatBytes(stats.gpu.vramTotalBytes)}`
-                        : "Dedicated VRAM —"}
+                        ? `${stats.gpu.memoryKind === "shared" ? "Shared" : "VRAM"} ${formatBytes(stats.gpu.vramUsedBytes)} / ${formatBytes(stats.gpu.vramTotalBytes)}`
+                        : stats.gpu.utilAvailable
+                          ? "Memory —"
+                          : "Adapter detected via WebGL"}
                     </span>
                     <span>
                       {[
@@ -215,6 +224,21 @@ export function SystemView() {
                         .join(" · ")}
                     </span>
                   </div>
+                  {stats.gpus.length > 1 ? (
+                    <div className="space-y-1 border-t border-border/40 pt-1.5">
+                      {stats.gpus.slice(1, 3).map((g, idx) => (
+                        <div key={`${g.name}-${idx}`} className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums text-muted-foreground">
+                          <span className="truncate" title={g.name}>
+                            {g.vendor ? `${g.vendor} · ` : ""}{g.name}
+                          </span>
+                          <span className="shrink-0">
+                            {g.utilAvailable ? `${Math.round(g.utilPct)}%` : "—"}
+                            {g.vramTotalBytes > 0 ? ` · ${formatBytes(g.vramUsedBytes)}` : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               </section>
             ) : null}

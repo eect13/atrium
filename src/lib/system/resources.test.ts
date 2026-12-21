@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatFreq, formatRate, formatTemp, formatUptime, loadTone, pushSample } from "./resources.ts";
+import { cleanGpuRenderer, formatFreq, formatRate, formatTemp, formatUptime, loadTone, pushSample } from "./resources.ts";
 
 test("formatUptime renders human-friendly uptime labels", () => {
   assert.equal(formatUptime(0), "<1m");
@@ -43,4 +43,27 @@ test("formatFreq and formatTemp format hardware readouts cleanly", () => {
   assert.equal(formatFreq(3850), "3.85 GHz");
   assert.equal(formatTemp(Number.NaN), "—");
   assert.equal(formatTemp(48.6), "49°C");
+});
+
+test("cleanGpuRenderer normalizes ANGLE strings across vendors", () => {
+  assert.deepEqual(
+    cleanGpuRenderer("ANGLE (NVIDIA, NVIDIA GeForce GTX 1070 (0x00001B81) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    { name: "NVIDIA GeForce GTX 1070", vendor: "NVIDIA" },
+  );
+  assert.deepEqual(
+    cleanGpuRenderer("ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+    { name: "Intel Iris Xe Graphics", vendor: "Intel" },
+  );
+  assert.deepEqual(
+    cleanGpuRenderer("ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)"),
+    { name: "Adreno 740", vendor: "Qualcomm" },
+  );
+  assert.deepEqual(cleanGpuRenderer("AMD Radeon RX 7800 XT"), {
+    name: "AMD Radeon RX 7800 XT",
+    vendor: "AMD",
+  });
+  assert.deepEqual(cleanGpuRenderer("Mali-G715"), {
+    name: "Mali-G715",
+    vendor: "ARM",
+  });
 });

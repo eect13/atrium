@@ -1,7 +1,7 @@
 /**
  * System resource telemetry client and pure format helpers.
- * Uses native OS metrics (`system_stats`) inside Tauri, and graceful browser
- * telemetry in web preview / GitHub Pages.
+ * Uses native OS metrics (`system_stats`) inside Tauri (Windows DXGI/NVML/PDH, Linux DRM, Android JNI/sysfs),
+ * plus WebGL GPU identification and graceful browser telemetry in web preview / GitHub Pages.
  */
 import { isTauri } from "../core/http.ts";
 
@@ -14,10 +14,15 @@ export type DiskStat = {
 
 export type GpuStat = {
   name: string;
+  vendor: string | null;
+  utilAvailable: boolean;
   utilPct: number;
+  memoryKind: "dedicated" | "shared";
   vramUsedBytes: number;
   vramTotalBytes: number;
   vramPct: number;
+  sharedUsedBytes: number;
+  sharedTotalBytes: number;
   tempC: number | null;
   fanPct: number | null;
   powerWatts: number | null;
@@ -50,6 +55,7 @@ export type SystemStats = {
   diskReadBps: number | null;
   diskWriteBps: number | null;
   gpu: GpuStat | null;
+  gpus: GpuStat[];
   uptimeSecs: number;
   batteryPct: number | null;
   batteryCharging: boolean | null;
@@ -99,6 +105,93 @@ export function formatFreq(mhz: number): string {
 export function formatTemp(c: number): string {
   if (!Number.isFinite(c)) return "—";
   return `${Math.round(c)}°C`;
+}
+
+function inferVendor(text: string): string | null {
+  const s = text.toLowerCase();
+  if (s.includes("nvidia") || s.includes("geforce") || s.includes("quadro") || s.includes("rtx") || s.includes("gtx")) {
+    return "NVIDIA";
+  }
+  if (s.includes("amd") || s.includes("radeon") || s.includes("ati")) {
+    return "AMD";
+  }
+  if (s.includes("intel") || s.includes("iris") || s.includes("uhd graphics") || s.includes("arc ")) {
+    return "Intel";
+  }
+  if (s.includes("qualcomm") || s.includes("adreno")) {
+    return "Qualcomm";
+  }
+  if (s.includes("mali") || s.includes("arm ")) {
+    return "ARM";
+  }
+  if (s.includes("apple")) {
+    return "Apple";
+  }
+  return null;
+}
+
+/** Cleans verbose ANGLE / WebGL unmasked renderer strings into concise GPU model names. */
+export function cleanGpuRenderer(raw: string): { name: string; vendor: string | null } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { name: "", vendor: null };
+  let candidate = trimmed;
+  const angle = /^ANGLE\s*\((.+)\)$/i.exec(trimmed);
+  if (angle?.[1]) {
+    const parts = angle[1].split(",").map((p) => p.trim()).filter(Boolean);
+    // Formats: "Vendor, Renderer, Backend" or "Renderer Direct3D11 ..."
+    candidate = parts.length >= 2 ? parts[1]! : parts[0]!;
+  }
+  candidate = candidate
+    .replace(/\s*\(0x[0-9a-f]+\)/gi, "")
+    .replace(/\s*\(TM\)/gi, "")
+    .replace(/\s*\(R\)/gi, "")
+    .replace(/\s+Direct3D\d+.*$/i, "")
+    .replace(/\s+vs_\d+_\d+.*$/i, "")
+    .replace(/\s+OpenGL.*$/i, "")
+    .replace(/\s+Vulkan.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const vendor = inferVendor(trimmed) ?? inferVendor(candidate);
+  return { name: candidate || trimmed, vendor };
+}
+
+let webglGpuChecked = false;
+let webglGpuCache: { name: string; vendor: string | null } | null = null;
+
+function detectWebGlGpu(): { name: string; vendor: string | null } | null {
+  if (webglGpuChecked) return webglGpuCache;
+  webglGpuChecked = true;
+  if (typeof document === "undefined") return null;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = (canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl")) as WebGLRenderingContext | null;
+    if (!gl) return null;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const raw = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? "") : String(gl.getParameter(gl.RENDERER) ?? "");
+    const cleaned = cleanGpuRenderer(raw);
+    webglGpuCache = cleaned.name && cleaned.name !== "WebKit WebGL" ? cleaned : null;
+  } catch {
+    webglGpuCache = null;
+  }
+  return webglGpuCache;
+}
+
+function webglGpuStat(info: { name: string; vendor: string | null }): GpuStat {
+  return {
+    name: info.name,
+    vendor: info.vendor,
+    utilAvailable: false,
+    utilPct: 0,
+    memoryKind: "shared",
+    vramUsedBytes: 0,
+    vramTotalBytes: 0,
+    vramPct: 0,
+    sharedUsedBytes: 0,
+    sharedTotalBytes: 0,
+    tempC: null,
+    fanPct: null,
+    powerWatts: null,
+  };
 }
 
 export function pushSample(history: readonly number[], value: number, max = 30): number[] {
@@ -161,6 +254,8 @@ async function readBrowserStats(): Promise<SystemStats> {
   const uptimeSecs = typeof performance !== "undefined" ? Math.max(0, Math.floor(performance.now() / 1000)) : 0;
   const disks: DiskStat[] =
     diskTotalBytes > 0 ? [{ label: "Browser", usedBytes: diskUsedBytes, totalBytes: diskTotalBytes, pct: diskPct }] : [];
+  const gl = detectWebGlGpu();
+  const gpu = gl ? webglGpuStat(gl) : null;
 
   return {
     native: false,
@@ -182,7 +277,8 @@ async function readBrowserStats(): Promise<SystemStats> {
     disks,
     diskReadBps: null,
     diskWriteBps: null,
-    gpu: null,
+    gpu,
+    gpus: gpu ? [gpu] : [],
     uptimeSecs,
     batteryPct,
     batteryCharging,
@@ -200,7 +296,18 @@ async function readBrowserStats(): Promise<SystemStats> {
 export async function fetchSystemStats(): Promise<SystemStats> {
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
-    return await invoke<SystemStats>("system_stats");
+    const raw = await invoke<SystemStats>("system_stats");
+    const list = Array.isArray(raw.gpus) && raw.gpus.length ? raw.gpus : raw.gpu ? [raw.gpu] : [];
+    const gl = detectWebGlGpu();
+    if (!list.length && gl) {
+      const g = webglGpuStat(gl);
+      return { ...raw, gpu: g, gpus: [g] };
+    }
+    if (list.length && gl && list[0]!.name === "Android GPU") {
+      const enriched = [{ ...list[0]!, name: gl.name, vendor: gl.vendor ?? list[0]!.vendor }, ...list.slice(1)];
+      return { ...raw, gpu: enriched[0]!, gpus: enriched };
+    }
+    return { ...raw, gpu: list[0] ?? null, gpus: list };
   }
   return await readBrowserStats();
 }

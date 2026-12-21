@@ -45,6 +45,7 @@ import { isQuotaError, QUOTA_NOTE } from "@/lib/state/quota";
 import { QUOTE_CCY, STOCK_TAPES, WIDGET_LABEL, type Profile, type WidgetKind } from "@/lib/core/types";
 import { CCY_META, fmtTime } from "@/lib/core/format";
 import { DASH_LABEL, dashVisible, shiftDash, type DashCard } from "@/lib/state/dash";
+import { widgetOpts } from "@/lib/state/widget-prefs";
 import { useModHint } from "@/lib/core/keys";
 import { mapsPin, hasWeatherPin } from "@/lib/weather/weather";
 import { locateMe, locationBlockedCopy } from "@/lib/weather/locate";
@@ -76,21 +77,31 @@ const DESK: { kind: WidgetKind; need?: "finance" | "news" | "quotes" | "weather"
   { kind: "system", need: "system" },
 ];
 
-const JUMP = [
-  { id: "opt-appearance", label: "Appearance" },
-  { id: "opt-desk", label: "Desk" },
-  { id: "opt-dash", label: "Dashboard" },
-  { id: "opt-modules", label: "Modules" },
-  { id: "opt-markets", label: "Markets" },
-  { id: "opt-news", label: "Feed" },
-  { id: "opt-calendar", label: "Calendar" },
-  { id: "opt-profile", label: "Profile" },
-  { id: "opt-clocks", label: "Clocks" },
-  { id: "opt-clock", label: "Clock" },
-  { id: "opt-widgets", label: "Widgets" },
-  { id: "opt-keys", label: "Shortcuts" },
-  { id: "opt-storage", label: "Storage" },
-  { id: "opt-data", label: "Data" },
+type OptionsGroup = "all" | "general" | "workspace" | "features" | "data";
+const OPT_GROUPS: { id: OptionsGroup; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "general", label: "General" },
+  { id: "workspace", label: "Workspace" },
+  { id: "features", label: "Features" },
+  { id: "data", label: "Data" },
+];
+const JUMP: { id: string; label: string; group: Exclude<OptionsGroup, "all"> }[] = [
+  { id: "opt-appearance", label: "Appearance", group: "general" },
+  { id: "opt-profile", label: "Profile", group: "general" },
+  { id: "opt-startup", label: "Startup", group: "general" },
+  { id: "opt-dash", label: "Dashboard", group: "workspace" },
+  { id: "opt-widgets", label: "Widgets", group: "workspace" },
+  { id: "opt-desk", label: "Desk", group: "workspace" },
+  { id: "opt-modules", label: "Modules", group: "workspace" },
+  { id: "opt-calendar", label: "Calendar", group: "features" },
+  { id: "opt-clock", label: "Clock", group: "features" },
+  { id: "opt-clocks", label: "World clocks", group: "features" },
+  { id: "opt-notes", label: "Notes", group: "features" },
+  { id: "opt-markets", label: "Markets", group: "features" },
+  { id: "opt-news", label: "Feed", group: "features" },
+  { id: "opt-keys", label: "Shortcuts", group: "data" },
+  { id: "opt-storage", label: "Storage", group: "data" },
+  { id: "opt-data", label: "Data", group: "data" },
 ];
 
 
@@ -499,6 +510,10 @@ export function OptionsView() {
     closeWindow,
     closeAllWindows,
     notes,
+    notesLayout,
+    setNotesLayout,
+    dashPrefs,
+    setWidgetOpt,
     feeds,
     setFeedPack,
     feedPrefs,
@@ -524,6 +539,10 @@ export function OptionsView() {
       closeWindow: s.closeWindow,
       closeAllWindows: s.closeAllWindows,
       notes: s.notes,
+      notesLayout: s.notesLayout,
+      setNotesLayout: s.setNotesLayout,
+      dashPrefs: s.dashPrefs,
+      setWidgetOpt: s.setWidgetOpt,
       feeds: s.feeds,
       setFeedPack: s.setFeedPack,
       feedPrefs: s.feedPrefs,
@@ -544,6 +563,7 @@ export function OptionsView() {
   const [confirmSample, setConfirmSample] = useState(false);
   const [defaultBackupDir, setDefaultBackupDir] = useState<string | null>(null);
   const [startup, setStartup] = useState<StartupState>({ supported: false, enabled: false, minimized: false });
+  const [group, setGroup] = useState<OptionsGroup>("all");
   const canNativeBackup = nativeWindows();
   const canWebPicker =
     !isTauri() &&
@@ -576,6 +596,7 @@ export function OptionsView() {
   useEffect(() => {
     const jump = (id: string | null) => {
       if (!id) return;
+      setGroup("all");
       requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
@@ -637,8 +658,13 @@ export function OptionsView() {
   }
 
   function jump(id: string) {
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setGroup("all");
+    requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
+  const notesOpts = widgetOpts(dashPrefs, "notes");
+  const showGroup = (g: Exclude<OptionsGroup, "all">) => group === "all" || group === g;
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -646,19 +672,50 @@ export function OptionsView() {
         <h2 className="font-display text-2xl font-medium tracking-tight">Options</h2>
         <p className="text-xs text-muted-foreground">{APP_LABEL}</p>
       </div>
-      <nav className="flex flex-wrap gap-2" aria-label="Jump to section">
-        {JUMP.filter((s) => (s.id !== "opt-news" || modules.news) && (s.id !== "opt-markets" || modules.finance) && (s.id !== "opt-desk" || floats)).map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => jump(s.id)}
-            className="min-h-11 rounded-full border border-border bg-card px-3 text-xs text-muted-foreground hover:text-foreground"
-          >
-            {s.label}
-          </button>
-        ))}
-      </nav>
+      <div className="sticky top-0 z-10 -mx-1 space-y-2 border-b border-border/60 bg-background/95 px-1 pb-2.5 pt-1 backdrop-blur">
+        <div role="tablist" aria-label="Options categories" className="inline-flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
+          {OPT_GROUPS.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              role="tab"
+              aria-selected={group === g.id}
+              onClick={() => setGroup(g.id)}
+              className={
+                group === g.id
+                  ? "min-h-8 rounded-full bg-background px-3 text-xs font-medium text-foreground shadow-xs"
+                  : "min-h-8 rounded-full px-3 text-xs text-muted-foreground hover:text-foreground"
+              }
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
+        <nav className="flex flex-wrap gap-1.5" aria-label="Jump to section">
+          {JUMP.filter(
+            (s) =>
+              (group === "all" || s.group === group) &&
+              (s.id !== "opt-news" || modules.news) &&
+              (s.id !== "opt-markets" || modules.finance) &&
+              (s.id !== "opt-notes" || modules.notes !== false) &&
+              (s.id !== "opt-desk" || floats) &&
+              (s.id !== "opt-startup" || startup.supported),
+          ).map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => jump(s.id)}
+              className="min-h-8 rounded-full border border-border/80 bg-card px-2.5 text-[11px] text-muted-foreground hover:text-foreground"
+            >
+              {s.label}
+            </button>
+          ))}
+        </nav>
+      </div>
 
+      {showGroup("general") ? (
+        <section className="space-y-4" aria-label="General options">
+          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">General</h3>
       <Card id="opt-appearance" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
@@ -670,282 +727,6 @@ export function OptionsView() {
           </p>
         </CardContent>
       </Card>
-
-      {floats ? (
-      <Card id="opt-desk" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Floating desk</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Pop widgets out like sticky notes — calendar, weather, markets, feed. Nothing floats until you pin a note or open one from this list or the desk menu. Drag the bar at the top, resize any corner, Esc to dock.
-          </p>
-          {DESK.filter((d) => {
-            if (!d.need) return true;
-            if (d.need === "weather" || d.need === "clock" || d.need === "quotes" || d.need === "system") return modules[d.need] !== false;
-            return Boolean(modules[d.need]);
-          }).map((d) => {
-            const win = windows.find((w) => w.kind === d.kind);
-            return (
-              <div key={d.kind} className="flex items-center justify-between border-b border-border py-3 last:border-0">
-                <p className="text-sm">{WIDGET_LABEL[d.kind]}</p>
-                <Button
-                  variant={win ? "secondary" : "outline"}
-                  size="sm"
-                  onClick={() => (win ? closeWindow(win.id) : openWindow(d.kind))}
-                >
-                  {win ? "Close" : "Float"}
-                </Button>
-              </div>
-            );
-          })}
-          <p className="text-xs text-muted-foreground">
-            {pinned} pinned {pinned === 1 ? "note" : "notes"} on the desk.
-          </p>
-          {windows.length > 0 ? (
-            <Button variant="outline" onClick={() => closeAllWindows()}>
-              Close all widget windows
-            </Button>
-          ) : null}
-        </CardContent>
-      </Card>
-      ) : null}
-
-      {startup.supported ? (
-        <Card id="opt-startup" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Startup</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            <OptionsSwitchRow
-              title="Start with Windows"
-              hint="Launch Atrium automatically when you sign in to Windows."
-            >
-              <Switch
-                checked={startup.enabled}
-                onCheckedChange={(v) => void updateStartup(v, v ? startup.minimized : false)}
-                aria-label="Start with Windows"
-              />
-            </OptionsSwitchRow>
-            {startup.enabled ? (
-              <OptionsSwitchRow
-                title="Start minimized to tray"
-                hint="Keep the main window hidden in the system tray at login while desktop widgets stay active."
-              >
-                <Switch
-                  checked={startup.minimized}
-                  onCheckedChange={(v) => void updateStartup(true, v)}
-                  aria-label="Start minimized to tray"
-                />
-              </OptionsSwitchRow>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <Card id="opt-dash" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Dashboard</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Unlock the dashboard lock to drag cards, or step them here. Reset restores the factory order and widths.
-          </p>
-          {dashOrder.map((id, i) => {
-            const shown = dashVisible(dashOrder, modules, dashHidden).includes(id);
-            return (
-              <div key={id} className="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
-                <p id={`opt-dash-${id}`} className="text-sm">{DASH_LABEL[id]}</p>
-                <div className="flex items-center gap-1">
-                  <Switch
-                    checked={shown}
-                    onCheckedChange={() => toggleDashCard(id)}
-                    aria-labelledby={`opt-dash-${id}`}
-                  />
-                  <button
-                    type="button"
-                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
-                    aria-label={`Move ${DASH_LABEL[id]} up`}
-                    disabled={i === 0}
-                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, -1))}
-                  >
-                    <ChevronUp className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
-                    aria-label={`Move ${DASH_LABEL[id]} down`}
-                    disabled={i === dashOrder.length - 1}
-                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, 1))}
-                  >
-                    <ChevronDown className="size-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-          <Button variant="outline" onClick={() => resetDash()}>
-            Reset dashboard
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card id="opt-modules" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Modules</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center justify-between border-b border-border py-3">
-            <div>
-              <p id="opt-module-calendar" className="text-sm">
-                Calendar
-              </p>
-              <p className="text-xs text-muted-foreground">Core — always on</p>
-            </div>
-            <Switch checked disabled aria-labelledby="opt-module-calendar" />
-          </div>
-          {OPTIONAL.map((m) => (
-            <div key={m.id} className="flex items-center justify-between border-b border-border py-3 last:border-0">
-              <div>
-                <p id={`opt-module-${m.id}`} className="text-sm">
-                  {m.label}
-                </p>
-                <p className="text-xs text-muted-foreground">{!floats && "phone" in m ? m.phone : m.blurb}</p>
-              </div>
-              <Switch
-                checked={modules[m.id]}
-                onCheckedChange={() => toggleModule(m.id)}
-                aria-labelledby={`opt-module-${m.id}`}
-              />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      {modules.finance ? (
-        <Card id="opt-markets" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Stock tape</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Auto keeps PSE last on this desk. Yahoo still feeds the PSEi index, global last, sparks, and PE. Yahoo dropped .PS names, so both tapes keep Philippine last here.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {STOCK_TAPES.map((t) => (
-                <Chip
-                  key={t.id}
-                  active={(marketPrefs.stockTape ?? "auto") === t.id}
-                  onClick={() => setMarketPrefs({ stockTape: t.id })}
-                >
-                  {t.label}
-                </Chip>
-              ))}
-            </div>
-            <ul className="space-y-1 text-xs text-muted-foreground">
-              {STOCK_TAPES.map((t) => (
-                <li key={t.id}>
-                  {t.label} — {t.blurb}
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {modules.news ? (
-        <Card id="opt-news" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Feed</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Layout and digest behaviour for the Feed page. Context-neutral — no fixed topics or tickers.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-3">
-              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Sources</p>
-              <p className="text-sm text-muted-foreground">
-                Sources stay off until you pick them. A pack turns a slice on — not the whole catalog.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {sortedFeedPacks().map((p) => {
-                  const on = packIsOn(feeds, p.id);
-                  return (
-                    <Chip key={p.id} active={on} onClick={() => setFeedPack(p.id, !on)}>
-                      {p.label}
-                    </Chip>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {sortedFeedPacks().map((p) => `${p.label}: ${p.hint}`).join(" · ")}
-              </p>
-            </div>
-            <div className="space-y-1 border-t border-border pt-4">
-              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Layout</p>
-              <OptionsSwitchRow
-                title="Sources strip"
-                hint="Show the Sources · N control and pack chips on Feed. Off hides the strip; saved sources stay."
-              >
-                <Switch
-                  checked={feedPrefs.showSourcesStrip}
-                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSourcesStrip: v }))}
-                  aria-label="Sources strip"
-                />
-              </OptionsSwitchRow>
-              <OptionsSwitchRow
-                title="Summary block"
-                hint="Show the counted Summary under the digest hero. Off keeps digest and stories only."
-              >
-                <Switch
-                  checked={feedPrefs.showSummary}
-                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSummary: v }))}
-                  aria-label="Summary block"
-                />
-              </OptionsSwitchRow>
-              <OptionsSwitchRow
-                title="Comfortable story density"
-                hint="On = roomy story rows. Off = compact list for denser scanning."
-              >
-                <Switch
-                  checked={feedPrefs.comfortableDensity}
-                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, comfortableDensity: v }))}
-                  aria-label="Comfortable story density"
-                />
-              </OptionsSwitchRow>
-            </div>
-            <div className="space-y-1 border-t border-border pt-4">
-              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Digest</p>
-              <DigestFields prefs={feedPrefs} update={updateFeed} />
-            </div>
-            <div className="space-y-3 border-t border-border pt-4">
-              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Curate</p>
-              <p className="text-sm text-muted-foreground">
-                {feedPrefs.interests.length} interests · {feedPrefs.hub.length} in hub · {feedPrefs.pinned.length} pinned ·{" "}
-                {feedPrefs.hidden.length} hidden · {feedPrefs.muted.length} muted
-              </p>
-              {feedPrefs.hidden.length || feedPrefs.pinned.length || feedPrefs.muted.length ? (
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  onClick={() => {
-                    updateFeed((p) => ({ ...p, hidden: [], pinned: [], muted: [] }));
-                    toast("Curate reset");
-                  }}
-                >
-                  Reset pins, hidden, and muted
-                </Button>
-              ) : null}
-            </div>
-            <Button variant="outline" className="min-h-11" onClick={() => setView("news")}>
-              Open Feed
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <CalendarOptionsCard />
-
       <Card id="opt-profile" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Profile</CardTitle>
@@ -1057,31 +838,324 @@ export function OptionsView() {
           </div>
         </CardContent>
       </Card>
+      {startup.supported ? (
+        <Card id="opt-startup" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Startup</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            <OptionsSwitchRow
+              title="Start with Windows"
+              hint="Launch Atrium automatically when you sign in to Windows."
+            >
+              <Switch
+                checked={startup.enabled}
+                onCheckedChange={(v) => void updateStartup(v, v ? startup.minimized : false)}
+                aria-label="Start with Windows"
+              />
+            </OptionsSwitchRow>
+            {startup.enabled ? (
+              <OptionsSwitchRow
+                title="Start minimized to tray"
+                hint="Keep the main window hidden in the system tray at login while desktop widgets stay active."
+              >
+                <Switch
+                  checked={startup.minimized}
+                  onCheckedChange={(v) => void updateStartup(true, v)}
+                  aria-label="Start minimized to tray"
+                />
+              </OptionsSwitchRow>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+        </section>
+      ) : null}
 
-      <WorldClocksCard />
-      <ClockOptionsCard />
-      <WidgetsOptionsCard />
-
-      <Dialog open={wipeOpen} onOpenChange={setWipeOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete this profile?</DialogTitle>
-          </DialogHeader>
+      {showGroup("workspace") ? (
+        <section className="space-y-4 border-t border-border/50 pt-5" aria-label="Workspace options">
+          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Workspace</h3>
+      <Card id="opt-dash" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle>Dashboard</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Clears name, notes, calendar, books, watchlist, and feeds on this device. Backup first if
-            you want it back. This cannot be undone.
+            Unlock the dashboard lock to drag cards, or step them here. Reset restores the factory order and widths.
           </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => void confirmWipe()}>
-              Wipe and start fresh
+          {dashOrder.map((id, i) => {
+            const shown = dashVisible(dashOrder, modules, dashHidden).includes(id);
+            return (
+              <div key={id} className="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
+                <p id={`opt-dash-${id}`} className="text-sm">{DASH_LABEL[id]}</p>
+                <div className="flex items-center gap-1">
+                  <Switch
+                    checked={shown}
+                    onCheckedChange={() => toggleDashCard(id)}
+                    aria-labelledby={`opt-dash-${id}`}
+                  />
+                  <button
+                    type="button"
+                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    aria-label={`Move ${DASH_LABEL[id]} up`}
+                    disabled={i === 0}
+                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, -1))}
+                  >
+                    <ChevronUp className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    aria-label={`Move ${DASH_LABEL[id]} down`}
+                    disabled={i === dashOrder.length - 1}
+                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, 1))}
+                  >
+                    <ChevronDown className="size-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          <Button variant="outline" onClick={() => resetDash()}>
+            Reset dashboard
+          </Button>
+        </CardContent>
+      </Card>
+      <WidgetsOptionsCard />
+      {floats ? (
+      <Card id="opt-desk" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle>Floating desk</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Pop widgets out like sticky notes — calendar, weather, markets, feed. Nothing floats until you pin a note or open one from this list or the desk menu. Drag the bar at the top, resize any corner, Esc to dock.
+          </p>
+          {DESK.filter((d) => {
+            if (!d.need) return true;
+            if (d.need === "weather" || d.need === "clock" || d.need === "quotes" || d.need === "system") return modules[d.need] !== false;
+            return Boolean(modules[d.need]);
+          }).map((d) => {
+            const win = windows.find((w) => w.kind === d.kind);
+            return (
+              <div key={d.kind} className="flex items-center justify-between border-b border-border py-3 last:border-0">
+                <p className="text-sm">{WIDGET_LABEL[d.kind]}</p>
+                <Button
+                  variant={win ? "secondary" : "outline"}
+                  size="sm"
+                  onClick={() => (win ? closeWindow(win.id) : openWindow(d.kind))}
+                >
+                  {win ? "Close" : "Float"}
+                </Button>
+              </div>
+            );
+          })}
+          <p className="text-xs text-muted-foreground">
+            {pinned} pinned {pinned === 1 ? "note" : "notes"} on the desk.
+          </p>
+          {windows.length > 0 ? (
+            <Button variant="outline" onClick={() => closeAllWindows()}>
+              Close all widget windows
             </Button>
-            <Button variant="outline" onClick={() => setWipeOpen(false)}>
-              Cancel
-            </Button>
+          ) : null}
+        </CardContent>
+      </Card>
+      ) : null}
+      <Card id="opt-modules" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle>Modules</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-between border-b border-border py-3">
+            <div>
+              <p id="opt-module-calendar" className="text-sm">
+                Calendar
+              </p>
+              <p className="text-xs text-muted-foreground">Core — always on</p>
+            </div>
+            <Switch checked disabled aria-labelledby="opt-module-calendar" />
           </div>
-        </DialogContent>
-      </Dialog>
+          {OPTIONAL.map((m) => (
+            <div key={m.id} className="flex items-center justify-between border-b border-border py-3 last:border-0">
+              <div>
+                <p id={`opt-module-${m.id}`} className="text-sm">
+                  {m.label}
+                </p>
+                <p className="text-xs text-muted-foreground">{!floats && "phone" in m ? m.phone : m.blurb}</p>
+              </div>
+              <Switch
+                checked={modules[m.id]}
+                onCheckedChange={() => toggleModule(m.id)}
+                aria-labelledby={`opt-module-${m.id}`}
+              />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+        </section>
+      ) : null}
 
+      {showGroup("features") ? (
+        <section className="space-y-4 border-t border-border/50 pt-5" aria-label="Feature options">
+          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Features</h3>
+      <CalendarOptionsCard />
+      <ClockOptionsCard />
+      <WorldClocksCard />
+          {modules.notes !== false ? (
+            <Card id="opt-notes" className="scroll-mt-4">
+              <CardHeader>
+                <CardTitle>Notes</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">Default view</p>
+                    <p className="text-xs text-muted-foreground">Choose how the Notes tab opens.</p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Chip active={notesLayout !== "list"} onClick={() => setNotesLayout("board")}>Board</Chip>
+                    <Chip active={notesLayout === "list"} onClick={() => setNotesLayout("list")}>List</Chip>
+                  </div>
+                </div>
+                <OptionsSwitchRow
+                  title="Dashboard snippets"
+                  hint="Show body preview text inside Dashboard sticky note cards."
+                >
+                  <Switch
+                    aria-label="Notes widget: Dashboard snippets"
+                    checked={notesOpts.snippets}
+                    onCheckedChange={(v) => setWidgetOpt("notes", "snippets", v)}
+                  />
+                </OptionsSwitchRow>
+              </CardContent>
+            </Card>
+          ) : null}
+      {modules.finance ? (
+        <Card id="opt-markets" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Stock tape</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Auto keeps PSE last on this desk. Yahoo still feeds the PSEi index, global last, sparks, and PE. Yahoo dropped .PS names, so both tapes keep Philippine last here.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {STOCK_TAPES.map((t) => (
+                <Chip
+                  key={t.id}
+                  active={(marketPrefs.stockTape ?? "auto") === t.id}
+                  onClick={() => setMarketPrefs({ stockTape: t.id })}
+                >
+                  {t.label}
+                </Chip>
+              ))}
+            </div>
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              {STOCK_TAPES.map((t) => (
+                <li key={t.id}>
+                  {t.label} — {t.blurb}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
+      {modules.news ? (
+        <Card id="opt-news" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Feed</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Layout and digest behaviour for the Feed page. Context-neutral — no fixed topics or tickers.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="space-y-3">
+              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Sources</p>
+              <p className="text-sm text-muted-foreground">
+                Sources stay off until you pick them. A pack turns a slice on — not the whole catalog.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {sortedFeedPacks().map((p) => {
+                  const on = packIsOn(feeds, p.id);
+                  return (
+                    <Chip key={p.id} active={on} onClick={() => setFeedPack(p.id, !on)}>
+                      {p.label}
+                    </Chip>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {sortedFeedPacks().map((p) => `${p.label}: ${p.hint}`).join(" · ")}
+              </p>
+            </div>
+            <div className="space-y-1 border-t border-border pt-4">
+              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Layout</p>
+              <OptionsSwitchRow
+                title="Sources strip"
+                hint="Show the Sources · N control and pack chips on Feed. Off hides the strip; saved sources stay."
+              >
+                <Switch
+                  checked={feedPrefs.showSourcesStrip}
+                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSourcesStrip: v }))}
+                  aria-label="Sources strip"
+                />
+              </OptionsSwitchRow>
+              <OptionsSwitchRow
+                title="Summary block"
+                hint="Show the counted Summary under the digest hero. Off keeps digest and stories only."
+              >
+                <Switch
+                  checked={feedPrefs.showSummary}
+                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSummary: v }))}
+                  aria-label="Summary block"
+                />
+              </OptionsSwitchRow>
+              <OptionsSwitchRow
+                title="Comfortable story density"
+                hint="On = roomy story rows. Off = compact list for denser scanning."
+              >
+                <Switch
+                  checked={feedPrefs.comfortableDensity}
+                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, comfortableDensity: v }))}
+                  aria-label="Comfortable story density"
+                />
+              </OptionsSwitchRow>
+            </div>
+            <div className="space-y-1 border-t border-border pt-4">
+              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Digest</p>
+              <DigestFields prefs={feedPrefs} update={updateFeed} />
+            </div>
+            <div className="space-y-3 border-t border-border pt-4">
+              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Curate</p>
+              <p className="text-sm text-muted-foreground">
+                {feedPrefs.interests.length} interests · {feedPrefs.hub.length} in hub · {feedPrefs.pinned.length} pinned ·{" "}
+                {feedPrefs.hidden.length} hidden · {feedPrefs.muted.length} muted
+              </p>
+              {feedPrefs.hidden.length || feedPrefs.pinned.length || feedPrefs.muted.length ? (
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => {
+                    updateFeed((p) => ({ ...p, hidden: [], pinned: [], muted: [] }));
+                    toast("Curate reset");
+                  }}
+                >
+                  Reset pins, hidden, and muted
+                </Button>
+              ) : null}
+            </div>
+            <Button variant="outline" className="min-h-11" onClick={() => setView("news")}>
+              Open Feed
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+        </section>
+      ) : null}
+
+      {showGroup("data") ? (
+        <section className="space-y-4 border-t border-border/50 pt-5" aria-label="Data and system options">
+          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Data &amp; System</h3>
       <Card id="opt-keys" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Shortcuts</CardTitle>
@@ -1111,9 +1185,7 @@ export function OptionsView() {
           </div>
         </CardContent>
       </Card>
-
       <DeskStorage />
-
       <Card id="opt-data" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Calendar & data</CardTitle>
@@ -1156,6 +1228,28 @@ export function OptionsView() {
           )}
         </CardContent>
       </Card>
+        </section>
+      ) : null}
+
+      <Dialog open={wipeOpen} onOpenChange={setWipeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this profile?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Clears name, notes, calendar, books, watchlist, and feeds on this device. Backup first if
+            you want it back. This cannot be undone.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => void confirmWipe()}>
+              Wipe and start fresh
+            </Button>
+            <Button variant="outline" onClick={() => setWipeOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

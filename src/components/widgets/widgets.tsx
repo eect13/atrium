@@ -1760,9 +1760,10 @@ export function SystemBody() {
   const cpuTone = loadTone(cpuVal ?? 0);
   const memTone = loadTone(memVal ?? 0);
   const diskTone = loadTone(diskVal ?? 0);
-  const showGpu = opts.showGpu && stats.gpu != null;
+  const showGpu = opts.showGpu && stats.gpu != null && stats.gpu.utilAvailable;
   const gpuVal = stats.gpu?.utilPct ?? null;
   const gpuTone = loadTone(gpuVal ?? 0);
+  const gpuMemLabel = stats.gpu?.memoryKind === "shared" ? "Shared" : "";
   const hasNet = stats.netRxBps != null && stats.netTxBps != null;
   const diskShortLabel = stats.platform === "android" ? "Storage" : stats.native ? stats.diskLabel : "Store";
   const diskRowLabel = stats.platform === "android" ? "Storage" : stats.native ? `Disk ${stats.diskLabel}` : "Storage";
@@ -1886,7 +1887,7 @@ export function SystemBody() {
             tone: gpuTone,
             detail: [
               stats.gpu.vramTotalBytes > 0
-                ? `${formatBytes(stats.gpu.vramUsedBytes)} / ${formatBytes(stats.gpu.vramTotalBytes)}`
+                ? `${gpuMemLabel ? `${gpuMemLabel} ` : ""}${formatBytes(stats.gpu.vramUsedBytes)} / ${formatBytes(stats.gpu.vramTotalBytes)}`
                 : "",
               stats.gpu.tempC != null ? formatTemp(stats.gpu.tempC) : "",
             ]
