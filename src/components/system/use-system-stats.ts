@@ -1,52 +1,123 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { fetchSystemStats, pushSample, type SystemStats } from "@/lib/system/resources";
+import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { isTauri } from "@/lib/core/http";
+import { useAtrium } from "@/lib/state/store";
+import { widgetOpts } from "@/lib/state/widget-prefs";
+import { enrichSystemStats, fetchSystemStats, pushSample, type SystemStats } from "@/lib/system/resources";
 
-let sharedCpuHistory: number[] = [];
-let sharedMemHistory: number[] = [];
-let sharedGpuHistory: number[] = [];
-let lastUpdatedAt = 0;
+type HistorySnap = { cpu: number[]; mem: number[]; gpu: number[] };
+
+const DEDUPE_MS = 400;
+const CHANNEL_NAME = "atrium.system-stats";
+
+let sharedHistory: HistorySnap = { cpu: [], mem: [], gpu: [] };
+let lastSampleAt = 0;
+let eventWired = false;
+let channel: BroadcastChannel | null = null;
+const subscribers = new Set<(snap: HistorySnap) => void>();
+const queryClients = new Set<QueryClient>();
+
+function notifyAll() {
+  for (const fn of subscribers) fn(sharedHistory);
+}
+
+function recordAndSync(raw: SystemStats, at = Date.now(), broadcast = false, forceHistory = false) {
+  const stats = enrichSystemStats(raw);
+  if (forceHistory || at - lastSampleAt >= DEDUPE_MS) {
+    lastSampleAt = at;
+    sharedHistory = {
+      cpu: stats.cpuAvailable ? pushSample(sharedHistory.cpu, stats.cpuPct, 30) : sharedHistory.cpu,
+      mem: pushSample(sharedHistory.mem, stats.memPct, 30),
+      gpu: stats.gpu?.utilAvailable ? pushSample(sharedHistory.gpu, stats.gpu.utilPct, 30) : sharedHistory.gpu,
+    };
+  }
+  for (const qc of queryClients) {
+    qc.setQueryData<SystemStats>(["system-stats"], stats);
+  }
+  notifyAll();
+  if (broadcast && !isTauri() && channel) {
+    try {
+      channel.postMessage({ stats, at });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function ensureSyncWiring() {
+  if (eventWired || typeof window === "undefined") return;
+  eventWired = true;
+  if (isTauri()) {
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<SystemStats>("atrium:system-stats", (ev) => {
+          if (ev.payload) recordAndSync(ev.payload, Date.now(), false, false);
+        }),
+      )
+      .catch(() => {
+        /* ignore if event API unavailable */
+      });
+  } else if (typeof BroadcastChannel !== "undefined") {
+    try {
+      channel = new BroadcastChannel(CHANNEL_NAME);
+      channel.onmessage = (ev: MessageEvent<{ stats?: SystemStats; at?: number }>) => {
+        const payload = ev.data;
+        if (payload?.stats) {
+          recordAndSync(payload.stats, payload.at ?? Date.now(), false, false);
+        }
+      };
+    } catch {
+      channel = null;
+    }
+  }
+}
 
 /**
- * Polls live system resource telemetry via TanStack Query and maintains a shared
- * rolling 30-sample history so sparklines stay continuous across Dashboard, System tab, and floats.
+ * Polls live system resource telemetry via TanStack Query and keeps Dashboard, System tab,
+ * and floating System widgets locked to the exact same sample & rolling 30-sample sparklines
+ * via Tauri event broadcast (native) or BroadcastChannel (web).
  */
-export function useSystemStats(pollMs = 2000) {
-  const [history, setHistory] = useState<{ cpu: number[]; mem: number[]; gpu: number[] }>(() => ({
-    cpu: sharedCpuHistory,
-    mem: sharedMemHistory,
-    gpu: sharedGpuHistory,
-  }));
+export function useSystemStats(pollOverride?: number) {
+  const queryClient = useQueryClient();
+  const prefPollMs = useAtrium((s) => widgetOpts(s.dashPrefs, "system").pollMs);
+  const activePollMs = pollOverride ?? prefPollMs;
+  const [history, setHistory] = useState<HistorySnap>(sharedHistory);
+
+  useEffect(() => {
+    ensureSyncWiring();
+    queryClients.add(queryClient);
+    subscribers.add(setHistory);
+    setHistory(sharedHistory);
+    return () => {
+      subscribers.delete(setHistory);
+      queryClients.delete(queryClient);
+    };
+  }, [queryClient]);
 
   const query = useQuery<SystemStats>({
     queryKey: ["system-stats"],
-    queryFn: fetchSystemStats,
-    refetchInterval: pollMs,
-    refetchIntervalInBackground: false,
-    staleTime: 1000,
+    queryFn: async () => {
+      const stats = await fetchSystemStats(false);
+      recordAndSync(stats, Date.now(), true, false);
+      return stats;
+    },
+    refetchInterval: activePollMs,
+    refetchIntervalInBackground: true,
+    staleTime: Math.max(500, Math.floor(activePollMs * 0.7)),
     retry: 1,
   });
 
-  useEffect(() => {
-    const data = query.data;
-    if (!data) return;
-    if (query.dataUpdatedAt !== lastUpdatedAt) {
-      lastUpdatedAt = query.dataUpdatedAt;
-      if (data.cpuAvailable) {
-        sharedCpuHistory = pushSample(sharedCpuHistory, data.cpuPct, 30);
-      }
-      sharedMemHistory = pushSample(sharedMemHistory, data.memPct, 30);
-      if (data.gpu?.utilAvailable) {
-        sharedGpuHistory = pushSample(sharedGpuHistory, data.gpu.utilPct, 30);
-      }
-    }
-    setHistory({ cpu: sharedCpuHistory, mem: sharedMemHistory, gpu: sharedGpuHistory });
-  }, [query.data, query.dataUpdatedAt]);
+  const refreshNow = useCallback(async () => {
+    const stats = await fetchSystemStats(true);
+    recordAndSync(stats, Date.now(), true, true);
+    return stats;
+  }, []);
 
   return {
     ...query,
+    refreshNow,
     cpuHistory: history.cpu,
     memHistory: history.mem,
     gpuHistory: history.gpu,

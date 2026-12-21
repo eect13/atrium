@@ -473,6 +473,98 @@ html.light {
       pointer-events: auto;
     }
   }
+  /* Prowtege-style two-column Options console (mobile chip strip → desktop sticky rail). */
+  .options-console {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+  .options-nav-mobile {
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    min-width: 0;
+    max-width: 100%;
+    gap: 0.4rem;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 0.25rem;
+    scrollbar-width: none;
+  }
+  .options-nav-mobile::after {
+    content: "";
+    flex: 0 0 0.25rem;
+  }
+  .options-nav-mobile::-webkit-scrollbar {
+    display: none;
+  }
+  .options-jump-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+    padding: 0 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-border);
+    background: var(--color-card);
+    color: var(--color-foreground);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .options-jump-chip:hover {
+    background: var(--color-muted);
+  }
+  .options-jump-chip[aria-current="page"] {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    border-color: transparent;
+    font-weight: 600;
+  }
+  .options-nav-desktop {
+    display: none;
+  }
+  @media (min-width: 1024px) {
+    .options-console {
+      grid-template-columns: 228px minmax(0, 1fr);
+      gap: 1.5rem;
+    }
+    .options-nav-mobile {
+      display: none;
+    }
+    .options-nav-desktop {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      position: sticky;
+      top: 1rem;
+    }
+  }
+  .options-nav-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: 100%;
+    border-radius: 0.75rem;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-foreground);
+    text-align: left;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+  .options-nav-btn:hover {
+    background: color-mix(in oklab, var(--color-muted) 75%, transparent);
+    color: var(--color-foreground);
+  }
+  .options-nav-btn[aria-current="page"] {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    font-weight: 600;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

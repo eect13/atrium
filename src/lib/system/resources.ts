@@ -300,21 +300,25 @@ async function readBrowserStats(): Promise<SystemStats> {
   };
 }
 
-export async function fetchSystemStats(): Promise<SystemStats> {
+export function enrichSystemStats(raw: SystemStats): SystemStats {
+  const list = Array.isArray(raw.gpus) && raw.gpus.length ? raw.gpus : raw.gpu ? [raw.gpu] : [];
+  const gl = detectWebGlGpu();
+  if (!list.length && gl) {
+    const g = webglGpuStat(gl);
+    return { ...raw, gpu: g, gpus: [g] };
+  }
+  if (list.length && gl && list[0]!.name === "Android GPU") {
+    const enriched = [{ ...list[0]!, name: gl.name, vendor: gl.vendor ?? list[0]!.vendor }, ...list.slice(1)];
+    return { ...raw, gpu: enriched[0]!, gpus: enriched };
+  }
+  return { ...raw, gpu: list[0] ?? null, gpus: list };
+}
+
+export async function fetchSystemStats(force = false): Promise<SystemStats> {
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
-    const raw = await invoke<SystemStats>("system_stats");
-    const list = Array.isArray(raw.gpus) && raw.gpus.length ? raw.gpus : raw.gpu ? [raw.gpu] : [];
-    const gl = detectWebGlGpu();
-    if (!list.length && gl) {
-      const g = webglGpuStat(gl);
-      return { ...raw, gpu: g, gpus: [g] };
-    }
-    if (list.length && gl && list[0]!.name === "Android GPU") {
-      const enriched = [{ ...list[0]!, name: gl.name, vendor: gl.vendor ?? list[0]!.vendor }, ...list.slice(1)];
-      return { ...raw, gpu: enriched[0]!, gpus: enriched };
-    }
-    return { ...raw, gpu: list[0] ?? null, gpus: list };
+    const raw = await invoke<SystemStats>("system_stats", { force });
+    return enrichSystemStats(raw);
   }
   return await readBrowserStats();
 }

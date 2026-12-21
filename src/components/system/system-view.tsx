@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   Activity,
   ArrowDownUp,
@@ -21,6 +20,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/finance/books";
 import { formatFreq, formatRate, formatTemp, formatUptime, loadTone, type LoadTone } from "@/lib/system/resources";
 import { requestOptionsSection } from "@/lib/state/widget-menu";
+import { useAtrium } from "@/lib/state/store";
+import { widgetOpts } from "@/lib/state/widget-prefs";
 import { cn } from "@/lib/core/utils";
 
 const POLL_OPTIONS = [
@@ -59,8 +60,9 @@ function platformLabel(platform: string, native: boolean) {
 }
 
 export function SystemView() {
-  const [pollMs, setPollMs] = useState<number>(2000);
-  const { data: stats, isPending, isFetching, refetch, cpuHistory, memHistory, gpuHistory } = useSystemStats(pollMs);
+  const pollMs = useAtrium((s) => widgetOpts(s.dashPrefs, "system").pollMs);
+  const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
+  const { data: stats, isPending, isFetching, refreshNow, cpuHistory, memHistory, gpuHistory } = useSystemStats(pollMs);
 
   const cpuTone = loadTone(stats?.cpuPct ?? 0);
   const gpuTone = loadTone(stats?.gpu?.utilPct ?? 0);
@@ -92,7 +94,7 @@ export function SystemView() {
                   "rounded-full px-2.5 py-1 font-mono text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   pollMs === o.ms ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
                 )}
-                onClick={() => setPollMs(o.ms)}
+                onClick={() => setWidgetOpt("system", "pollMs", o.ms)}
               >
                 {o.label}
               </button>
@@ -102,7 +104,7 @@ export function SystemView() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void refetch()}
+            onClick={() => void refreshNow()}
             aria-label="Refresh system stats"
           >
             <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} aria-hidden />

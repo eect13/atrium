@@ -20,7 +20,7 @@ export type WeatherWidgetOpts = { hourly: boolean; forecast: boolean; details: b
 export type NotesWidgetOpts = { snippets: boolean; align: WidgetAlign };
 export type QuoteWidgetOpts = { attribution: boolean; align: WidgetAlign };
 export type NewsWidgetOpts = { mode: NewsWidgetMode; categories: boolean; compact: boolean; showActions: boolean; align: WidgetAlign };
-export type SystemWidgetOpts = { mode: SystemWidgetMode; showSparks: boolean; showGpu: boolean; showDisk: boolean; showUptime: boolean; align: WidgetAlign };
+export type SystemWidgetOpts = { mode: SystemWidgetMode; showSparks: boolean; showGpu: boolean; showDisk: boolean; showUptime: boolean; pollMs: 1000 | 2000 | 5000; align: WidgetAlign };
 
 export type WidgetOpts = {
   clock: ClockWidgetOpts;
@@ -75,7 +75,7 @@ export const WIDGET_DEFAULTS: WidgetOpts = {
   notes: { snippets: true, align: "auto" },
   quote: { attribution: true, align: "auto" },
   news: { mode: "latest", categories: true, compact: false, showActions: true, align: "auto" },
-  system: { mode: "overview", showSparks: true, showGpu: true, showDisk: true, showUptime: true, align: "auto" },
+  system: { mode: "overview", showSparks: true, showGpu: true, showDisk: true, showUptime: true, pollMs: 2000, align: "auto" },
 };
 
 export const WIDGET_OPTION_ROWS: { [K in keyof WidgetOpts]: { key: keyof WidgetOpts[K]; label: string }[] } = {
@@ -141,6 +141,7 @@ export function normalizeDashPrefs(raw: unknown): DashPrefs {
       else if (id === "finance" && k === "mode" && (v === "overview" || v === "both" || v === "news")) out[k] = v;
       else if (id === "news" && k === "mode" && (v === "latest" || v === "topics" || v === "saved" || v === "digest")) out[k] = v;
       else if (id === "system" && k === "mode" && (v === "overview" || v === "gauges" || v === "compact")) out[k] = v;
+      else if (id === "system" && k === "pollMs" && (v === 1000 || v === 2000 || v === 5000)) out[k] = v;
     }
     if (Object.keys(out).length) (widgets as Record<string, unknown>)[id] = out;
   }

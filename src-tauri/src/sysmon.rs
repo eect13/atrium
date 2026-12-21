@@ -2,6 +2,16 @@
 //! Uses zero extra crates on Windows (`windows-sys` already linked + runtime `dxgi.dll` & optional `nvml.dll`).
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Instant;
+use tauri::Emitter;
+
+const SAMPLE_COALESCE_MS: u128 = 700;
+static LAST_SAMPLE: Mutex<Option<(Instant, SystemStats)>> = Mutex::new(None);
+
+pub fn is_sample_fresh(elapsed_ms: u128, max_ms: u128) -> bool {
+    elapsed_ms < max_ms
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1747,8 +1757,18 @@ mod unix_sysmon {
 }
 
 #[tauri::command]
-pub async fn system_stats(app: tauri::AppHandle) -> Result<SystemStats, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn system_stats(app: tauri::AppHandle, force: Option<bool>) -> Result<SystemStats, String> {
+    if force != Some(true) {
+        if let Ok(guard) = LAST_SAMPLE.lock() {
+            if let Some((at, stats)) = guard.as_ref() {
+                if is_sample_fresh(at.elapsed().as_millis(), SAMPLE_COALESCE_MS) {
+                    return Ok(stats.clone());
+                }
+            }
+        }
+    }
+    let app_for_emit = app.clone();
+    let stats = tauri::async_runtime::spawn_blocking(move || {
         #[cfg(windows)]
         {
             let _ = app;
@@ -1800,7 +1820,12 @@ pub async fn system_stats(app: tauri::AppHandle) -> Result<SystemStats, String> 
         }
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    if let Ok(mut guard) = LAST_SAMPLE.lock() {
+        *guard = Some((Instant::now(), stats.clone()));
+    }
+    let _ = app_for_emit.emit("atrium:system-stats", &stats);
+    Ok(stats)
 }
 
 #[cfg(test)]
@@ -1891,6 +1916,14 @@ mod tests {
         assert_eq!(thermal_status_label(2).as_deref(), Some("Moderate"));
         assert_eq!(thermal_status_label(4).as_deref(), Some("Critical"));
         assert_eq!(thermal_status_label(-1), None);
+    }
+
+    #[test]
+    fn is_sample_fresh_coalesces_within_window() {
+        assert!(is_sample_fresh(0, SAMPLE_COALESCE_MS));
+        assert!(is_sample_fresh(SAMPLE_COALESCE_MS - 1, SAMPLE_COALESCE_MS));
+        assert!(!is_sample_fresh(SAMPLE_COALESCE_MS, SAMPLE_COALESCE_MS));
+        assert!(!is_sample_fresh(SAMPLE_COALESCE_MS + 250, SAMPLE_COALESCE_MS));
     }
 
     #[cfg(windows)]

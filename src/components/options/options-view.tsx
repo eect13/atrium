@@ -12,7 +12,7 @@ import { OPTIONS_SECTION_EVENT, takeOptionsSection } from "@/lib/state/widget-me
 import { APP_LABEL } from "@/lib/core/version";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, ChevronUp, LocateFixed } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, ChevronUp, HardDrive, HelpCircle, Layers, LayoutGrid, LocateFixed, SlidersHorizontal } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { AppearancePicker } from "@/components/shell/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -77,32 +77,52 @@ const DESK: { kind: WidgetKind; need?: "finance" | "news" | "quotes" | "weather"
   { kind: "system", need: "system" },
 ];
 
-type OptionsGroup = "all" | "general" | "workspace" | "features" | "data";
-const OPT_GROUPS: { id: OptionsGroup; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "general", label: "General" },
-  { id: "workspace", label: "Workspace" },
-  { id: "features", label: "Features" },
-  { id: "data", label: "Data" },
+type OptionsCategory = "general" | "workspace" | "calendar" | "productivity" | "data" | "shortcuts";
+
+const OPTIONS_CATEGORIES: Array<{
+  id: OptionsCategory;
+  label: string;
+  desc: string;
+  icon: typeof SlidersHorizontal;
+}> = [
+  { id: "general", label: "General & profile", desc: "Theme, name, region & startup", icon: SlidersHorizontal },
+  { id: "workspace", label: "Dashboard & desk", desc: "Cards, widgets, floats & modules", icon: LayoutGrid },
+  { id: "calendar", label: "Calendar & clock", desc: "Accounts, ICS, clock style & zones", icon: CalendarDays },
+  { id: "productivity", label: "Notes, markets & feed", desc: "Stickies, quotes, tape & digest", icon: Layers },
+  { id: "data", label: "Backup & storage", desc: "Export, restore, folder & reset", icon: HardDrive },
+  { id: "shortcuts", label: "Shortcuts & help", desc: "Command bar chords & tips", icon: HelpCircle },
 ];
-const JUMP: { id: string; label: string; group: Exclude<OptionsGroup, "all"> }[] = [
-  { id: "opt-appearance", label: "Appearance", group: "general" },
-  { id: "opt-profile", label: "Profile", group: "general" },
-  { id: "opt-startup", label: "Startup", group: "general" },
-  { id: "opt-dash", label: "Dashboard", group: "workspace" },
-  { id: "opt-widgets", label: "Widgets", group: "workspace" },
-  { id: "opt-desk", label: "Desk", group: "workspace" },
-  { id: "opt-modules", label: "Modules", group: "workspace" },
-  { id: "opt-calendar", label: "Calendar", group: "features" },
-  { id: "opt-clock", label: "Clock", group: "features" },
-  { id: "opt-clocks", label: "World clocks", group: "features" },
-  { id: "opt-notes", label: "Notes", group: "features" },
-  { id: "opt-markets", label: "Markets", group: "features" },
-  { id: "opt-news", label: "Feed", group: "features" },
-  { id: "opt-keys", label: "Shortcuts", group: "data" },
-  { id: "opt-storage", label: "Storage", group: "data" },
-  { id: "opt-data", label: "Data", group: "data" },
-];
+
+function categoryForOptionsSection(id: string): OptionsCategory | null {
+  switch (id.replace(/^#/, "")) {
+    case "opt-appearance":
+    case "opt-profile":
+    case "opt-startup":
+      return "general";
+    case "opt-dash":
+    case "opt-widgets":
+    case "opt-feed-widget":
+    case "opt-system-widget":
+    case "opt-desk":
+    case "opt-modules":
+      return "workspace";
+    case "opt-calendar":
+    case "opt-clock":
+    case "opt-clocks":
+      return "calendar";
+    case "opt-notes":
+    case "opt-markets":
+    case "opt-news":
+      return "productivity";
+    case "opt-storage":
+    case "opt-data":
+      return "data";
+    case "opt-keys":
+      return "shortcuts";
+    default:
+      return null;
+  }
+}
 
 
 /** Options › Calendar with Google Calendar off (Card 235): Calendars + Import calendar rows only. */
@@ -563,7 +583,7 @@ export function OptionsView() {
   const [confirmSample, setConfirmSample] = useState(false);
   const [defaultBackupDir, setDefaultBackupDir] = useState<string | null>(null);
   const [startup, setStartup] = useState<StartupState>({ supported: false, enabled: false, minimized: false });
-  const [group, setGroup] = useState<OptionsGroup>("all");
+  const [activeCategory, setActiveCategory] = useState<OptionsCategory>("general");
   const canNativeBackup = nativeWindows();
   const canWebPicker =
     !isTauri() &&
@@ -596,7 +616,8 @@ export function OptionsView() {
   useEffect(() => {
     const jump = (id: string | null) => {
       if (!id) return;
-      setGroup("all");
+      const cat = categoryForOptionsSection(id);
+      if (cat) setActiveCategory(cat);
       requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
@@ -657,70 +678,63 @@ export function OptionsView() {
     window.setTimeout(() => window.location.reload(), 200);
   }
 
-  function jump(id: string) {
-    const existing = document.getElementById(id);
-    if (existing) {
-      existing.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
-    setGroup("all");
-    requestAnimationFrame(() => {
-      document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }
   const notesOpts = widgetOpts(dashPrefs, "notes");
-  const showGroup = (g: Exclude<OptionsGroup, "all">) => group === "all" || group === g;
 
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="mx-auto max-w-6xl space-y-5">
       <div>
         <h2 className="font-display text-2xl font-medium tracking-tight">Options</h2>
-        <p className="text-xs text-muted-foreground">{APP_LABEL}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {APP_LABEL} · Profile, dashboard widgets, calendar, feeds, backups, and local storage.
+        </p>
       </div>
-      <div className="sticky top-0 z-10 -mx-1 space-y-2 border-b border-border/60 bg-background/95 px-1 pb-2.5 pt-1 backdrop-blur">
-        <div role="tablist" aria-label="Options categories" className="inline-flex flex-wrap gap-1 rounded-full bg-muted p-0.5">
-          {OPT_GROUPS.map((g) => (
-            <button
-              key={g.id}
-              type="button"
-              role="tab"
-              aria-selected={group === g.id}
-              onClick={() => setGroup(g.id)}
-              className={
-                group === g.id
-                  ? "min-h-8 rounded-full bg-background px-3 text-xs font-medium text-foreground shadow-xs"
-                  : "min-h-8 rounded-full px-3 text-xs text-muted-foreground hover:text-foreground"
-              }
-            >
-              {g.label}
-            </button>
-          ))}
-        </div>
-        <nav className="flex flex-wrap gap-1.5" aria-label="Jump to section">
-          {JUMP.filter(
-            (s) =>
-              (group === "all" || s.group === group) &&
-              (s.id !== "opt-news" || modules.news) &&
-              (s.id !== "opt-markets" || modules.finance) &&
-              (s.id !== "opt-notes" || modules.notes !== false) &&
-              (s.id !== "opt-desk" || floats) &&
-              (s.id !== "opt-startup" || startup.supported),
-          ).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => jump(s.id)}
-              className="min-h-8 rounded-full border border-border/80 bg-card px-2.5 text-[11px] text-muted-foreground hover:text-foreground"
-            >
-              {s.label}
-            </button>
-          ))}
+      <div className="options-console">
+        <nav className="options-nav-mobile" aria-label="Options categories">
+          {OPTIONS_CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const active = activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setActiveCategory(cat.id)}
+                className="options-jump-chip"
+              >
+                <Icon className="size-3.5 shrink-0" aria-hidden />
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
         </nav>
-      </div>
 
-      {showGroup("general") ? (
-        <section className="space-y-4" aria-label="General options">
-          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">General</h3>
+        <aside className="options-nav-desktop" aria-label="Options categories">
+          {OPTIONS_CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const active = activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setActiveCategory(cat.id)}
+                className="options-nav-btn"
+              >
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{cat.label}</span>
+                  <span className={cn("block truncate text-[11px] font-normal", active ? "text-primary-foreground/85" : "text-muted-foreground")}>
+                    {cat.desc}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </aside>
+
+        <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      {activeCategory === "general" ? (
+        <>
       <Card id="opt-appearance" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
@@ -874,12 +888,11 @@ export function OptionsView() {
           </CardContent>
         </Card>
       ) : null}
-        </section>
+        </>
       ) : null}
 
-      {showGroup("workspace") ? (
-        <section className="space-y-4 border-t border-border/50 pt-5" aria-label="Workspace options">
-          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Workspace</h3>
+      {activeCategory === "workspace" ? (
+        <>
       <Card id="opt-dash" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Dashboard</CardTitle>
@@ -997,15 +1010,19 @@ export function OptionsView() {
           ))}
         </CardContent>
       </Card>
-        </section>
+        </>
       ) : null}
 
-      {showGroup("features") ? (
-        <section className="space-y-4 border-t border-border/50 pt-5" aria-label="Feature options">
-          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Features</h3>
+      {activeCategory === "calendar" ? (
+        <>
       <CalendarOptionsCard />
       <ClockOptionsCard />
       <WorldClocksCard />
+        </>
+      ) : null}
+
+      {activeCategory === "productivity" ? (
+        <>
           {modules.notes !== false ? (
             <Card id="opt-notes" className="scroll-mt-4">
               <CardHeader>
@@ -1155,13 +1172,12 @@ export function OptionsView() {
           </CardContent>
         </Card>
       ) : null}
-        </section>
+        </>
       ) : null}
 
-      {showGroup("data") ? (
-        <section className="space-y-4 border-t border-border/50 pt-5" aria-label="Data and system options">
-          <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Data &amp; System</h3>
-      <Card id="opt-keys" className="scroll-mt-4">
+      {activeCategory === "shortcuts" ? (
+        <>
+      <Card id="opt-keys" className="scroll-mt-4 xl:col-span-2">
         <CardHeader>
           <CardTitle>Shortcuts</CardTitle>
         </CardHeader>
@@ -1190,6 +1206,11 @@ export function OptionsView() {
           </div>
         </CardContent>
       </Card>
+        </>
+      ) : null}
+
+      {activeCategory === "data" ? (
+        <>
       <DeskStorage />
       <Card id="opt-data" className="scroll-mt-4">
         <CardHeader>
@@ -1233,8 +1254,10 @@ export function OptionsView() {
           )}
         </CardContent>
       </Card>
-        </section>
+        </>
       ) : null}
+        </div>
+      </div>
 
       <Dialog open={wipeOpen} onOpenChange={setWipeOpen}>
         <DialogContent>
