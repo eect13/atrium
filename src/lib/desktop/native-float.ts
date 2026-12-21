@@ -1,5 +1,6 @@
 import { isTauri } from "../core/http.ts";
 import { nativeWindows } from "../core/platform.ts";
+import type { DeskSnap } from "../state/widget-prefs.ts";
 import { clampToMonitors, type Area } from "./desk-snap.ts";
 
 export { isTauri };
@@ -153,6 +154,27 @@ export async function resizeThisWindow(w: number, h: number) {
   }
 }
 
+export type NativeResizeDir =
+  | "North"
+  | "South"
+  | "East"
+  | "West"
+  | "NorthWest"
+  | "NorthEast"
+  | "SouthWest"
+  | "SouthEast";
+
+/** Initiate an OS-native resize drag from an edge or corner of a frameless detached float. */
+export async function startNativeResize(dir: NativeResizeDir) {
+  if (!nativeWindows()) return;
+  try {
+    const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    await getCurrentWebviewWindow().startResizeDragging(dir);
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function closeNativeFloat(kind: "note" | "widget", id: string) {
   if (!nativeWindows()) return;
   beginFloatKeep();
@@ -297,6 +319,7 @@ export function watchNativeBounds(onBox: (box: { x: number; y: number; w: number
   let timer = 0;
   let un1: (() => void) | undefined;
   let un2: (() => void) | undefined;
+  let un3: (() => void) | undefined;
   void (async () => {
     const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     const win = getCurrentWebviewWindow();
@@ -326,13 +349,42 @@ export function watchNativeBounds(onBox: (box: { x: number; y: number; w: number
     const stopResized = await win.onResized(bump);
     if (dead) stopResized();
     else un2 = stopResized;
+    const stopDone = await win.listen("atrium:bounds-done", () => {
+      window.clearTimeout(timer);
+      void save();
+    });
+    if (dead) stopDone();
+    else un3 = stopDone;
   })();
   return () => {
     dead = true;
     window.clearTimeout(timer);
     un1?.();
     un2?.();
+    un3?.();
   };
+}
+
+/** Sync live native snapping mode across all open desktop float windows. */
+export async function syncNativeSnapMode(mode: DeskSnap): Promise<void> {
+  if (!nativeWindows()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("desk_set_snap_mode", { mode });
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Attach OS-native live snapping (WM_MOVING / WM_SIZING / WM_EXITSIZEMOVE on Windows). */
+export async function attachNativeSnap(mode: DeskSnap): Promise<boolean> {
+  if (!nativeWindows()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return Boolean(await invoke<boolean>("desk_attach_snap", { mode }));
+  } catch {
+    return false;
+  }
 }
 
 /** Card 204: move this float to a snapped spot on its monitor's work area (logical px). */

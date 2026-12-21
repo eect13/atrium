@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
-import { clampDesk, clampSize, keyBox, resizeFrom, snapDesk, type ResizeCorner, type ResizeEdge } from "@/lib/desktop/desk";
+import { clampDesk, clampSize, deskMin, keyBox, resizeFrom, type ResizeCorner, type ResizeEdge } from "@/lib/desktop/desk";
 import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
 import { inkOnPaper } from "@/lib/core/format";
 import { cn } from "@/lib/core/utils";
@@ -13,7 +13,7 @@ import { WidgetBarControls } from "@/components/floats/widget-bar-controls";
 import { WeatherCardWash } from "@/components/weather/weather-panel";
 import { useViewRows } from "@/lib/state/widget-menu";
 import { refreshWidgetData, widgetHasRefresh } from "@/lib/state/widget-refresh";
-import { cardAlpha } from "@/lib/desktop/desk-snap";
+import { cardAlpha, snapResizeBox, snapWithGuides, type Area, type Box, type SnapGuide } from "@/lib/desktop/desk-snap";
 import { widgetLook } from "@/lib/state/widget-prefs";
 import { useAtrium } from "@/lib/state/store";
 import type { WidgetKind } from "@/lib/core/types";
@@ -23,15 +23,15 @@ export { clampDesk, fitBox, placeWindow } from "@/lib/desktop/desk";
 type Handle = ResizeCorner | ResizeEdge;
 
 const HANDLES: { id: Handle; box: string; cursor: string }[] = [
-  // Extend hit area outward so resize strips don't block the title bar drag area or right scrollbar.
-  { id: "n", box: "left-5 right-5 -top-3 h-4", cursor: "cursor-n-resize" },
-  { id: "s", box: "left-5 right-5 -bottom-3 h-4", cursor: "cursor-s-resize" },
-  { id: "e", box: "top-5 bottom-5 -right-3 w-4", cursor: "cursor-e-resize" },
-  { id: "w", box: "top-5 bottom-5 -left-3 w-4", cursor: "cursor-w-resize" },
-  { id: "nw", box: "-left-2 -top-2 size-5", cursor: "cursor-nw-resize" },
-  { id: "ne", box: "-right-2 -top-2 size-5", cursor: "cursor-ne-resize" },
-  { id: "sw", box: "-bottom-2 -left-2 size-5", cursor: "cursor-sw-resize" },
-  { id: "se", box: "-bottom-2 -right-2 size-5", cursor: "cursor-se-resize" },
+  // Sit inside the overflow-hidden card perimeter so handles are never clipped and remain effortless to grab.
+  { id: "n", box: "left-6 right-6 top-0 h-2.5", cursor: "cursor-n-resize" },
+  { id: "s", box: "left-6 right-6 bottom-0 h-3", cursor: "cursor-s-resize" },
+  { id: "e", box: "top-8 bottom-6 right-0 w-3", cursor: "cursor-e-resize" },
+  { id: "w", box: "top-8 bottom-6 left-0 w-3", cursor: "cursor-w-resize" },
+  { id: "nw", box: "left-0 top-0 size-5", cursor: "cursor-nw-resize" },
+  { id: "ne", box: "right-0 top-0 size-5", cursor: "cursor-ne-resize" },
+  { id: "sw", box: "bottom-0 left-0 size-6", cursor: "cursor-sw-resize" },
+  { id: "se", box: "bottom-0 right-0 size-7", cursor: "cursor-se-resize" },
 ];
 
 export function ResizeHandles({
@@ -46,9 +46,12 @@ export function ResizeHandles({
           key={c.id}
           aria-hidden="true"
           data-resize={c.id}
+          data-no-drag
           className={cn(
-            "absolute z-[3] touch-none opacity-0 hover:opacity-100",
-            "before:absolute before:inset-0 before:bg-transparent",
+            "absolute z-[4] touch-none",
+            c.id === "se"
+              ? "flex items-end justify-end p-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/w:opacity-45 hover:!opacity-100 [@media(hover:none)]:opacity-60"
+              : "bg-transparent transition-colors hover:bg-primary/15",
             c.box,
             c.cursor,
           )}
@@ -56,7 +59,13 @@ export function ResizeHandles({
             e.stopPropagation();
             onCorner(e, c.id);
           }}
-        />
+        >
+          {c.id === "se" ? (
+            <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+              <path d="M9.5 1.5L1.5 9.5M9.5 5.5L5.5 9.5M9.5 9.5H9.51" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          ) : null}
+        </div>
       ))}
     </>
   );
@@ -83,6 +92,8 @@ export function FloatWindow({
   onResize,
   onRaise,
   onClose,
+  neighbours = [],
+  onGuides,
   children,
 }: {
   x: number;
@@ -109,6 +120,8 @@ export function FloatWindow({
   onResize: (w: number, h: number) => void;
   onRaise: () => void;
   onClose: () => void;
+  neighbours?: Box[];
+  onGuides?: (guides: SnapGuide[]) => void;
   children: ReactNode;
 }) {
   const articleRef = useRef<HTMLElement>(null);
@@ -142,21 +155,48 @@ export function FloatWindow({
     const ac = new AbortController();
     dragAcRef.current = ac;
     const { signal } = ac;
+    const deskArea = (): Area => {
+      if (typeof window === "undefined") return { x: 0, y: 0, w: 1280, h: 800 };
+      const { minX, minY, padB } = deskMin();
+      return { x: minX, y: minY, w: Math.max(200, window.innerWidth - minX - 8), h: Math.max(200, window.innerHeight - minY - padB) };
+    };
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - ox;
       const dy = ev.clientY - oy;
+      const snapMode = widgetLook(useAtrium.getState().dashPrefs).deskSnap;
+      const area = deskArea();
+      const useSnap = snapMode !== "off" && !ev.altKey;
       if (kind === "move") {
-        const next = clampDesk(start.x + dx, start.y + dy, live.current.w, live.current.h);
-        live.current.x = next.x;
-        live.current.y = next.y;
+        const raw = clampDesk(start.x + dx, start.y + dy, live.current.w, live.current.h);
+        if (useSnap) {
+          const hit = snapWithGuides({ x: raw.x, y: raw.y, w: live.current.w, h: live.current.h }, area, snapMode, neighbours, 10);
+          const clamped = clampDesk(hit.x, hit.y, live.current.w, live.current.h);
+          live.current.x = clamped.x;
+          live.current.y = clamped.y;
+          onGuides?.(hit.guides);
+        } else {
+          live.current.x = raw.x;
+          live.current.y = raw.y;
+          onGuides?.([]);
+        }
         if (article) {
-          article.style.transform = `translate(${next.x - start.x}px, ${next.y - start.y}px)`;
+          article.style.transform = `translate(${live.current.x - start.x}px, ${live.current.y - start.y}px)`;
         }
       } else {
         const raw = resizeFrom(kind, start, dx, dy, minW, minH);
         const sized = clampSize(raw.x, raw.y, raw.w, raw.h);
         const pos = clampDesk(raw.x, raw.y, sized.w, sized.h);
-        live.current = { x: pos.x, y: pos.y, w: sized.w, h: sized.h };
+        const candidate: Box = { x: pos.x, y: pos.y, w: sized.w, h: sized.h };
+        if (useSnap) {
+          const hit = snapResizeBox(candidate, kind, area, snapMode, neighbours, 10);
+          const finalSized = clampSize(hit.box.x, hit.box.y, hit.box.w, hit.box.h);
+          const finalPos = clampDesk(hit.box.x, hit.box.y, finalSized.w, finalSized.h);
+          live.current = { x: finalPos.x, y: finalPos.y, w: finalSized.w, h: finalSized.h };
+          onGuides?.(hit.guides);
+        } else {
+          live.current = candidate;
+          onGuides?.([]);
+        }
         if (article) {
           article.style.transform = "";
           article.style.left = `${live.current.x}px`;
@@ -166,9 +206,12 @@ export function FloatWindow({
         }
       }
     };
-    const stop = () => {
+    const stop = (ev?: Event) => {
       ac.abort();
       dragging.current = false;
+      onGuides?.([]);
+      const altHeld = ev instanceof PointerEvent ? ev.altKey : false;
+      const snapMode = widgetLook(useAtrium.getState().dashPrefs).deskSnap;
       if (article) {
         article.style.transform = "";
         article.style.willChange = "";
@@ -176,14 +219,17 @@ export function FloatWindow({
         article.style.top = `${live.current.y}px`;
       }
       if (kind === "move") {
-        const snapped = snapDesk(live.current.x, live.current.y, live.current.w, live.current.h);
-        live.current.x = snapped.x;
-        live.current.y = snapped.y;
-        if (article) {
-          article.style.left = `${snapped.x}px`;
-          article.style.top = `${snapped.y}px`;
+        if (snapMode !== "off" && !altHeld) {
+          const hit = snapWithGuides(live.current, deskArea(), snapMode, neighbours, 16);
+          const clamped = clampDesk(hit.x, hit.y, live.current.w, live.current.h);
+          live.current.x = clamped.x;
+          live.current.y = clamped.y;
+          if (article) {
+            article.style.left = `${clamped.x}px`;
+            article.style.top = `${clamped.y}px`;
+          }
         }
-        onMove(snapped.x, snapped.y);
+        onMove(live.current.x, live.current.y);
       } else {
         onMove(live.current.x, live.current.y);
         onResize(live.current.w, live.current.h);
@@ -228,6 +274,7 @@ export function FloatWindow({
       onContextMenu={(e) => {
         if (!shouldOpenContextMenu(e)) return;
         e.preventDefault();
+        e.stopPropagation();
         setCtxPt({ x: e.clientX, y: e.clientY });
       }}
     >

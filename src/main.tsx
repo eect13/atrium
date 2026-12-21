@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { parseFloatHash } from "./lib/desktop/native-float";
-import { restoreStateFromFile } from "./lib/state/state-file";
+import { restoreFloatOverflowFromFile, restoreStateFromFile } from "./lib/state/state-file";
 import "./styles.css";
 
 const el = document.getElementById("atrium-root");
@@ -42,6 +42,7 @@ async function boot() {
   }
   if (!flo) await restoreStateFromFile();
   if (flo) {
+    await restoreFloatOverflowFromFile();
     const [{ Providers }, { FloatShell }] = await Promise.all([
       import("./components/shell/providers"),
       import("./components/floats/float-shell"),

@@ -23,6 +23,7 @@ test("normalizeDash fills missing cards and drops junk (including removed agenda
     "notes",
     "finance",
     "quote",
+    "system",
   ]);
   assert.deepEqual(normalizeDash(undefined), [...DASH_CARDS]);
 });
@@ -76,19 +77,21 @@ test("Feed rename: dash + float labels say Feed, Quotes plural", async () => {
   assert.equal(WIDGET_LABEL.quote, "Quotes");
 });
 
-test("registry: 7-widget Bento defaults form two exact 12x2 blocks", async () => {
+test("registry: 8-widget Bento defaults preserve existing block proportions", async () => {
   const { DASH_LABEL, DASH_SPAN_N } = await import("./dash.ts");
   const { WIDGET_LABEL } = await import("../core/types.ts");
   const saved = ["weather", "quote", "finance", "notes", "news"];
   assert.deepEqual(normalizeDash(saved).slice(0, 5), saved);
-  assert.deepEqual(normalizeDash(saved).slice(5), ["calendar", "clock"]);
+  assert.deepEqual(normalizeDash(saved).slice(5), ["calendar", "clock", "system"]);
   assert.equal(DASH_LABEL.clock, WIDGET_LABEL.clock);
   assert.equal(DASH_LABEL.calendar, WIDGET_LABEL.calendar);
   assert.equal(DASH_LABEL.weather, WIDGET_LABEL.weather);
+  assert.equal(DASH_LABEL.system, WIDGET_LABEL.system);
   assert.equal(DASH_SPAN_N.weather, 4);
   assert.equal(DASH_SPAN_N.finance, 8);
   assert.equal(DASH_SPAN_N.calendar + DASH_SPAN_N.clock, 12);
   assert.equal(DASH_SPAN_N.finance + DASH_SPAN_N.news, 12);
+  assert.equal(DASH_SPAN_N.system, 4);
 });
 
 test("registry: removed cards drop out of saved orders", () => {
@@ -99,9 +102,20 @@ test("registry: removed cards drop out of saved orders", () => {
 test("dashVisible follows module toggles", async () => {
   const { dashVisible } = await import("./dash.ts");
   const all = normalizeDash(undefined);
-  assert.deepEqual(dashVisible(all, { finance: false, notes: false, news: false, quotes: false, weather: false, clock: false }), [
+  assert.deepEqual(dashVisible(all, { finance: false, notes: false, news: false, quotes: false, weather: false, clock: false, system: false }), [
     "calendar",
   ]);
   assert.ok(dashVisible(all, { finance: false, notes: false, news: false, quotes: false, weather: false }).includes("clock"));
   assert.deepEqual(dashVisible(all, { finance: true, notes: true, news: true }), all);
+});
+
+test("normalizeDashHidden keeps unique valid card ids and dashVisible respects hidden cards", async () => {
+  const { dashVisible, normalizeDashHidden } = await import("./dash.ts");
+  assert.deepEqual(normalizeDashHidden(["system", "bogus", "system", "quote"]), ["system", "quote"]);
+  assert.deepEqual(normalizeDashHidden(null), []);
+  const all = normalizeDash(undefined);
+  const shown = dashVisible(all, { finance: true, notes: true, news: true }, ["system", "quote"]);
+  assert.ok(!shown.includes("system"));
+  assert.ok(!shown.includes("quote"));
+  assert.ok(shown.includes("calendar"));
 });

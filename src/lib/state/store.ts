@@ -40,9 +40,10 @@ import type {
   WidgetKind,
 } from "../core/types";
 import { applyDeskProfile, DEFAULT_REGION, normalizeMarkets, regionOf } from "../core/region";
-import { isQuotaError, reportStorageQuota } from "./quota";
+import { readBigItem, removeBigItem, writeBigItem } from "./big-storage";
+import { isTauri } from "../core/http";
 import { normalizeScreen, normalizeScreenCap, normalizeScreenPe, normalizeScreenVol, normalizeScreenYld } from "../finance/screener";
-import { DASH_LAYOUT_VER, DEFAULT_DASH, DASH_ROWS_N, DASH_SPAN_N, migrateDashLayout, normalizeDash, normalizeDashRow, normalizeDashSpan, type DashCard } from "./dash";
+import { DASH_CARDS, DASH_LAYOUT_VER, DEFAULT_DASH, DASH_ROWS_N, DASH_SPAN_N, dashEntry, isDashCardModuleOn, migrateDashLayout, normalizeDash, normalizeDashHidden, normalizeDashRow, normalizeDashSpan, type DashCard } from "./dash";
 import { normalizeCalViews, type CalView } from "../calendar/cal-view";
 import { asNewsTag, keepNewsChip } from "../feed/headline";
 import { safeLaunchView } from "../core/view-crash";
@@ -177,6 +178,7 @@ type Data = {
   quoteCcy: QuoteCcy;
   marketPrefs: MarketPrefs;
   dashOrder: DashCard[];
+  dashHidden: DashCard[];
   dashLocked: boolean;
   dashSpan: Partial<Record<DashCard, number>>;
   dashRow: Partial<Record<DashCard, 1 | 2>>;
@@ -256,6 +258,8 @@ type State = Data & {
   setQuoteCcy: (ccy: QuoteCcy) => void;
   setMarketPrefs: (p: Partial<MarketPrefs>) => void;
   setDashOrder: (order: DashCard[]) => void;
+  toggleDashCard: (id: DashCard) => void;
+  showAllDashCards: () => void;
   setDashLocked: (v: boolean) => void;
   setDashSpan: (id: DashCard, n: number) => void;
   setDashRow: (id: DashCard, rows: 1 | 2) => void;
@@ -300,6 +304,13 @@ function asProfile(raw?: Partial<Profile> | null, fallback?: Profile): Profile {
   const tagline = staleTagline(line) || (fallback?.tagline ? staleTagline(fallback.tagline) : "");
   const region = regionOf(raw?.region ?? fallback?.region).id;
   const r = regionOf(region);
+  const backupDir =
+    typeof raw?.backupDir === "string"
+      ? raw.backupDir.trim()
+      : typeof fallback?.backupDir === "string"
+        ? fallback.backupDir.trim()
+        : "";
+  const backupPrompt = raw?.backupPrompt ?? fallback?.backupPrompt;
   return {
     name,
     city,
@@ -310,6 +321,8 @@ function asProfile(raw?: Partial<Profile> | null, fallback?: Profile): Profile {
     tz: typeof raw?.tz === "string" && raw.tz.trim() ? raw.tz.trim() : (fallback?.tz || r.tz),
     locale: typeof raw?.locale === "string" && raw.locale.trim() ? raw.locale.trim() : (fallback?.locale || r.locale),
     markets: normalizeMarkets(raw?.markets ?? fallback?.markets, region),
+    ...(backupDir ? { backupDir } : {}),
+    ...(backupPrompt ? { backupPrompt: true } : {}),
   };
 }
 
@@ -384,7 +397,7 @@ function blankDesk(): Data {
     profile: { name: "", city: "", lat: null, lon: null, tagline: DEFAULT_TAGLINE, region: DEFAULT_REGION, tz: regionOf(DEFAULT_REGION).tz, locale: regionOf(DEFAULT_REGION).locale, markets: [DEFAULT_REGION] },
     theme: "dark",
     view: "dashboard",
-    modules: { calendar: true, weather: true, clock: true, notes: true, finance: true, news: true, quotes: true },
+    modules: { calendar: true, weather: true, clock: true, notes: true, finance: true, news: true, quotes: true, system: true },
     events: [],
     eventCats: DEFAULT_EVENT_CATS.map((c) => ({ ...c })),
     notes: [],
@@ -402,6 +415,7 @@ function blankDesk(): Data {
     quoteCcy: "PHP",
     marketPrefs: { ...DEFAULT_MARKET_PREFS },
     dashOrder: [...DEFAULT_DASH],
+    dashHidden: [],
     dashLocked: true,
     dashSpan: {},
     dashRow: {},
@@ -497,6 +511,9 @@ export const useAtrium = create<State>()(
           }
           if (id === "clock" && !next.clock) {
             windows = windows.filter((w) => w.kind !== "clock");
+          }
+          if (id === "system" && !next.system) {
+            windows = windows.filter((w) => w.kind !== "system");
           }
           return { modules: next, view, windows };
         }),
@@ -936,6 +953,29 @@ export const useAtrium = create<State>()(
           return { marketPrefs };
         }),
       setDashOrder: (order) => set({ dashOrder: normalizeDash(order) }),
+      toggleDashCard: (id) =>
+        set((s) => {
+          const entry = dashEntry(id);
+          if (entry.need && !isDashCardModuleOn(id, s.modules)) {
+            return {
+              modules: { ...s.modules, [entry.need]: true },
+              dashHidden: s.dashHidden.filter((c) => c !== id),
+            };
+          }
+          const isHidden = s.dashHidden.includes(id);
+          return {
+            dashHidden: isHidden ? s.dashHidden.filter((c) => c !== id) : [...s.dashHidden, id],
+          };
+        }),
+      showAllDashCards: () =>
+        set((s) => {
+          const nextMods = { ...s.modules };
+          for (const id of DASH_CARDS) {
+            const need = dashEntry(id).need;
+            if (need) nextMods[need] = true;
+          }
+          return { modules: nextMods, dashHidden: [] };
+        }),
       setDashLocked: (dashLocked) => set({ dashLocked }),
       setDashSpan: (id, n) =>
         set((s) => {
@@ -951,7 +991,7 @@ export const useAtrium = create<State>()(
           else next[id] = rows;
           return { dashRow: next };
         }),
-      resetDash: () => set({ dashOrder: [...DEFAULT_DASH], dashSpan: {}, dashRow: {} }),
+      resetDash: () => set({ dashOrder: [...DEFAULT_DASH], dashHidden: [], dashSpan: {}, dashRow: {} }),
       setWidgetOpt: (id, key, on) =>
         set((s) => ({ dashPrefs: { ...s.dashPrefs, widgets: { ...s.dashPrefs.widgets, [id]: { ...(s.dashPrefs.widgets[id] ?? {}), [key]: on } } } })),
       unlockAllWindows: () => set((s) => ({ windows: s.windows.map((w) => (w.locked ? { ...w, locked: false } : w)) })),
@@ -1013,30 +1053,12 @@ export const useAtrium = create<State>()(
       name: "atrium.v1",
       version: 35,
       storage: createJSONStorage(() => realmStorageWired({
-        getItem: (key) => {
-          if (typeof localStorage === "undefined") return null;
-          try {
-            return localStorage.getItem(key);
-          } catch {
-            return null;
-          }
-        },
+        getItem: (key) => readBigItem(key),
         setItem: (key, value) => {
-          if (typeof localStorage === "undefined") return;
-          try {
-            localStorage.setItem(key, value);
-          } catch (err) {
-            if (isQuotaError(err)) reportStorageQuota();
-            else throw err;
-          }
+          writeBigItem(key, value, { mirrorIdb: !isTauri() });
         },
         removeItem: (key) => {
-          if (typeof localStorage === "undefined") return;
-          try {
-            localStorage.removeItem(key);
-          } catch {
-            /* ignore */
-          }
+          removeBigItem(key);
         },
       })),
       migrate: (persisted, version) => {
@@ -1186,6 +1208,7 @@ export const useAtrium = create<State>()(
               finance: true,
               news: true,
               quotes: true,
+              system: true,
               ...(p.modules ?? {}),
             },
           };
@@ -1278,6 +1301,7 @@ export const useAtrium = create<State>()(
               finance: true,
               news: true,
               quotes: true,
+              system: true,
               ...(p.modules ?? {}),
             },
           };
@@ -1312,6 +1336,7 @@ export const useAtrium = create<State>()(
         quoteCcy: s.quoteCcy,
         marketPrefs: s.marketPrefs,
         dashOrder: s.dashOrder,
+        dashHidden: s.dashHidden,
         dashLocked: s.dashLocked,
         dashSpan: s.dashSpan,
         dashRow: s.dashRow,
@@ -1396,6 +1421,7 @@ export const useAtrium = create<State>()(
             : current.quoteCcy,
           railCollapsed: Boolean(p.railCollapsed ?? current.railCollapsed),
           dashOrder: dashLayout.order,
+          dashHidden: normalizeDashHidden((p as { dashHidden?: unknown }).dashHidden ?? (current as Data).dashHidden),
           dashLocked: (p.dashLocked ?? current.dashLocked) !== false,
           dashSpan: dashLayout.span,
           dashRow: dashLayout.row,
@@ -1415,6 +1441,7 @@ export const useAtrium = create<State>()(
             finance: (p.modules?.finance ?? current.modules.finance) !== false,
             news: (p.modules?.news ?? current.modules.news) !== false,
             quotes: (p.modules?.quotes ?? current.modules.quotes) !== false,
+            system: (p.modules as { system?: boolean } | undefined)?.system !== false,
           },
           marketPrefs: {
             ...DEFAULT_MARKET_PREFS,

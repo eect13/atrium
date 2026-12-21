@@ -22,6 +22,10 @@ export function refreshWidgetData(id: string, queryClient: QueryClient) {
     void syncNow();
     return;
   }
+  if (id === "system") {
+    void queryClient.invalidateQueries({ queryKey: ["system-stats"] });
+    return;
+  }
   if (id === "news") {
     void queryClient.invalidateQueries({ queryKey: ["feeds"] });
     // Also notify the main window when triggered from a detached native Feed float.
@@ -36,5 +40,5 @@ export function refreshWidgetData(id: string, queryClient: QueryClient) {
 }
 
 export function widgetHasRefresh(id: string): boolean {
-  return id === "weather" || id === "finance" || id === "quote" || id === "calendar" || id === "news";
+  return id === "weather" || id === "finance" || id === "quote" || id === "calendar" || id === "news" || id === "system";
 }

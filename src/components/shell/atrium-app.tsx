@@ -5,6 +5,7 @@ import {
   CalendarDays,
   Clock,
   CloudSun,
+  Cpu,
   LayoutGrid,
   Menu,
   Newspaper,
@@ -58,6 +59,9 @@ const WeatherView = lazy(() =>
 const ClockView = lazy(() =>
   import("@/components/clock/clock-view").then((m) => ({ default: m.ClockView })),
 );
+const SystemView = lazy(() =>
+  import("@/components/system/system-view").then((m) => ({ default: m.SystemView })),
+);
 const WarmQueries = lazy(() =>
   import("@/components/shell/warm-queries").then((m) => ({ default: m.WarmQueries })),
 );
@@ -65,18 +69,26 @@ import { DeskMenu } from "@/components/floats/desk-chrome";
 import { resolveCommand, suggestCommands } from "@/lib/state/desk-search";
 import { fetchFeed } from "@/lib/feed/feeds";
 import { FEED_ALL, storiesFor } from "@/lib/feed/feed";
-import { mixStories } from "@/lib/feed/headline";
+import { mixStories, stripHtmlText } from "@/lib/feed/headline";
 import { NOTE_COLORS, deskZone, isoDate, uid } from "@/lib/core/format";
 import { applyDeskProfile, normalizeMarkets, regionOf } from "@/lib/core/region";
 import { useModHint } from "@/lib/core/keys";
 import { parseWhen } from "@/lib/calendar/parse-when";
-import { NEWS_REFRESH_SIGNAL } from "@/lib/state/widget-refresh";
+import { NEWS_REFRESH_SIGNAL, refreshWidgetData } from "@/lib/state/widget-refresh";
 import { useAtrium } from "@/lib/state/store";
+import { buildAppContextItems } from "@/lib/state/app-context-menu";
+import { requestFeedHook, requestOpenCalAccounts } from "@/lib/state/widget-menu";
+import { requestQuickAdd } from "@/lib/calendar/quick-add";
+import { saveProfileBackup } from "@/lib/state/profile-desk";
+import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { tabSortPatch } from "@/lib/finance/market-board";
 import type { Feed, ModuleId, NewsItem, ViewId } from "@/lib/core/types";
 import { toViewId } from "@/lib/core/types";
 import { features } from "@/lib/core/features";
 import { rememberMainWindow } from "@/lib/desktop/native-session";
+import { syncNativeSnapMode } from "@/lib/desktop/native-float";
+import { widgetLook } from "@/lib/state/widget-prefs";
 import { captureDeskBoxes } from "@/lib/desktop/desk-capture";
 import { startRealmSync } from "@/lib/state/realm-wire";
 import { nativeWindows } from "@/lib/core/platform";
@@ -125,10 +137,15 @@ function readNewsSnap(ids: string[]): { items: NewsItem[]; missed: string[]; all
       all?: NewsItem[];
     };
     if (!raw || raw.key !== ids.join(",") || !Array.isArray(raw.items) || !raw.items.length) return undefined;
+    const cleanStory = (it: NewsItem): NewsItem => ({
+      ...it,
+      title: stripHtmlText(it.title) || it.title,
+      desc: stripHtmlText(it.desc),
+    });
     return {
-      items: raw.items,
+      items: raw.items.map(cleanStory),
       missed: Array.isArray(raw.missed) ? raw.missed : [],
-      all: Array.isArray(raw.all) && raw.all.length ? raw.all : undefined,
+      all: Array.isArray(raw.all) && raw.all.length ? raw.all.map(cleanStory) : undefined,
     };
   } catch {
     return undefined;
@@ -168,6 +185,7 @@ const NAV: {
   { id: "finance", label: "Finance", icon: Wallet, module: "finance" },
   { id: "quotes", label: "Quotes", icon: Quote, module: "quotes" },
   { id: "news", label: "Feed", icon: Newspaper, module: "news" },
+  { id: "system", label: "System", icon: Cpu, module: "system" },
 ];
 
 /** `items` = the 40 mixed headlines Latest shows; `all` = every story fetched (Topics ranks these, Card 188). */
@@ -259,12 +277,14 @@ function DeskClock() {
 }
 
 function NavButton({
+  navId,
   label,
   icon: Icon,
   on,
   onClick,
   collapsed = false,
 }: {
+  navId?: ViewId;
   label: string;
   icon: typeof LayoutGrid;
   on: boolean;
@@ -274,6 +294,7 @@ function NavButton({
   const btn = (
     <button
       type="button"
+      data-nav-id={navId}
       aria-current={on ? "page" : undefined}
       aria-label={collapsed ? label : undefined}
       onClick={onClick}
@@ -355,6 +376,21 @@ export function AtriumApp() {
     setBoardFocus,
     marketPrefs,
     profile,
+    theme,
+    setTheme,
+    dashLocked,
+    setDashLocked,
+    resetDash,
+    notesLayout,
+    setNotesLayout,
+    hour24,
+    updateClock,
+    windows,
+    openWindow,
+    closeWindow,
+    closeAllWindows,
+    homeWindows,
+    notes,
   } = useAtrium(
     useShallow((s) => ({
       view: s.view,
@@ -374,9 +410,25 @@ export function AtriumApp() {
       setBoardFocus: s.setBoardFocus,
       marketPrefs: s.marketPrefs,
       profile: s.profile,
+      theme: s.theme,
+      setTheme: s.setTheme,
+      dashLocked: s.dashLocked,
+      setDashLocked: s.setDashLocked,
+      resetDash: s.resetDash,
+      notesLayout: s.notesLayout,
+      setNotesLayout: s.setNotesLayout,
+      hour24: s.clockPrefs.hour24,
+      updateClock: s.updateClock,
+      windows: s.windows,
+      openWindow: s.openWindow,
+      closeWindow: s.closeWindow,
+      closeAllWindows: s.closeAllWindows,
+      homeWindows: s.homeWindows,
+      notes: s.notes,
     })),
   );
   const [cmd, setCmd] = useState("");
+  const [appCtx, setAppCtx] = useState<{ point: ContextPoint; navTarget: ViewId | null } | null>(null);
   // FORM-WCAG #2 (2.4.11): while keyboard focus is in main, the float layer drops under it.
   const [floatsUnder, setFloatsUnder] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -449,6 +501,10 @@ export function AtriumApp() {
 
   useEffect(() => onStorageQuota((message) => toast(message)), []);
   useEffect(() => onStateFileWarning((message) => toast(message)), []);
+  const deskSnap = useAtrium((s) => widgetLook(s.dashPrefs).deskSnap);
+  useEffect(() => {
+    void syncNativeSnapMode(deskSnap);
+  }, [deskSnap]);
 
   useEffect(() => {
     if (!features.googleCalendar) return;
@@ -682,11 +738,127 @@ export function AtriumApp() {
   const newsLoading = newsOn && news.isLoading && !rawHeadlines.length;
   const newsErrorMessage = news.error instanceof Error ? news.error.message : undefined;
 
+  const appCtxItems = useMemo(
+    () =>
+      buildAppContextItems({
+        view,
+        navTarget: appCtx?.navTarget ?? null,
+        floatsAllowed: floats,
+        theme,
+        railCollapsed,
+        dashLocked,
+        notesLayout,
+        hour24,
+        marketHome: marketPrefs.home,
+        modules,
+        openFloatKinds: windows.map((w) => w.kind),
+        hasAnyFloats: windows.length > 0 || notes.some((n) => n.pinned),
+        actions: {
+          go,
+          toggleModule,
+          openFloat: (kind) => openWindow(kind),
+          closeFloatKind: (kind) => {
+            for (const w of windows) if (w.kind === kind) closeWindow(w.id);
+          },
+          focusSearch: () => {
+            const el = document.getElementById("omni") as HTMLInputElement | null;
+            el?.focus();
+            el?.select();
+          },
+          newNote: () => {
+            addNote({
+              id: uid(),
+              text: "",
+              color: NOTE_COLORS[0],
+              x: 40,
+              y: 40,
+              z: 99,
+              w: 208,
+              h: 176,
+              pinned: false,
+            });
+            if (!modules.notes) toggleModule("notes");
+            go("notes");
+            toast("New note added");
+          },
+          newEvent: () => {
+            requestQuickAdd(`${isoDate()}T09:00`);
+            go("calendar");
+          },
+          openCalAccounts: () => {
+            requestOpenCalAccounts();
+            go("calendar");
+          },
+          toggleDashLocked: () => setDashLocked(!dashLocked),
+          resetDash: () => {
+            resetDash();
+            toast("Dashboard layout reset");
+          },
+          toggleNotesLayout: () => setNotesLayout(notesLayout === "board" ? "list" : "board"),
+          toggleHour24: () => updateClock((p) => ({ ...p, hour24: !p.hour24 })),
+          toggleMarketHome: () =>
+            setMarketPrefs({ home: marketPrefs.home === "markets" ? "books" : "markets" }),
+          openFeedPane: (pane) => {
+            setFeedPane(pane);
+            go("news");
+          },
+          openFeedCurate: () => {
+            requestFeedHook("curate");
+            go("news");
+          },
+          refreshView: () => {
+            if (view === "weather") refreshWidgetData("weather", queryClient);
+            else if (view === "finance") refreshWidgetData("finance", queryClient);
+            else if (view === "news") refreshWidgetData("news", queryClient);
+            else if (view === "quotes") refreshWidgetData("quote", queryClient);
+            else if (view === "system") refreshWidgetData("system", queryClient);
+            else void queryClient.invalidateQueries();
+            toast("Refreshing…");
+          },
+          toggleRail: () => setRailCollapsed(!railCollapsed),
+          toggleTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
+          homeWindows: () => {
+            homeWindows();
+            toast("Brought windows home");
+          },
+          closeAllFloats: () => closeAllWindows(),
+          backupProfile: () => {
+            void saveProfileBackup({ dir: profile.backupDir, prompt: profile.backupPrompt })
+              .then((res) => {
+                if (res.saved) toast(res.path ? `Saved to ${res.path}` : "Profile file downloaded");
+              })
+              .catch((err) => {
+                toast(err instanceof Error ? err.message : "Could not save backup file.");
+              });
+          },
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      view,
+      appCtx?.navTarget,
+      floats,
+      theme,
+      railCollapsed,
+      dashLocked,
+      notesLayout,
+      hour24,
+      marketPrefs.home,
+      modules,
+      windows,
+      notes,
+      profile.backupDir,
+      profile.backupPrompt,
+      queryClient,
+    ],
+  );
+
   const navButtons = NAV.map((n) => {
-    const off = Boolean(n.module && !modules[n.module]);
+    const off = Boolean(n.module && modules[n.module] === false);
     return (
       <NavButton
         key={n.id}
+        navId={n.id}
         label={off ? `${n.label} · off` : n.label}
         icon={n.icon}
         on={view === n.id}
@@ -697,7 +869,19 @@ export function AtriumApp() {
   });
 
   return (
-    <div className="flex h-dvh max-h-dvh overflow-hidden bg-background text-foreground">
+    <div
+      className="flex h-dvh max-h-dvh overflow-hidden bg-background text-foreground"
+      onContextMenu={(e) => {
+        if (e.defaultPrevented || !shouldOpenContextMenu(e)) return;
+        e.preventDefault();
+        const navEl = (e.target as HTMLElement | null)?.closest?.("[data-nav-id]");
+        const rawNav = navEl?.getAttribute("data-nav-id");
+        setAppCtx({
+          point: { x: e.clientX, y: e.clientY },
+          navTarget: rawNav ? toViewId(rawNav, view) : null,
+        });
+      }}
+    >
       <Suspense fallback={null}>
         <WarmQueries />
       </Suspense>
@@ -748,10 +932,11 @@ export function AtriumApp() {
           </div>
           <nav className="flex flex-1 flex-col gap-1" aria-label="All sections">
             {NAV.map((n) => {
-              const off = Boolean(n.module && !modules[n.module]);
+              const off = Boolean(n.module && modules[n.module] === false);
               return (
                 <NavButton
                   key={n.id}
+                  navId={n.id}
                   label={off ? `${n.label} · off` : n.label}
                   icon={n.icon}
                   on={view === n.id}
@@ -905,7 +1090,7 @@ export function AtriumApp() {
           <ViewCrash key={view} view={view}>
           {view === "dashboard" && (
             <Suspense fallback={<ViewFallback />}>
-              <DashboardView headlines={widgetHeadlines} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
+              <DashboardView headlines={widgetHeadlines} allHeadlines={allStories} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
             </Suspense>
           )}
           {view === "calendar" && (
@@ -956,6 +1141,11 @@ export function AtriumApp() {
               <OptionsView />
             </Suspense>
           )}
+          {view === "system" && modules.system !== false && (
+            <Suspense fallback={<ViewFallback />}>
+              <SystemView />
+            </Suspense>
+          )}
           </ViewCrash>
         </main>
       </div>
@@ -963,10 +1153,21 @@ export function AtriumApp() {
       {floats ? (
         <div role="region" aria-label="Floating windows" className={cn("pointer-events-none fixed inset-0 hidden lg:block", floatsUnder ? "-z-10" : "z-40")}>
           <Suspense fallback={null}>
-            <DesktopLayer headlines={widgetHeadlines} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
+            <DesktopLayer headlines={widgetHeadlines} allHeadlines={allStories} newsLoading={newsLoading} newsError={news.isError} newsMissed={newsMissed} />
           </Suspense>
         </div>
       ) : null}
+      <OverflowMenu
+        hideTrigger
+        label="App menu"
+        menuClassName="w-56"
+        open={Boolean(appCtx)}
+        onOpenChange={(open) => {
+          if (!open) setAppCtx(null);
+        }}
+        anchorPoint={appCtx?.point ?? null}
+        items={appCtxItems}
+      />
     </div>
   );
 }

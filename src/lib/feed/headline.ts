@@ -112,8 +112,59 @@ const STOP = new Set([
   "into",
 ]);
 
+const HTML_NAMED: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  mdash: "—",
+  ndash: "–",
+  hellip: "…",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
+};
+
+function decodeHtmlEntities(s: string) {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (raw, token: string) => {
+    if (token[0] === "#") {
+      const code =
+        token[1] === "x" || token[1] === "X"
+          ? Number.parseInt(token.slice(2), 16)
+          : Number.parseInt(token.slice(1), 10);
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : raw;
+    }
+    return HTML_NAMED[token.toLowerCase()] ?? raw;
+  });
+}
+
+/**
+ * Strip HTML tags (including entity-encoded and double-encoded RSS tags like
+ * `&lt;a href="..."&gt;` from Google News, plus truncated trailing `<a href=...` fragments)
+ * down to clean plain text.
+ */
+export function stripHtmlText(raw: string): string {
+  if (!raw) return "";
+  const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  // Decode entities BEFORE stripping tags so `&lt;a href="..."&gt;` is stripped properly.
+  const decoded = decodeHtmlEntities(decodeHtmlEntities(unwrapped));
+  const noBlocks = decoded
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ");
+  const stripped = noBlocks
+    .replace(/<[^>]+>/g, " ")
+    .replace(/<[a-z/!][^>]*$/i, "");
+  return decodeHtmlEntities(stripped)
+    .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function cleanHeadline(title: string) {
-  return title
+  return stripHtmlText(title)
     .replace(SOURCE_TAIL, "")
     .replace(PROFILE_ON_X, "")
     .replace(OUTLET_TAIL, "")

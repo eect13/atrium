@@ -18,6 +18,7 @@ import { Hub, HubAddDialog, InterestDialog } from "@/components/feed/feed-panels
 import { unfollowWithUndo } from "@/components/feed/unfollow-undo";
 import { onExternalAnchorClick } from "@/lib/core/http";
 import { HUB_TOPIC_OTHER, cleanInterest, hubTopics, interestStock, interestSuggestions, moveInterest, renameInterest, withHub, withInterest, withoutHub, withoutInterest, type FeedPrefs, type StockRef } from "@/lib/feed/feed";
+import { stripHtmlText } from "@/lib/feed/headline";
 import { picksFor, suggestFor, whyLine, withDismissed, withLessLike, withoutDismissed, type TopicPick } from "@/lib/feed/topic-finder";
 import { useAtrium } from "@/lib/state/store";
 import { uid } from "@/lib/core/format";
@@ -101,7 +102,13 @@ function PickRow({ pick, lead, saved, why, onSave, onDismiss }: { pick: TopicPic
         <a href={s.link} target="_blank" rel="noopener noreferrer" onClick={onExternalAnchorClick} className={cn("mt-0.5 block rounded-sm hover:underline", lead ? "font-display text-2xl font-medium leading-tight tracking-tight" : "text-[15px] font-medium leading-snug", FOCUS)}>
           {s.title}
         </a>
-        {lead && s.desc ? <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{s.desc}</p> : null}
+        {lead && (() => {
+          const d = stripHtmlText(s.desc ?? "");
+          const t = s.title.trim().toLowerCase();
+          return d && !d.toLowerCase().startsWith(t) && d.toLowerCase() !== t ? (
+            <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{d}</p>
+          ) : null;
+        })()}
         {why ? <WhyThis pick={pick} /> : null}
       </div>
       <div className={cn("flex shrink-0", lead ? "flex-row items-start" : "flex-col items-center sm:flex-row sm:items-start")}>

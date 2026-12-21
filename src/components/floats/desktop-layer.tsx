@@ -11,19 +11,21 @@ import { NoteInk } from "@/components/notes/note-ink";
 import { NoteEditor, NoteFormat, NotePhotos, addNotePhotos, useInkRedo } from "@/components/notes/note-pad";
 import { WidgetBody } from "@/components/widgets/widgets";
 import { boxOffscreen, fitBox } from "@/lib/desktop/desk";
-import { widgetSizePresets } from "@/lib/desktop/desk-snap";
+import { deskNeighbours, widgetSizePresets, type SnapGuide } from "@/lib/desktop/desk-snap";
+import { widgetLook, type DeskSnap } from "@/lib/state/widget-prefs";
 import { inkOnPaper } from "@/lib/core/format";
 import { useAtrium } from "@/lib/state/store";
 import { WIDGET_LABEL, type NewsItem, type StickyNote, type ViewId, type WidgetKind } from "@/lib/core/types";
 import { closeNativeFloat, isTauri, openNativeFloat } from "@/lib/desktop/native-float";
 import { floatsAllowed, nativeWindows } from "@/lib/core/platform";
 
-function allowed(kind: WidgetKind, modules: { finance: boolean; news: boolean; quotes: boolean; weather?: boolean; clock?: boolean }) {
+function allowed(kind: WidgetKind, modules: { finance: boolean; news: boolean; quotes: boolean; weather?: boolean; clock?: boolean; system?: boolean }) {
   if (kind === "finance") return modules.finance;
   if (kind === "news") return modules.news;
   if (kind === "quote") return modules.quotes !== false;
   if (kind === "weather") return modules.weather !== false;
   if (kind === "clock") return modules.clock !== false;
+  if (kind === "system") return modules.system !== false;
   return true;
 }
 
@@ -33,11 +35,13 @@ function isTyping(target: EventTarget | null) {
 
 export function DesktopLayer({
   headlines,
+  allHeadlines,
   newsLoading = false,
   newsError = false,
   newsMissed = [],
 }: {
   headlines: NewsItem[];
+  allHeadlines?: NewsItem[];
   newsLoading?: boolean;
   newsError?: boolean;
   newsMissed?: string[];
@@ -47,6 +51,8 @@ export function DesktopLayer({
     notes,
     windows,
     modules,
+    dashPrefs,
+    setWidgetLook,
     updateNote,
     updateWindow,
     closeWindow,
@@ -57,6 +63,8 @@ export function DesktopLayer({
       notes: s.notes,
       windows: s.windows,
       modules: s.modules,
+      dashPrefs: s.dashPrefs,
+      setWidgetLook: s.setWidgetLook,
       updateNote: s.updateNote,
       updateWindow: s.updateWindow,
       closeWindow: s.closeWindow,
@@ -64,6 +72,8 @@ export function DesktopLayer({
       raise: s.raise,
     })),
   );
+  const deskSnap = widgetLook(dashPrefs).deskSnap;
+  const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [inkId, setInkId] = useState<string | null>(null);
   const inkRedo = useInkRedo();
   const liveNative = useRef({ notes: new Set<string>(), wins: new Set<string>() });
@@ -143,8 +153,37 @@ export function DesktopLayer({
   }, [updateWindow, updateNote]);
 
   if (isTauri() || !floatsAllowed()) return null;
+  const snapRows = (
+    [
+      ["off", "Snap: Off"],
+      ["edges", "Snap: Edges"],
+      ["grid", "Snap: Grid"],
+    ] as [DeskSnap, string][]
+  ).map(([mode, label]) => ({
+    label,
+    checked: deskSnap === mode,
+    radio: true,
+    onSelect: () => setWidgetLook({ deskSnap: mode }),
+  }));
   return (
     <div className="pointer-events-none fixed inset-0 z-40">
+      {guides.map((g, i) =>
+        g.axis === "x" ? (
+          <div
+            key={`x-${g.pos}-${i}`}
+            aria-hidden="true"
+            className="pointer-events-none fixed z-[45] w-px bg-primary/55"
+            style={{ left: g.pos, top: Math.max(0, g.from), height: Math.max(0, g.to - Math.max(0, g.from)) }}
+          />
+        ) : (
+          <div
+            key={`y-${g.pos}-${i}`}
+            aria-hidden="true"
+            className="pointer-events-none fixed z-[45] h-px bg-primary/55"
+            style={{ top: g.pos, left: Math.max(0, g.from), width: Math.max(0, g.to - Math.max(0, g.from)) }}
+          />
+        ),
+      )}
       {floating.map((win) => (
         <div key={win.id} className="pointer-events-auto">
           <FloatWindow
@@ -157,6 +196,8 @@ export function DesktopLayer({
             ghost={Boolean(win.ghost)}
             locked={Boolean(win.locked)}
             frame={Boolean(win.frame)}
+            neighbours={deskNeighbours({ windows: floating, notes: pinned }, "widget", win.id)}
+            onGuides={setGuides}
             onMove={(x, y) => updateWindow(win.id, { x, y })}
             onResize={(w, h) => updateWindow(win.id, { w, h })}
             onRaise={() => raise("win", win.id)}
@@ -171,12 +212,13 @@ export function DesktopLayer({
                   radio: true,
                   onSelect: () => updateWindow(win.id, { w: p.w, h: p.h }),
                 })),
+                ...snapRows,
                 { label: "Ghost mode", checked: Boolean(win.ghost), onSelect: () => updateWindow(win.id, { ghost: !win.ghost }) },
                 { label: "Frame", checked: Boolean(win.frame), onSelect: () => updateWindow(win.id, { frame: !win.frame }) },
               ],
             })}
           >
-            <WidgetBody kind={win.kind} headlines={headlines} newsLoading={newsLoading} newsError={newsError} newsMissed={newsMissed} />
+            <WidgetBody kind={win.kind} headlines={headlines} allHeadlines={allHeadlines} newsLoading={newsLoading} newsError={newsError} newsMissed={newsMissed} />
           </FloatWindow>
         </div>
       ))}
@@ -188,6 +230,8 @@ export function DesktopLayer({
             onDraw={() => setInkId((id) => (id === n.id ? null : n.id))}
             inkRedo={inkRedo}
             setView={setView}
+            neighbours={deskNeighbours({ windows: floating, notes: pinned }, "note", n.id)}
+            onGuides={setGuides}
           />
         </div>
       ))}
@@ -202,12 +246,16 @@ function InPageNote({
   onDraw,
   inkRedo,
   setView,
+  neighbours,
+  onGuides,
 }: {
   n: StickyNote;
   drawing: boolean;
   onDraw: () => void;
   inkRedo: ReturnType<typeof useInkRedo>;
   setView: (v: ViewId) => void;
+  neighbours: { x: number; y: number; w: number; h: number }[];
+  onGuides: (guides: SnapGuide[]) => void;
 }) {
   const { updateNote, unpinNote, removeNote, raise } = useAtrium(
     useShallow((s) => ({ updateNote: s.updateNote, unpinNote: s.unpinNote, removeNote: s.removeNote, raise: s.raise })),
@@ -223,6 +271,8 @@ function InPageNote({
         h={n.h}
         title="Note"
         paper={n.color}
+        neighbours={neighbours}
+        onGuides={onGuides}
         minW={200}
         minH={160}
         actions={[tools.colorAction]}

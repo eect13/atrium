@@ -5,7 +5,7 @@ import { NOTE_COLORS, uid } from "../core/format";
 import { useAtrium } from "./store";
 import { WIDGET_LABEL, type WidgetKind } from "../core/types";
 import { useFloatsAllowed } from "../core/use-platform";
-import { WIDGET_OPTION_ROWS, hasWidgetOptions, widgetLook, widgetOpts, type FinanceWidgetMode, type WidgetAlign } from "./widget-prefs";
+import { WIDGET_OPTION_ROWS, hasWidgetOptions, widgetLook, widgetOpts, type FinanceWidgetMode, type NewsWidgetMode, type SystemWidgetMode, type WidgetAlign } from "./widget-prefs";
 import { features } from "../core/features";
 import { openInAtrium } from "../desktop/open-in-atrium";
 import { requestQuickAdd } from "../calendar/quick-add";
@@ -15,6 +15,24 @@ let pendingCalAccounts = false;
 
 export const OPTIONS_SECTION_EVENT = "atrium:options-section";
 let pendingOptionsSection: string | null = null;
+
+export type FeedHookKind = "curate" | "digest" | "sources";
+export const FEED_HOOK_EVENT = "atrium:feed-hook";
+let pendingFeedHook: FeedHookKind | null = null;
+
+export function requestFeedHook(hook: FeedHookKind) {
+  pendingFeedHook = hook;
+  const st = useAtrium.getState();
+  st.setFeedPane("latest");
+  void openInAtrium("news", st.setView);
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<FeedHookKind>(FEED_HOOK_EVENT, { detail: hook }));
+}
+
+export function takeFeedHook(): FeedHookKind | null {
+  const v = pendingFeedHook;
+  pendingFeedHook = null;
+  return v;
+}
 
 export function requestOptionsSection(sectionId: string) {
   pendingOptionsSection = sectionId;
@@ -35,8 +53,9 @@ const WIDGET_OPT_ANCHOR: Partial<Record<DashCard | WidgetKind, string>> = {
   weather: "opt-profile",
   finance: "opt-widgets",
   notes: "opt-widgets",
-  news: "opt-widgets",
+  news: "opt-feed-widget",
   quote: "opt-widgets",
+  system: "opt-system-widget",
 };
 
 export function requestOpenCalAccounts() {
@@ -166,6 +185,22 @@ export function useViewRows(id: string): MenuRow[] {
       ...alignRows,
     ];
   }
+  if (id === "system") {
+    const curMode = ((opts.mode as SystemWidgetMode) || "overview") as SystemWidgetMode;
+    const modeRows: MenuRow[] = (
+      [
+        ["overview", "View: Overview"],
+        ["gauges", "View: Rings"],
+        ["compact", "View: Compact"],
+      ] as const
+    ).map(([mode, label]) => ({
+      label,
+      checked: curMode === mode,
+      radio: true,
+      onSelect: () => setOpt("system", "mode", mode),
+    }));
+    return [...modeRows, ...boolRows, ...alignRows];
+  }
   if (id === "finance") {
     const curMode = ((opts.mode as FinanceWidgetMode) || (opts.watchNews ? "both" : "overview")) as FinanceWidgetMode;
     const modeRows: MenuRow[] = (
@@ -190,6 +225,23 @@ export function useViewRows(id: string): MenuRow[] {
       { label: "Show markets", checked: showMarkets, onSelect: () => setMarketPrefs({ showMarkets: !showMarkets }) },
       ...alignRows,
     ];
+  }
+  if (id === "news") {
+    const curMode = ((opts.mode as NewsWidgetMode) || "latest") as NewsWidgetMode;
+    const modeRows: MenuRow[] = (
+      [
+        ["latest", "View: Latest"],
+        ["topics", "View: Topics"],
+        ["saved", "View: Saved"],
+        ["digest", "View: Digest"],
+      ] as const
+    ).map(([mode, label]) => ({
+      label,
+      checked: curMode === mode,
+      radio: true,
+      onSelect: () => setOpt("news", "mode", mode),
+    }));
+    return [...modeRows, ...boolRows, ...alignRows];
   }
   if (id === "quote") {
     return [
@@ -222,9 +274,34 @@ export function floatWidgetActionGroups(kind: WidgetKind): MenuGroups {
               },
             },
           ]
-        : [],
+        : normKind === "news"
+          ? [
+              { label: "Curate…", onSelect: () => requestFeedHook("curate") },
+              { label: "Digest settings…", onSelect: () => requestFeedHook("digest") },
+            ]
+          : [],
     go: [
       ...(normKind === "calendar" && features.googleCalendar ? [{ label: "Google Calendar…", onSelect: requestOpenCalAccounts }] : []),
+      ...(normKind === "news"
+        ? [
+            {
+              label: "Open Topics",
+              onSelect: () => {
+                const st = useAtrium.getState();
+                st.setFeedPane("topics");
+                void openInAtrium("news", st.setView);
+              },
+            },
+            {
+              label: "Open Saved",
+              onSelect: () => {
+                const st = useAtrium.getState();
+                st.setFeedPane("saved");
+                void openInAtrium("news", st.setView);
+              },
+            },
+          ]
+        : []),
       { label: "Open in Atrium", onSelect: () => void openInAtrium(FLOAT_VIEW[normKind], (v) => useAtrium.getState().setView(v)) },
       { label: `${label} options…`, onSelect: () => requestOptionsSection(WIDGET_OPT_ANCHOR[normKind] ?? "opt-widgets") },
     ],
@@ -251,10 +328,38 @@ export function useCardMenu(id: DashCard, extra?: MenuGroups) {
   const groups = mergeGroups(
     e.menu?.({ floats, manyOn, act: (a) => SHELL_ACTIONS[a] }),
     {
-      create: id === "calendar" ? [{ label: "New event", onSelect: SHELL_ACTIONS["new-event"] }] : [],
+      create:
+        id === "calendar"
+          ? [{ label: "New event", onSelect: SHELL_ACTIONS["new-event"] }]
+          : id === "news"
+            ? [
+                { label: "Curate…", onSelect: () => requestFeedHook("curate") },
+                { label: "Digest settings…", onSelect: () => requestFeedHook("digest") },
+              ]
+            : [],
       view,
       go: [
         ...(id === "calendar" && features.googleCalendar ? [{ label: "Google Calendar…", onSelect: requestOpenCalAccounts }] : []),
+        ...(id === "news"
+          ? [
+              {
+                label: "Open Topics",
+                onSelect: () => {
+                  const st = useAtrium.getState();
+                  st.setFeedPane("topics");
+                  setView("news");
+                },
+              },
+              {
+                label: "Open Saved",
+                onSelect: () => {
+                  const st = useAtrium.getState();
+                  st.setFeedPane("saved");
+                  setView("news");
+                },
+              },
+            ]
+          : []),
         { label: `Open ${label}`, onSelect: () => setView(e.view) },
         { label: `${label} options…`, onSelect: () => requestOptionsSection(WIDGET_OPT_ANCHOR[id] ?? "opt-widgets") },
       ],

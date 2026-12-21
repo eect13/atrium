@@ -27,6 +27,7 @@ const VIEWS: { id: ViewId; keys: string[]; hint: string; label?: string }[] = [
   { id: "finance", keys: ["finance", "markets", "market", "stocks", "stock", "watcher", "books", "wallet"], hint: "Go" },
   { id: "quotes", keys: ["quotes", "quote"], hint: "Go" },
   { id: "news", label: "Feed", keys: ["feed", "news", "briefing", "rss", "headlines", "digest"], hint: "Go" },
+  { id: "system", keys: ["system", "sys", "cpu", "ram", "memory", "disk", "resources", "monitor", "stats"], hint: "Go" },
   { id: "options", keys: ["options", "settings", "prefs", "preferences"], hint: "Go" },
 ];
 

@@ -25,15 +25,26 @@ import { Switch } from "@/components/ui/switch";
 import { OptionsSwitchRow } from "@/components/ui/options-switch-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAtrium } from "@/lib/state/store";
-import { downloadProfileBackup, parseProfileBackup, restoreProfileBackup, wipeAtriumStorage } from "@/lib/state/profile-desk";
+import {
+  getBackupDefaultDir,
+  openBackupFolder,
+  parseProfileBackup,
+  pickBackupFolder,
+  pickProfileBackupFile,
+  restoreProfileBackup,
+  saveProfileBackup,
+  wipeAtriumStorage,
+} from "@/lib/state/profile-desk";
 import { closeAllNativeFloats } from "@/lib/desktop/native-float";
+import { getWindowsStartup, setWindowsStartup, type StartupState } from "@/lib/desktop/startup";
 import { flushStateFile } from "@/lib/state/state-file";
 import { clearRefresh } from "@/lib/calendar/device-secret";
-import { onExternalAnchorClick } from "@/lib/core/http";
+import { isTauri, onExternalAnchorClick } from "@/lib/core/http";
+import { isMobileApp, nativeWindows } from "@/lib/core/platform";
 import { isQuotaError, QUOTA_NOTE } from "@/lib/state/quota";
 import { QUOTE_CCY, STOCK_TAPES, WIDGET_LABEL, type Profile, type WidgetKind } from "@/lib/core/types";
 import { CCY_META, fmtTime } from "@/lib/core/format";
-import { DASH_LABEL, shiftDash, type DashCard } from "@/lib/state/dash";
+import { DASH_LABEL, dashVisible, shiftDash, type DashCard } from "@/lib/state/dash";
 import { useModHint } from "@/lib/core/keys";
 import { mapsPin, hasWeatherPin } from "@/lib/weather/weather";
 import { locateMe, locationBlockedCopy } from "@/lib/weather/locate";
@@ -52,15 +63,17 @@ const OPTIONAL = [
   { id: "finance" as const, label: "Finance", blurb: "Watcher, tape, cash books, backup." },
   { id: "quotes" as const, label: "Quotes", blurb: "Daily lines from public feeds. Random shuffles the live set." },
   { id: "news" as const, label: "Feed", blurb: "Your interests, daily digest, summary, stories, and Topics." },
+  { id: "system" as const, label: "System", blurb: "Live CPU, memory, disk, uptime, and battery monitor." },
 ];
 
-const DESK: { kind: WidgetKind; need?: "finance" | "news" | "quotes" | "weather" | "clock" }[] = [
+const DESK: { kind: WidgetKind; need?: "finance" | "news" | "quotes" | "weather" | "clock" | "system" }[] = [
   { kind: "weather", need: "weather" },
   { kind: "calendar" },
   { kind: "clock", need: "clock" },
   { kind: "quote", need: "quotes" },
   { kind: "finance", need: "finance" },
   { kind: "news", need: "news" },
+  { kind: "system", need: "system" },
 ];
 
 const JUMP = [
@@ -491,6 +504,8 @@ export function OptionsView() {
     feedPrefs,
     updateFeed,
     dashOrder,
+    dashHidden,
+    toggleDashCard,
     setDashOrder,
     resetDash,
     marketPrefs,
@@ -514,6 +529,8 @@ export function OptionsView() {
       feedPrefs: s.feedPrefs,
       updateFeed: s.updateFeed,
       dashOrder: s.dashOrder,
+      dashHidden: s.dashHidden,
+      toggleDashCard: s.toggleDashCard,
       setDashOrder: s.setDashOrder,
       resetDash: s.resetDash,
       marketPrefs: s.marketPrefs,
@@ -525,6 +542,36 @@ export function OptionsView() {
   const profileFile = useRef<HTMLInputElement>(null);
   const [wipeOpen, setWipeOpen] = useState(false);
   const [confirmSample, setConfirmSample] = useState(false);
+  const [defaultBackupDir, setDefaultBackupDir] = useState<string | null>(null);
+  const [startup, setStartup] = useState<StartupState>({ supported: false, enabled: false, minimized: false });
+  const canNativeBackup = nativeWindows();
+  const canWebPicker =
+    !isTauri() &&
+    !isMobileApp() &&
+    typeof window !== "undefined" &&
+    typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
+
+  useEffect(() => {
+    if (!canNativeBackup) return;
+    void getBackupDefaultDir().then(setDefaultBackupDir);
+    void getWindowsStartup().then(setStartup);
+  }, [canNativeBackup]);
+
+  async function updateStartup(enabled: boolean, minimized: boolean) {
+    try {
+      const next = await setWindowsStartup(enabled, minimized);
+      setStartup(next);
+      toast(
+        next.enabled
+          ? next.minimized
+            ? "Starts with Windows (minimized to tray)"
+            : "Starts with Windows"
+          : "Removed from Windows startup",
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not update Windows startup.");
+    }
+  }
 
   useEffect(() => {
     const jump = (id: string | null) => {
@@ -542,14 +589,19 @@ export function OptionsView() {
     return () => window.removeEventListener(OPTIONS_SECTION_EVENT, onJump);
   }, []);
 
-  function backupProfile() {
-    downloadProfileBackup();
-    toast("Profile file downloaded");
+  async function backupProfile() {
+    try {
+      const res = await saveProfileBackup({ dir: profile.backupDir, prompt: profile.backupPrompt });
+      if (!res.saved) return;
+      toast(res.path ? `Saved to ${res.path}` : "Profile file downloaded");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not save backup file.");
+    }
   }
 
-  async function openProfileFile(file: File) {
+  async function restoreProfileRaw(raw: string) {
     try {
-      const backup = parseProfileBackup(await file.text());
+      const backup = parseProfileBackup(raw);
       await closeAllNativeFloats();
       restoreProfileBackup(backup);
       await flushStateFile();
@@ -558,6 +610,19 @@ export function OptionsView() {
     } catch (err) {
       toast(isQuotaError(err) ? QUOTA_NOTE : err instanceof Error ? err.message : "Could not open that file.");
     }
+  }
+
+  async function openProfileFile(file: File) {
+    await restoreProfileRaw(await file.text());
+  }
+
+  async function onRestoreClick() {
+    if (canNativeBackup) {
+      const raw = await pickProfileBackupFile(profile.backupDir || defaultBackupDir || undefined);
+      if (raw !== null) await restoreProfileRaw(raw);
+      return;
+    }
+    profileFile.current?.click();
   }
 
   async function confirmWipe() {
@@ -615,7 +680,11 @@ export function OptionsView() {
           <p className="text-sm text-muted-foreground">
             Pop widgets out like sticky notes — calendar, weather, markets, feed. Nothing floats until you pin a note or open one from this list or the desk menu. Drag the bar at the top, resize any corner, Esc to dock.
           </p>
-          {DESK.filter((d) => !d.need || modules[d.need]).map((d) => {
+          {DESK.filter((d) => {
+            if (!d.need) return true;
+            if (d.need === "weather" || d.need === "clock" || d.need === "quotes" || d.need === "system") return modules[d.need] !== false;
+            return Boolean(modules[d.need]);
+          }).map((d) => {
             const win = windows.find((w) => w.kind === d.kind);
             return (
               <div key={d.kind} className="flex items-center justify-between border-b border-border py-3 last:border-0">
@@ -642,6 +711,38 @@ export function OptionsView() {
       </Card>
       ) : null}
 
+      {startup.supported ? (
+        <Card id="opt-startup" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Startup</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            <OptionsSwitchRow
+              title="Start with Windows"
+              hint="Launch Atrium automatically when you sign in to Windows."
+            >
+              <Switch
+                checked={startup.enabled}
+                onCheckedChange={(v) => void updateStartup(v, v ? startup.minimized : false)}
+                aria-label="Start with Windows"
+              />
+            </OptionsSwitchRow>
+            {startup.enabled ? (
+              <OptionsSwitchRow
+                title="Start minimized to tray"
+                hint="Keep the main window hidden in the system tray at login while desktop widgets stay active."
+              >
+                <Switch
+                  checked={startup.minimized}
+                  onCheckedChange={(v) => void updateStartup(true, v)}
+                  aria-label="Start minimized to tray"
+                />
+              </OptionsSwitchRow>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card id="opt-dash" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Dashboard</CardTitle>
@@ -650,31 +751,39 @@ export function OptionsView() {
           <p className="text-sm text-muted-foreground">
             Unlock the dashboard lock to drag cards, or step them here. Reset restores the factory order and widths.
           </p>
-          {dashOrder.map((id, i) => (
-            <div key={id} className="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
-              <p className="text-sm">{DASH_LABEL[id]}</p>
-              <div className="flex">
-                <button
-                  type="button"
-                  className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  aria-label={`Move ${DASH_LABEL[id]} up`}
-                  disabled={i === 0}
-                  onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, -1))}
-                >
-                  <ChevronUp className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  aria-label={`Move ${DASH_LABEL[id]} down`}
-                  disabled={i === dashOrder.length - 1}
-                  onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, 1))}
-                >
-                  <ChevronDown className="size-4" />
-                </button>
+          {dashOrder.map((id, i) => {
+            const shown = dashVisible(dashOrder, modules, dashHidden).includes(id);
+            return (
+              <div key={id} className="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
+                <p id={`opt-dash-${id}`} className="text-sm">{DASH_LABEL[id]}</p>
+                <div className="flex items-center gap-1">
+                  <Switch
+                    checked={shown}
+                    onCheckedChange={() => toggleDashCard(id)}
+                    aria-labelledby={`opt-dash-${id}`}
+                  />
+                  <button
+                    type="button"
+                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    aria-label={`Move ${DASH_LABEL[id]} up`}
+                    disabled={i === 0}
+                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, -1))}
+                  >
+                    <ChevronUp className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
+                    aria-label={`Move ${DASH_LABEL[id]} down`}
+                    disabled={i === dashOrder.length - 1}
+                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, 1))}
+                  >
+                    <ChevronDown className="size-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <Button variant="outline" onClick={() => resetDash()}>
             Reset dashboard
           </Button>
@@ -847,6 +956,83 @@ export function OptionsView() {
             Backup is the whole desk — profile, notes, calendar, books, and feeds. Delete wipes this
             device so you can start with a blank desk and add everything yourself.
           </p>
+          {canNativeBackup ? (
+            <div className="space-y-3 rounded-xl bg-muted/60 p-4">
+              <div className="space-y-1">
+                <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">Backup destination</p>
+                <p className="break-all font-mono text-xs text-foreground">
+                  {profile.backupDir || defaultBackupDir || "Downloads"}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    const picked = await pickBackupFolder(profile.backupDir || defaultBackupDir || undefined);
+                    if (!picked) return;
+                    setProfile({ backupDir: picked });
+                    toast("Backup folder updated");
+                  }}
+                >
+                  Choose folder…
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!(profile.backupDir || defaultBackupDir)}
+                  onClick={async () => {
+                    const dir = profile.backupDir || defaultBackupDir || "";
+                    const ok = await openBackupFolder(dir);
+                    if (!ok) toast("Could not open backup folder");
+                  }}
+                >
+                  Open folder
+                </Button>
+                {profile.backupDir ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setProfile({ backupDir: "" });
+                      toast("Using default backup folder");
+                    }}
+                  >
+                    Use default
+                  </Button>
+                ) : null}
+              </div>
+              <OptionsSwitchRow
+                title="Ask where to save each time"
+                hint="Off saves directly into the folder above in one click. On opens Save As."
+              >
+                <Switch
+                  checked={profile.backupPrompt === true}
+                  onCheckedChange={(v) => setProfile({ backupPrompt: v })}
+                  aria-label="Ask where to save each time"
+                />
+              </OptionsSwitchRow>
+            </div>
+          ) : canWebPicker ? (
+            <div className="rounded-xl bg-muted/60 p-4">
+              <OptionsSwitchRow
+                title="Ask where to save each time"
+                hint="On opens your browser's folder picker. Off downloads straight to Downloads."
+              >
+                <Switch
+                  checked={profile.backupPrompt === true}
+                  onCheckedChange={(v) => setProfile({ backupPrompt: v })}
+                  aria-label="Ask where to save each time"
+                />
+              </OptionsSwitchRow>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {isMobileApp()
+                ? "Profile backups download to your device's Downloads folder."
+                : "Profile backups download to your browser's Downloads folder."}
+            </p>
+          )}
           <input
             ref={profileFile}
             type="file"
@@ -859,10 +1045,10 @@ export function OptionsView() {
             }}
           />
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={backupProfile}>
+            <Button variant="outline" onClick={() => void backupProfile()}>
               Backup profile
             </Button>
-            <Button variant="outline" onClick={() => profileFile.current?.click()}>
+            <Button variant="outline" onClick={() => void onRestoreClick()}>
               Restore profile
             </Button>
             <Button variant="outline" className="text-destructive hover:text-destructive" onClick={() => setWipeOpen(true)}>

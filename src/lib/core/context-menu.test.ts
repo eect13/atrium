@@ -11,14 +11,22 @@ test("shouldOpenContextMenu allows right-click on card/surface, suppresses on Sh
   assert.match(read("src/lib/core/context-menu.ts"), /a\[href\]/);
 });
 
-test("right-click context menu wiring exists in Dashboard, Floats, Notes, TitleBar and OverflowMenu", () => {
+test("right-click context menu wiring exists in App shell, Dashboard, Floats, Notes, TitleBar and OverflowMenu", () => {
   for (const f of [
+    "src/components/shell/atrium-app.tsx",
     "src/components/shell/dashboard-view.tsx",
     "src/components/floats/float-shell.tsx",
     "src/components/floats/float-window.tsx",
     "src/components/notes/notes-view.tsx",
   ]) {
     assert.match(read(f), /onContextMenu/, `${f} handles onContextMenu`);
+  }
+  for (const f of [
+    "src/components/shell/dashboard-view.tsx",
+    "src/components/notes/notes-view.tsx",
+    "src/components/floats/float-window.tsx",
+  ]) {
+    assert.match(read(f), /stopPropagation/, `${f} stops context menu bubbling to root shell`);
   }
   assert.match(read("src/components/ui/overflow-menu.tsx"), /anchorPoint/);
   assert.match(read("src/components/floats/widget-shell.tsx"), /contextPoint/);

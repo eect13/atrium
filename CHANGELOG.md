@@ -2,9 +2,21 @@
 
 All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/core/version.ts`.
 
-## 1.4.0 — 2026-12-20
+## 1.4.0 — 2026-12-21
 
-UX, contrast, widget parity, Google Calendar onboarding, Finance clarity, FX & Crypto expansion, Feed fixes, and GitHub Pages deployment.
+UX, contrast, widget parity, Google Calendar onboarding, Finance clarity, FX & Crypto expansion, Feed modes & HTML fixes, System Resource Monitor (with GPU & Android JNI), Dashboard `+ Widgets` picker, zero-latency Win32 snapping, app-wide context menu, Windows startup, unlimited storage, and GitHub Pages deployment.
+
+### System Resource Monitor & Dashboard Widgets
+- **Native System Monitor (Windows)**: CPU load, model name & live GHz (PDH `% Processor Performance`), GPU load & VRAM via runtime-loaded `nvml.dll` (NVIDIA temp °C, fan %, power W) with universal PDH fallback, RAM & Commit, fixed drives & live Disk R/W I/O, live `GetIfTable2` network throughput (`↓ / ↑`), Process/Thread/Handle counts, and Top 6 processes by RAM.
+- **Native System Monitor (Android)**: RAM & Swap (`/proc/meminfo`), internal storage (`StatFs`), battery `%` + charging + `°C` (`ACTION_BATTERY_CHANGED`), OS thermal status (`PowerManager`, API 29+), and live network throughput (`TrafficStats`). Honest `cpuAvailable: false` gating on Android/Linux/Web.
+- **System widget & Options parity**: `Overview · Rings · Compact` modes, `Show GPU` / `Show disk` / `Live sparklines` / `Uptime & battery` toggles, dedicated **System widget** section in Options › Widgets, and full Floating Desk parity.
+- **Dashboard `+ Widgets` picker & hide/show**: added a **`Widgets`** button next to `Arrange` on Dashboard (plus per-card switches in Options › Dashboard and `Hide from dashboard` in each card's `⋯`/right-click menu) backed by persisted `dashHidden`.
+
+### Desktop, Feed & Storage Improvements
+- **Feed widget modes & HTML-safe RSS parsing**: `Latest · Topics · Saved · Digest` inline modes in the widget bar and Options › Widgets; fixed `parseRss` entity-decoding order and sanitized cached headlines/descriptions to eliminate leaked `<a href...>` fragments; refined 2-column widget alignment across Feed, Finance, Weather, Notes, Clock, and Calendar.
+- **Zero-latency native Win32 snapping & easier resize handles**: HWND `WM_MOVING` / `WM_SIZING` / `WM_EXITSIZEMOVE` subclass (`src-tauri/src/snap.rs`) with per-monitor DPI scaling, shadow-padding compensation, Alt bypass, magnetic alignment guides, and larger edge/corner resize hit zones.
+- **App-wide right-click context menu & Windows startup**: consistent context menu across sidebar nav items, header, and pages (`app-context-menu.ts`); per-user `HKCU\...\Run` auto-start with optional `--startup` minimized-to-tray flag (`src-tauri/src/startup.rs`).
+- **Unlimited storage & configurable backup destination**: IndexedDB overflow layer (`big-storage.ts`), removed 5 MB books quota and Feed user-data caps, and native folder/save dialogs in Options › Profile (`src-tauri/src/backup.rs`).
 
 ### FX & Crypto Upgrade
 - **Expanded FX & Crypto catalog**: 26 FX pairs including `CNY/PHP`, `USD/CNY`, `EUR/USD`, `SGD/PHP`, `HKD/PHP`, `KRW/PHP`, and regional crosses; 19 crypto assets (18 Binance `*USDT` pairs + `USDT`).

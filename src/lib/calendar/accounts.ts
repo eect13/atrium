@@ -7,7 +7,8 @@ import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { features } from "../core/features.ts";
 import { uid } from "../core/format.ts";
-import { isQuotaError, reportStorageQuota } from "../state/quota.ts";
+import { isTauri } from "../core/http.ts";
+import { readBigItem, removeBigItem, writeBigItem } from "../state/big-storage.ts";
 import { realmRole } from "../state/realm-sync.ts";
 import { mirrorStateToFile } from "../state/state-file.ts";
 import { useAtrium } from "../state/store.ts";
@@ -66,31 +67,14 @@ const initial: State = {
 };
 
 const calStorage: StateStorage = {
-  getItem: (key) => {
-    if (typeof localStorage === "undefined") return null;
-    try {
-      return localStorage.getItem(key);
-    } catch {
-      return null;
-    }
-  },
+  getItem: (key) => readBigItem(key),
   setItem: (key, value) => {
-    if (typeof localStorage === "undefined") return;
-    try {
-      localStorage.setItem(key, value);
-      if (realmRole() === "main") mirrorStateToFile();
-    } catch (err) {
-      if (isQuotaError(err)) reportStorageQuota();
-    }
+    writeBigItem(key, value, { mirrorIdb: !isTauri() });
+    if (realmRole() === "main") mirrorStateToFile();
   },
   removeItem: (key) => {
-    if (typeof localStorage === "undefined") return;
-    try {
-      localStorage.removeItem(key);
-      if (realmRole() === "main") mirrorStateToFile();
-    } catch {
-      /* ignore */
-    }
+    removeBigItem(key);
+    if (realmRole() === "main") mirrorStateToFile();
   },
 };
 

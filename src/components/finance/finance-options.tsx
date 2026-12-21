@@ -12,7 +12,6 @@ import { Switch } from "@/components/ui/switch";
 import { useFloatsAllowed } from "@/lib/core/use-platform";
 import {
   booksTitle,
-  DESK_QUOTA,
   downloadText,
   formatBytes,
   parseBooksFile,
@@ -23,6 +22,7 @@ import {
   storageInfo,
   toBooksFile,
 } from "@/lib/finance/books";
+import { openBackupFolder } from "@/lib/state/profile-desk";
 import { deskZone, isoDate } from "@/lib/core/format";
 import { PRIMARY_TABS, tabSortPatch } from "@/lib/finance/market-board";
 import { normalizeMarkets } from "@/lib/core/region";
@@ -65,18 +65,23 @@ function PrefSwitch({
 }
 
 export function DeskStorage() {
-  const [store, setStore] = useState<{ used: number; quota: number; persisted: boolean | null }>({
+  const [store, setStore] = useState<{
+    used: number;
+    quota: number | null;
+    deviceQuota: number | null;
+    persisted: boolean | null;
+    dataDir: string | null;
+  }>({
     used: 0,
-    quota: DESK_QUOTA,
+    quota: null,
+    deviceQuota: null,
     persisted: null,
+    dataDir: null,
   });
 
   useEffect(() => {
     void storageInfo().then(setStore);
   }, []);
-
-  const quota = DESK_QUOTA;
-  const pct = Math.min(100, Math.round((store.used / quota) * 100));
 
   return (
     <Card id="opt-storage" className="scroll-mt-4">
@@ -85,37 +90,55 @@ export function DeskStorage() {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          This desk reserves {formatBytes(quota)} on this device for Atrium data only. Nothing is
-          uploaded to a cloud.
+          No storage limit — Atrium stores all data locally on this device (disk file in the app,
+          IndexedDB overflow on web). Nothing is uploaded to a cloud.
         </p>
-        <p className="text-sm font-medium">
-          {formatBytes(store.used)} used of {formatBytes(quota)}
+        <p className="text-sm font-medium tabular-nums">
+          {formatBytes(store.used)} used · Unlimited
         </p>
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-          <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
-        </div>
-        <p className="text-xs tabular-nums text-muted-foreground">
-          {pct}% · {formatBytes(Math.max(0, quota - store.used))} free
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {store.persisted === true
-            ? "This device agreed to keep the desk."
-            : store.persisted === false
-              ? "Not locked yet — this device may clear desk data if storage is tight."
-              : "Persistence status unknown on this device."}
-        </p>
-        {store.persisted !== true ? (
-          <Button
-            variant="outline"
-            onClick={async () => {
-              const ok = await requestPersistentStorage();
-              toast(ok ? "This device will try to keep the desk" : "Persistence was declined");
-              void storageInfo().then(setStore);
-            }}
-          >
-            Keep data on this device
-          </Button>
-        ) : null}
+        {store.dataDir ? (
+          <div className="space-y-2">
+            <p className="break-all rounded-lg bg-muted px-3 py-2 font-mono text-xs text-muted-foreground">
+              {store.dataDir}
+            </p>
+            <Button
+              variant="outline"
+              onClick={async () => {
+                const ok = await openBackupFolder(store.dataDir!);
+                if (!ok) toast("Could not open data folder");
+              }}
+            >
+              Open data folder
+            </Button>
+          </div>
+        ) : (
+          <>
+            {store.deviceQuota ? (
+              <p className="text-xs tabular-nums text-muted-foreground">
+                Device storage available: {formatBytes(store.deviceQuota)}
+              </p>
+            ) : null}
+            <p className="text-xs text-muted-foreground">
+              {store.persisted === true
+                ? "This device agreed to keep the desk."
+                : store.persisted === false
+                  ? "Not locked yet — this device may clear desk data if storage is tight."
+                  : "Persistence status unknown on this device."}
+            </p>
+            {store.persisted !== true ? (
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  const ok = await requestPersistentStorage();
+                  toast(ok ? "This device will try to keep the desk" : "Persistence was declined");
+                  void storageInfo().then(setStore);
+                }}
+              >
+                Keep data on this device
+              </Button>
+            ) : null}
+          </>
+        )}
       </CardContent>
     </Card>
   );

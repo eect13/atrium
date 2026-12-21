@@ -494,7 +494,13 @@ export function WeatherGlance({
             <span className="mt-1 font-mono text-[11px] font-normal uppercase text-muted-foreground">{unit.toUpperCase()}</span>
           </button>
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 truncate text-[13px] font-medium leading-tight text-foreground">
+            <p
+              className={cn(
+                "flex items-center gap-1.5 truncate text-[13px] font-medium leading-tight text-foreground",
+                centered && "justify-center",
+                autoCenter && "justify-center @[220px]:justify-start",
+              )}
+            >
               <span className="truncate">{sky.label}</span>
               {cachedOffline ? (
                 <span

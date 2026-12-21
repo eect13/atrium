@@ -1,6 +1,6 @@
 import type { ScreenCap, ScreenPe, ScreenVol, ScreenYld, ScreenerId } from "../finance/screener";
 
-export const MODULE_IDS = ["calendar", "weather", "clock", "notes", "finance", "news", "quotes"] as const;
+export const MODULE_IDS = ["calendar", "weather", "clock", "notes", "finance", "news", "quotes", "system"] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 /** Every routable view; the persisted view is checked against this (no hand list). */
 export const VIEW_IDS = ["dashboard", ...MODULE_IDS, "options"] as const;
@@ -21,7 +21,7 @@ export type CalMode = "month" | "week" | "day" | "agenda";
 /** Category id — defaults plus user-managed (see event-cats). */
 export type EventCat = string;
 export type EventSource = "local" | "ics" | "google";
-export type WidgetKind = "weather" | "agenda" | "calendar" | "quote" | "finance" | "news" | "clock";
+export type WidgetKind = "weather" | "agenda" | "calendar" | "quote" | "finance" | "news" | "clock" | "system";
 export type WatchKind = "crypto" | "fx" | "stock" | "global" | "cmdty";
 
 export type BoardTab = "all" | "watcher" | "blue" | "reit" | "div" | "crypto" | "fx" | "global" | "cmdty" | "screen";
@@ -100,6 +100,7 @@ export const WIDGET_LABEL: Record<WidgetKind, string> = {
   finance: "Finance",
   news: "Feed",
   clock: "Clock",
+  system: "System",
 };
 
 export type CalendarEvent = {
@@ -499,6 +500,10 @@ export type Profile = {
   locale?: string;
   /** Country books on All. Watcher can hold any market regardless. */
   markets?: string[];
+  /** Custom destination folder for desktop profile backups. Empty = Downloads/default. */
+  backupDir?: string;
+  /** When true, ask where to save each time (Save As / browser file picker). */
+  backupPrompt?: boolean;
 };
 
 export const DEFAULT_TAGLINE = "";

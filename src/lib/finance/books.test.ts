@@ -195,11 +195,12 @@ test("withoutCvc strips the vault field", () => {
   assert.equal(a.cvc, undefined);
 });
 
-test("desk storage matches realistic browser localStorage quota (5 MB)", () => {
-  assert.equal(DESK_QUOTA, 5 * 1024 * 1024);
+test("desk storage has no artificial Atrium quota cap", () => {
+  assert.equal(DESK_QUOTA, null);
   assert.equal(formatBytes(0), "0 B");
-  assert.equal(formatBytes(DESK_QUOTA), "5.0 MB");
   assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(5 * 1024 * 1024), "5.0 MB");
+  assert.equal(formatBytes(1024 * 1024 * 1024), "1 GB");
 });
 
 test("normalizeBooks defaults currency to PHP", () => {

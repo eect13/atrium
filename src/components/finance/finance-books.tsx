@@ -532,8 +532,8 @@ export function FinanceBooks() {
                       <th className="font-medium">Account</th>
                       <th className="font-medium text-right">In</th>
                       <th className="font-medium text-right">Out</th>
-                      <th className="font-medium text-right">Balance</th>
-                      <th className="font-medium">Status</th>
+                      <th className="pr-4 font-medium text-right">Balance</th>
+                      <th className="pl-2 font-medium">Status</th>
                       <th />
                     </tr>
                   </thead>
@@ -547,10 +547,10 @@ export function FinanceBooks() {
                         <td className={cn("text-muted-foreground", rowPad)}>—</td>
                         <td className={rowPad} />
                         <td className={rowPad} />
-                        <td className={cn("text-right tabular-nums text-muted-foreground", rowPad)}>
+                        <td className={cn("pr-4 text-right tabular-nums text-muted-foreground", rowPad)}>
                           {r.balance != null ? (mask ? "••••" : amt(r.balance)) : "—"}
                         </td>
-                        <td className={rowPad} />
+                        <td className={cn("pl-2", rowPad)} />
                         <td className={rowPad} />
                       </tr>
                       ) : removeTxId === r.tx.id ? (
@@ -593,10 +593,10 @@ export function FinanceBooks() {
                         <td className={cn("text-right tabular-nums text-destructive", rowPad)}>
                           {r.outAmt ? (mask ? "••••" : amt(r.outAmt)) : r.effect === 0 ? "—" : ""}
                         </td>
-                        <td className={cn("text-right tabular-nums", rowPad)}>
+                        <td className={cn("pr-4 text-right tabular-nums", rowPad)}>
                           {r.balance != null ? (mask ? "••••" : amt(r.balance)) : "—"}
                         </td>
-                        <td className={rowPad}>
+                        <td className={cn("pl-2", rowPad)}>
                           <button
                             type="button"
                             className="min-h-11 text-xs"

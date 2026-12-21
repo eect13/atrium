@@ -222,6 +222,7 @@ export function NotesView() {
                   onContextMenu={(e) => {
                     if (!shouldOpenContextMenu(e)) return;
                     e.preventDefault();
+                    e.stopPropagation();
                     setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
                   }}
                 />
@@ -241,6 +242,7 @@ export function NotesView() {
                 onContextMenu={(e) => {
                   if (!shouldOpenContextMenu(e)) return;
                   e.preventDefault();
+                  e.stopPropagation();
                   setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
                 }}
               />
@@ -275,6 +277,7 @@ export function NotesView() {
               onContextMenu={(e) => {
                 if (!shouldOpenContextMenu(e)) return;
                 e.preventDefault();
+                e.stopPropagation();
                 setCtxMenu({ noteId: n.id, point: { x: e.clientX, y: e.clientY } });
               }}
             />

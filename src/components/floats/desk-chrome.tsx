@@ -68,6 +68,7 @@ export function DeskMenu() {
     ...(modules.quotes !== false ? (["quote"] as const) : []),
     ...(modules.finance ? (["finance"] as const) : []),
     ...(modules.news ? (["news"] as const) : []),
+    ...(modules.system !== false ? (["system"] as const) : []),
   ];
   const pinnedN = notes.filter((n) => n.pinned).length;
   const showNotes = modules.notes !== false;

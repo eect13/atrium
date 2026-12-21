@@ -1,6 +1,9 @@
 import { downloadText } from "../finance/books.ts";
 import { isoDate } from "../core/format.ts";
+import { isTauri } from "../core/http.ts";
+import { isMobileApp, nativeWindows } from "../core/platform.ts";
 import { APP_VERSION } from "../core/version.ts";
+import { allBigStorageEntries, clearBigStorage, writeBigItem } from "./big-storage.ts";
 
 export const PROFILE_KIND = "atrium.profile" as const;
 export const PERSIST_KEY = "atrium.v1";
@@ -62,12 +65,9 @@ function isCacheKey(k: string) {
 
 export function collectProfileBackup(): ProfileBackup {
   const storage: Record<string, string> = {};
-  if (typeof localStorage !== "undefined") {
-    for (const k of atriumKeys(localStorage)) {
-      if (isCacheKey(k)) continue;
-      const v = localStorage.getItem(k);
-      if (v != null) storage[k] = k === CALENDAR_ACCOUNTS_KEY ? scrubCalendarAccounts(v) : v;
-    }
+  for (const [k, v] of Object.entries(allBigStorageEntries())) {
+    if (isCacheKey(k)) continue;
+    storage[k] = k === CALENDAR_ACCOUNTS_KEY ? scrubCalendarAccounts(v) : v;
   }
   if (typeof sessionStorage !== "undefined") {
     for (const k of atriumKeys(sessionStorage)) {
@@ -90,6 +90,125 @@ export function downloadProfileBackup() {
   downloadText(`atrium-profile-${isoDate()}.json`, JSON.stringify(file, null, 2), "application/json");
 }
 
+export async function getBackupDefaultDir(): Promise<string | null> {
+  if (!nativeWindows()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const info = await invoke<{ defaultBackupDir?: string }>("state_info");
+    return typeof info?.defaultBackupDir === "string" && info.defaultBackupDir.trim()
+      ? info.defaultBackupDir.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function pickBackupFolder(initialDir?: string): Promise<string | null> {
+  if (!nativeWindows()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const picked = await invoke<string | null>("backup_pick_dir", {
+      initialDir: initialDir?.trim() || null,
+    });
+    return typeof picked === "string" && picked.trim() ? picked.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function openBackupFolder(dir: string): Promise<boolean> {
+  if (!nativeWindows() || !dir.trim()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("backup_open_folder", { dir: dir.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function pickProfileBackupFile(initialDir?: string): Promise<string | null> {
+  if (!nativeWindows()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const text = await invoke<string | null>("backup_pick_open_file", {
+      initialDir: initialDir?.trim() || null,
+    });
+    return typeof text === "string" ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+type SaveFileHandle = {
+  name?: string;
+  createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
+};
+
+export async function saveProfileBackup(opts?: {
+  dir?: string;
+  prompt?: boolean;
+}): Promise<{ saved: boolean; path?: string; via: "file" | "dialog" | "picker" | "download" }> {
+  const filename = `atrium-profile-${isoDate()}.json`;
+  const json = JSON.stringify(collectProfileBackup(), null, 2);
+
+  if (nativeWindows()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    if (opts?.prompt) {
+      const path = await invoke<string | null>("backup_save_dialog", {
+        defaultName: filename,
+        initialDir: opts.dir?.trim() || null,
+        text: json,
+      });
+      return { saved: Boolean(path), path: path ?? undefined, via: "dialog" };
+    }
+    const targetDir = opts?.dir?.trim() || (await getBackupDefaultDir());
+    if (targetDir) {
+      const path = await invoke<string>("backup_write_file", {
+        dir: targetDir,
+        filename,
+        text: json,
+      });
+      return { saved: true, path, via: "file" };
+    }
+    downloadText(filename, json, "application/json");
+    return { saved: true, via: "download" };
+  }
+
+  if (isMobileApp()) {
+    downloadText(filename, json, "application/json");
+    return { saved: true, via: "download" };
+  }
+
+  if (
+    opts?.prompt &&
+    typeof window !== "undefined" &&
+    typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function"
+  ) {
+    try {
+      const picker = (window as unknown as {
+        showSaveFilePicker: (opts: unknown) => Promise<SaveFileHandle>;
+      }).showSaveFilePicker;
+      const handle = await picker({
+        suggestedName: filename,
+        types: [{ description: "Atrium profile backup", accept: { "application/json": [".json"] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(json);
+      await writable.close();
+      return { saved: true, path: handle.name || filename, via: "picker" };
+    } catch (err) {
+      if (err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError") {
+        return { saved: false, via: "picker" };
+      }
+      /* fall through to download */
+    }
+  }
+
+  downloadText(filename, json, "application/json");
+  return { saved: true, via: "download" };
+}
+
 export function parseProfileBackup(raw: string): ProfileBackup {
   const data = JSON.parse(raw) as Partial<ProfileBackup>;
   if (data.kind !== PROFILE_KIND || !data.storage || typeof data.storage !== "object") {
@@ -99,6 +218,7 @@ export function parseProfileBackup(raw: string): ProfileBackup {
 }
 
 export function wipeAtriumStorage() {
+  clearBigStorage();
   if (typeof localStorage !== "undefined") {
     for (const k of atriumKeys(localStorage)) localStorage.removeItem(k);
   }
@@ -112,6 +232,7 @@ export function restoreProfileBackup(file: ProfileBackup) {
     typeof localStorage !== "undefined" ? Number(localStorage.getItem("atrium.v1.rev") || "0") || 0 : 0;
   wipeAtriumStorage();
   let backupRev = 0;
+  const mirrorIdb = !isTauri();
   for (const [k, v] of Object.entries(file.storage)) {
     if (typeof v !== "string") continue;
     if (k.startsWith("session:atrium.")) {
@@ -123,14 +244,16 @@ export function restoreProfileBackup(file: ProfileBackup) {
         backupRev = Math.max(backupRev, Number(v) || 0);
         continue;
       }
-      if (typeof localStorage !== "undefined") {
-        localStorage.setItem(k, v);
-      }
+      writeBigItem(k, v, { mirrorIdb });
     }
   }
   // Keep rev strictly above both previous local/Rust rev and backup rev so restoreStateFromFile()
   // never overwrites the restored backup with pre-restore data on reload.
   if (typeof localStorage !== "undefined") {
-    localStorage.setItem("atrium.v1.rev", String(Math.max(prevRev, backupRev) + 1));
+    try {
+      localStorage.setItem("atrium.v1.rev", String(Math.max(prevRev, backupRev) + 1));
+    } catch {
+      /* rev is mirrored by flushStateFile on Tauri */
+    }
   }
 }

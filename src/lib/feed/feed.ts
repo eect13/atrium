@@ -60,8 +60,6 @@ export type DismissedPick = { id: string; at: string; title?: string; link?: str
 
 /** Card 161 Needs Eric #4: dismissed picks are forgotten after 30 days. */
 export const DISMISS_DAYS = 30;
-const DISMISS_MAX = 500;
-const LESS_MAX = 60;
 
 export function pruneDismissed(list: readonly DismissedPick[], now = Date.now(), days = DISMISS_DAYS): DismissedPick[] {
   const cut = now - days * 86_400_000;
@@ -78,9 +76,6 @@ export const DIGEST_FREQS: { id: DigestFreq; label: string }[] = [
 ];
 
 export const FEED_ALL = "All";
-const INTEREST_MAX = 12;
-const HUB_MAX = 48;
-const CURATE_MAX = 200;
 
 export const DEFAULT_FEED_PREFS: FeedPrefs = {
   interests: [],
@@ -120,7 +115,7 @@ export function cleanInterest(raw: unknown): string {
   return k;
 }
 
-function strList(raw: unknown, cap: number): string[] {
+function strList(raw: unknown, cap = Infinity): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   const seen = new Set<string>();
@@ -171,7 +166,7 @@ export function hostOf(url: string): string {
 
 export function normalizeFeedPrefs(raw: unknown): FeedPrefs {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const interests = strList(Array.isArray(r.interests) ? r.interests.map(cleanInterest) : [], INTEREST_MAX);
+  const interests = strList(Array.isArray(r.interests) ? r.interests.map(cleanInterest) : []);
   const picked = cleanInterest(r.interest);
   const interest = picked && interests.some((i) => i.toLowerCase() === picked.toLowerCase()) ? picked : FEED_ALL;
   const time = typeof r.digestTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.digestTime) ? r.digestTime : DEFAULT_FEED_PREFS.digestTime;
@@ -183,7 +178,6 @@ export function normalizeFeedPrefs(raw: unknown): FeedPrefs {
     if (!item || seen.has(item.url)) continue;
     seen.add(item.url);
     hub.push(item);
-    if (hub.length >= HUB_MAX) break;
   }
   return {
     interests,
@@ -192,9 +186,9 @@ export function normalizeFeedPrefs(raw: unknown): FeedPrefs {
     digestTime: time,
     digestFreq: freq,
     hub,
-    pinned: strList(r.pinned, CURATE_MAX),
-    hidden: strList(r.hidden, CURATE_MAX),
-    muted: strList(r.muted, CURATE_MAX),
+    pinned: strList(r.pinned),
+    hidden: strList(r.hidden),
+    muted: strList(r.muted),
     showSourcesStrip: r.showSourcesStrip !== false,
     showSummary: r.showSummary !== false,
     showHub: r.showHub !== false,
@@ -203,8 +197,8 @@ export function normalizeFeedPrefs(raw: unknown): FeedPrefs {
       (Array.isArray(r.dismissed) ? r.dismissed : [])
         .filter((d): d is DismissedPick => Boolean(d) && typeof (d as DismissedPick).id === "string" && typeof (d as DismissedPick).at === "string")
         .map((d) => ({ id: d.id, at: d.at, ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}), ...(typeof d.link === "string" ? { link: d.link } : {}) })),
-    ).slice(0, DISMISS_MAX),
-    lessLike: strList(r.lessLike, LESS_MAX),
+    ),
+    lessLike: strList(r.lessLike),
     showWhy: r.showWhy !== false,
     hideDismissed: r.hideDismissed !== false,
     showHelper: r.showHelper === true,
@@ -215,7 +209,7 @@ export function normalizeFeedPrefs(raw: unknown): FeedPrefs {
 /** Form 194 G6 Undo: re-follow a topic at its old position (clamped); no-op if already followed. */
 export function withInterestAt(p: FeedPrefs, raw: string, index: number): FeedPrefs {
   const label = cleanInterest(raw);
-  if (!label || p.interests.some((i) => i.toLowerCase() === label.toLowerCase()) || p.interests.length >= INTEREST_MAX) return p;
+  if (!label || p.interests.some((i) => i.toLowerCase() === label.toLowerCase())) return p;
   const interests = [...p.interests];
   interests.splice(Math.max(0, Math.min(interests.length, index)), 0, label);
   return { ...p, interests };
@@ -303,7 +297,6 @@ export function hubTopics(p: Pick<FeedPrefs, "hub" | "interests">): string[] {
 export function withInterest(p: FeedPrefs, raw: string): FeedPrefs {
   const label = cleanInterest(raw);
   if (!label || p.interests.some((i) => i.toLowerCase() === label.toLowerCase())) return p;
-  if (p.interests.length >= INTEREST_MAX) return p;
   return { ...p, interests: [...p.interests, label], interest: label };
 }
 
@@ -335,7 +328,7 @@ export function withHub(
     ...(note ? { note } : { note: undefined }),
   };
   if (!note) delete next.note;
-  return { ...p, hub: [next, ...p.hub].slice(0, HUB_MAX) };
+  return { ...p, hub: [next, ...p.hub] };
 }
 
 export function withoutHub(p: FeedPrefs, id: string): FeedPrefs {
@@ -367,7 +360,7 @@ function toggle(list: string[], key: string): string[] {
   const k = key.trim();
   if (!k) return list;
   const hit = list.some((x) => x.toLowerCase() === k.toLowerCase());
-  return hit ? list.filter((x) => x.toLowerCase() !== k.toLowerCase()) : [k, ...list].slice(0, CURATE_MAX);
+  return hit ? list.filter((x) => x.toLowerCase() !== k.toLowerCase()) : [k, ...list];
 }
 
 export const togglePin = (p: FeedPrefs, link: string): FeedPrefs => ({ ...p, pinned: toggle(p.pinned, link) });

@@ -2,9 +2,13 @@
 
 use tauri::Manager;
 
+pub mod backup;
 pub mod gcal;
 pub mod net;
+pub mod snap;
+pub mod startup;
 pub mod state_file;
+pub mod sysmon;
 #[cfg(desktop)]
 mod desk;
 
@@ -147,7 +151,18 @@ pub fn run() {
             desk_quit,
             desk_focus_main,
             state_save,
-            state_load
+            state_load,
+            backup::state_info,
+            backup::backup_pick_dir,
+            backup::backup_save_dialog,
+            backup::backup_write_file,
+            backup::backup_open_folder,
+            backup::backup_pick_open_file,
+            snap::desk_set_snap_mode,
+            snap::desk_attach_snap,
+            startup::startup_get,
+            startup::startup_set,
+            sysmon::system_stats
         ])
         .setup(|app| {
             #[cfg(desktop)]
@@ -155,6 +170,10 @@ pub fn run() {
                 let _ = win.set_icon(tauri::include_image!("icons/icon.png"));
                 #[cfg(windows)]
                 endsession::install(app.handle(), &win);
+                let args: Vec<String> = std::env::args().collect();
+                if startup::launched_minimized_from_args(&args) {
+                    let _ = win.hide();
+                }
             }
             #[cfg(desktop)]
             {

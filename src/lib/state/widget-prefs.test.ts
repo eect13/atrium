@@ -30,6 +30,16 @@ test("widget options: helper text is off by default; stored picks win; junk is d
   assert.equal(widgetOpts(undefined, "notes").snippets, true);
   assert.equal(widgetOpts(undefined, "quote").attribution, true);
   assert.equal(widgetOpts(undefined, "news").categories, true);
+  assert.equal(widgetOpts(undefined, "news").mode, "latest");
+  assert.equal(widgetOpts(undefined, "news").showActions, true);
+  assert.deepEqual(
+    normalizeDashPrefs({ widgets: { news: { mode: "topics", showActions: false } } }),
+    { widgets: { news: { mode: "topics", showActions: false } } },
+  );
+  assert.deepEqual(
+    normalizeDashPrefs({ widgets: { news: { mode: "bogus" } } }),
+    { widgets: {} },
+  );
   assert.deepEqual(
     normalizeDashPrefs({ widgets: { weather: { hourly: false, forecast: "no" }, quote: { attribution: false } } }),
     { widgets: { weather: { hourly: false }, quote: { attribution: false } } },

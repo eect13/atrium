@@ -481,7 +481,7 @@ export function CalendarTiles() {
           </div>
         ) : mode === "day" ? (
           /* Big Day hero + today's live timeline agenda */
-          <div className="flex min-h-0 flex-1 items-center justify-center gap-4 @[240px]:items-stretch @[240px]:justify-start">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 @[240px]:flex-row @[240px]:items-stretch @[240px]:justify-start @[240px]:gap-4">
             <button
               type="button"
               data-no-drag
@@ -499,7 +499,7 @@ export function CalendarTiles() {
                 {DAYS[cp.weekdayIndex]}
               </span>
             </button>
-            <div className="scroll-auto min-h-0 min-w-0 flex-1 border-l border-border/45 pl-4">
+            <div className="scroll-auto min-h-0 w-full min-w-0 flex-1 border-t border-border/45 pt-2 @[240px]:w-auto @[240px]:border-l @[240px]:border-t-0 @[240px]:pl-4 @[240px]:pt-0">
               {dayList(8)}
             </div>
           </div>

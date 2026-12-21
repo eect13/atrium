@@ -9,6 +9,7 @@
  * Web: localStorage only (nothing here runs).
  */
 import { isTauri } from "../core/http.ts";
+import { hydrateBigStorageFromIdb, readBigItem, seedOverflowItem } from "./big-storage.ts";
 
 export const STATE_KEY = "atrium.v1";
 export const REV_KEY = "atrium.v1.rev";
@@ -112,11 +113,7 @@ let rev = 0;
 let lastBlob: string | null = null;
 
 function lsGet(k: string) {
-  try {
-    return localStorage.getItem(k);
-  } catch {
-    return null;
-  }
+  return readBigItem(k);
 }
 
 function sides() {
@@ -149,7 +146,10 @@ export async function flushStateFile(blob?: string) {
 }
 
 export async function restoreStateFromFile() {
-  if (!isTauri()) return;
+  if (!isTauri()) {
+    await hydrateBigStorageFromIdb();
+    return;
+  }
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const file = parseFileBlob(await invoke<string | null>("state_load"));
@@ -157,16 +157,49 @@ export async function restoreStateFromFile() {
     const pick = pickLaunchBlob(file, lsGet(STATE_KEY), ls);
     rev = Math.max(file?.rev ?? 0, ls.rev ?? 0);
     if (pick && file) {
-      localStorage.setItem(STATE_KEY, pick);
+      try {
+        localStorage.setItem(STATE_KEY, pick);
+      } catch {
+        seedOverflowItem(STATE_KEY, pick);
+      }
       for (const k of SIDE_KEYS) {
         const v = file.side?.[k];
-        if (typeof v === "string") localStorage.setItem(k, v);
-        else if (file.side && k in file.side) localStorage.removeItem(k);
+        if (typeof v === "string") {
+          try {
+            localStorage.setItem(k, v);
+          } catch {
+            seedOverflowItem(k, v);
+          }
+        } else if (file.side && k in file.side) localStorage.removeItem(k);
       }
     }
     localStorage.setItem(REV_KEY, String(rev));
     localStorage.removeItem(SAVED_AT_KEY);
   } catch {
     /* no file / no bridge: start from localStorage */
+  }
+}
+
+/** Float realm (Tauri only): when atrium.v1 overflowed localStorage (>5 MB), seed from the Rust file. */
+export async function restoreFloatOverflowFromFile() {
+  if (!isTauri()) return;
+  try {
+    if (typeof localStorage !== "undefined" && localStorage.getItem(STATE_KEY) !== null) return;
+    const { invoke } = await import("@tauri-apps/api/core");
+    const file = parseFileBlob(await invoke<string | null>("state_load"));
+    if (!file) return;
+    seedOverflowItem(STATE_KEY, file.blob);
+    for (const k of SIDE_KEYS) {
+      const v = file.side?.[k];
+      if (typeof v === "string" && (typeof localStorage === "undefined" || localStorage.getItem(k) === null)) {
+        try {
+          localStorage.setItem(k, v);
+        } catch {
+          seedOverflowItem(k, v);
+        }
+      }
+    }
+  } catch {
+    /* ignore */
   }
 }

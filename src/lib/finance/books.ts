@@ -1,4 +1,6 @@
 import { addDays, inferCcy, isoDate, normalizeCcy, uid } from "../core/format.ts";
+import { isTauri } from "../core/http.ts";
+import { bigStorageBytes } from "../state/big-storage.ts";
 import { writeLocal } from "../state/quota.ts";
 import type { Account, AccountKind, BookCcy, Books, Budget, Tx, TxKind, TxStatus } from "../core/types.ts";
 
@@ -567,8 +569,8 @@ export function downloadText(filename: string, text: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Realistic WebView / browser localStorage budget (~5 MB) rather than an unbounded disk size. */
-export const DESK_QUOTA = 5 * 1024 * 1024;
+/** No artificial Atrium storage cap — bounded only by device disk / browser IndexedDB. */
+export const DESK_QUOTA: number | null = null;
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -581,14 +583,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function localBytes(): number {
-  if (typeof localStorage === "undefined") return 0;
-  let n = 0;
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (!k) continue;
-    n += k.length + (localStorage.getItem(k)?.length ?? 0);
-  }
-  return n * 2;
+  return bigStorageBytes();
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {
@@ -603,15 +598,43 @@ export async function requestPersistentStorage(): Promise<boolean> {
 
 export async function storageInfo(): Promise<{
   used: number;
-  quota: number;
+  quota: number | null;
+  deviceQuota: number | null;
   persisted: boolean | null;
+  dataDir: string | null;
 }> {
-  const used = localBytes();
+  let used = localBytes();
   let persisted: boolean | null = null;
+  let deviceQuota: number | null = null;
+  let dataDir: string | null = null;
+  if (isTauri()) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const info = await invoke<{ dataDir?: string; stateBytes?: number }>("state_info");
+      if (typeof info?.stateBytes === "number" && Number.isFinite(info.stateBytes)) {
+        used = Math.max(used, info.stateBytes);
+      }
+      if (typeof info?.dataDir === "string" && info.dataDir.trim()) {
+        dataDir = info.dataDir.trim();
+      }
+      persisted = true;
+    } catch {
+      /* fallback to local byte count */
+    }
+    return { used, quota: DESK_QUOTA, deviceQuota: null, persisted, dataDir };
+  }
   try {
     persisted = (await navigator.storage?.persisted?.()) ?? null;
   } catch {
     persisted = null;
   }
-  return { used, quota: DESK_QUOTA, persisted };
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (typeof est?.quota === "number" && Number.isFinite(est.quota) && est.quota > 0) {
+      deviceQuota = est.quota;
+    }
+  } catch {
+    deviceQuota = null;
+  }
+  return { used, quota: DESK_QUOTA, deviceQuota, persisted, dataDir: null };
 }

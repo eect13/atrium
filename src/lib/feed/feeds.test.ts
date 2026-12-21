@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asNewsTag, cleanHeadline, keepStory, mixStories, newsTagList, storyAge, storyDesk, storyFingerprint, tagStory } from "./headline.ts";
+import { asNewsTag, cleanHeadline, keepStory, mixStories, newsTagList, storyAge, storyDesk, storyFingerprint, stripHtmlText, tagStory } from "./headline.ts";
 import { discoverFeedHref, normalizeFeedUrl, candidateFeedUrls, parseRss, NEWS_CATALOG, FEED_PACKS, packIsOn, sortedFeedPacks, sourceRegion, starterFeedIds } from "./feeds.ts";
 
 test("drops emoji-only X titles", () => {
@@ -293,5 +293,25 @@ test("sources group by country and Vietnam is its own pack", () => {
   assert.ok(packs.indexOf("vietnam") < packs.indexOf("world"));
   assert.ok(packs.includes("malaysia"));
   assert.ok(NEWS_CATALOG.some((f) => f.region === "Vietnam"));
+});
+
+test("parseRss and stripHtmlText strip entity-encoded and truncated HTML tags", () => {
+  const xml = `<?xml version="1.0"?><rss><channel><item>
+    <title>&lt;a href="https://example.com"&gt;Market rises&lt;/a&gt; on strong jobs</title>
+    <link>https://news.google.com/rss/articles/abc</link>
+    <description>&lt;a href="https://news.google.com/rss/articles/abc" target="_blank"&gt;Market rises on strong jobs&lt;/a&gt;&amp;nbsp;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Reuters&lt;/font&gt;</description>
+    <pubDate>Mon, 21 Dec 2026 08:00:00 GMT</pubDate>
+    <source>Reuters</source>
+  </item></channel></rss>`;
+  const [row] = parseRss(xml);
+  assert.ok(row);
+  assert.equal(row.title, "Market rises on strong jobs");
+  assert.equal(row.desc, "Market rises on strong jobs Reuters");
+  assert.doesNotMatch(row.title, /<a|href=|<font/i);
+  assert.doesNotMatch(row.desc, /<a|href=|<font/i);
+
+  assert.equal(stripHtmlText('&amp;lt;a href="https://x.test"&amp;gt;Hello&amp;lt;/a&amp;gt;'), "Hello");
+  assert.equal(stripHtmlText('Summary text <a href="https://truncated.example/very-long-url'), "Summary text");
+  assert.equal(cleanHeadline('<b>Breaking</b> headline - Reuters'), "Breaking headline");
 });
 

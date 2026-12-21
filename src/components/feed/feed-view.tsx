@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
@@ -13,9 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { onExternalAnchorClick } from "@/lib/core/http";
 import { uid } from "@/lib/core/format";
-import { tagStory } from "@/lib/feed/headline";
+import { stripHtmlText, tagStory } from "@/lib/feed/headline";
 import { FEED_ALL, feedDigest, feedSummary, interestStock, interestSuggestions, storiesFor, storyKey, withHub, withoutHub, type StockRef } from "@/lib/feed/feed";
 import { fetchRelatedStories, stockNewsKey } from "@/lib/finance/research";
+import { FEED_HOOK_EVENT, takeFeedHook, type FeedHookKind } from "@/lib/state/widget-menu";
 import { useAtrium } from "@/lib/state/store";
 import { WATCH_CATALOG, type NewsItem } from "@/lib/core/types";
 import { Chip } from "../ui/chip";
@@ -68,6 +69,19 @@ export function FeedView({
     })),
   );
   const [hook, setHook] = useState<Hook>(null);
+  useEffect(() => {
+    const pending = takeFeedHook();
+    if (pending) setHook(pending);
+    const onHook = (ev: Event) => {
+      const detail = (ev as CustomEvent<FeedHookKind>).detail;
+      if (detail === "curate" || detail === "digest" || detail === "sources") {
+        takeFeedHook();
+        setHook(detail);
+      }
+    };
+    window.addEventListener(FEED_HOOK_EVENT, onHook);
+    return () => window.removeEventListener(FEED_HOOK_EVENT, onHook);
+  }, []);
   const onCount = feeds.filter((f) => f.enabled).length;
   const interest = prefs.interest;
   // Stock-scoped interests: `$TICKER`, an UPPERCASE ticker, or an exact company name resolve to a stock.
@@ -132,7 +146,7 @@ export function FeedView({
   function hideStory(n: NewsItem) {
     updateFeed((f) => ({
       ...f,
-      hidden: f.hidden.includes(n.link) ? f.hidden : [n.link, ...f.hidden].slice(0, 200),
+      hidden: f.hidden.includes(n.link) ? f.hidden : [n.link, ...f.hidden],
     }));
     toast("Story hidden", {
       action: {
@@ -330,7 +344,13 @@ export function FeedView({
                   >
                     <StoryTag tag={tagStory(hero)} />
                     <h4 className={`font-display mt-2 font-medium leading-snug tracking-tight hover:underline ${roomy ? "text-2xl" : "text-xl"}`}>{hero.title}</h4>
-                    {hero.desc ? <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{hero.desc}</p> : null}
+                    {(() => {
+                      const d = stripHtmlText(hero.desc);
+                      const t = hero.title.trim().toLowerCase();
+                      return d && !d.toLowerCase().startsWith(t) && d.toLowerCase() !== t ? (
+                        <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{d}</p>
+                      ) : null;
+                    })()}
                   </a>
                   <div className="mt-3 flex items-center justify-between gap-2">
                     <SourceLine n={hero} className="min-w-0 text-xs text-muted-foreground" />
@@ -436,7 +456,15 @@ export function FeedView({
                     >
                       <StoryTag tag={tagStory(n)} />
                       <h4 className="mt-2 text-sm font-medium leading-snug hover:underline">{n.title}</h4>
-                      <p className="mt-2 line-clamp-3 grow text-xs text-muted-foreground">{n.desc}</p>
+                      {(() => {
+                        const d = stripHtmlText(n.desc);
+                        const t = n.title.trim().toLowerCase();
+                        return d && !d.toLowerCase().startsWith(t) && d.toLowerCase() !== t ? (
+                          <p className="mt-2 line-clamp-3 grow text-xs text-muted-foreground">{d}</p>
+                        ) : (
+                          <span className="grow" />
+                        );
+                      })()}
                     </a>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <SourceLine n={n} />

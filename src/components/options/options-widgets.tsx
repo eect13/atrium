@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAtrium } from "@/lib/state/store";
 import { nativeWindows } from "@/lib/core/platform";
 import { useFloatsAllowed } from "@/lib/core/use-platform";
-import { LOOK_DEFAULTS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap } from "@/lib/state/widget-prefs";
+import { LOOK_DEFAULTS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap, type NewsWidgetMode, type SystemWidgetMode } from "@/lib/state/widget-prefs";
 import { UNLOCK_SHORTCUT, unlockAllNow, unlockShortcutOk } from "@/lib/desktop/desk-unlock";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/core/utils";
@@ -117,10 +117,13 @@ function NewDesktopWidgets() {
 export function WidgetsOptionsCard() {
   const prefs = useAtrium((s) => s.dashPrefs);
   const setLook = useAtrium((s) => s.setWidgetLook);
-  // Floating opacity works on both desktop web floats and native desktop floats; OS window flags are native-only.
+  const setOpt = useAtrium((s) => s.setWidgetOpt);
+  // Floating opacity & snapping work on both desktop web floats and native desktop floats; OS window flags are native-only.
   const canFloat = useFloatsAllowed();
   const floats = nativeWindows();
   const look = widgetLook(prefs);
+  const newsOpts = widgetOpts(prefs, "news");
+  const sysOpts = widgetOpts(prefs, "system");
   return (
     <Card id="opt-widgets" className="scroll-mt-4">
       <CardHeader>
@@ -131,24 +134,22 @@ export function WidgetsOptionsCard() {
           <Switch aria-label="Compact widgets" checked={look.compact} onCheckedChange={(compact) => setLook({ compact })} />
         </OptionsSwitchRow>
         {canFloat ? (
-          <Row title="Floating widget opacity" hint={`${look.deskOpacity}% · default ${LOOK_DEFAULTS.deskOpacity}%`}>
-            <input
-              type="range"
-              min={40}
-              max={100}
-              step={2}
-              aria-label="Desktop widget opacity"
-              className="h-11 w-48 accent-foreground"
-              value={look.deskOpacity}
-              onChange={(e) => setLook({ deskOpacity: Number(e.target.value) })}
-            />
-          </Row>
-        ) : null}
-        {floats ? (
           <>
-            <Row title="Snap desktop widgets" hint="Edges: 24px from the screen edge. Grid: 24px steps.">
+            <Row title="Floating widget opacity" hint={`${look.deskOpacity}% · default ${LOOK_DEFAULTS.deskOpacity}%`}>
+              <input
+                type="range"
+                min={40}
+                max={100}
+                step={2}
+                aria-label="Desktop widget opacity"
+                className="h-11 w-48 accent-foreground"
+                value={look.deskOpacity}
+                onChange={(e) => setLook({ deskOpacity: Number(e.target.value) })}
+              />
+            </Row>
+            <Row title="Snap floating widgets" hint="Edges: subtle snap to screen & sibling widgets (hold Alt to bypass). Grid: 24px steps.">
               <Segmented<DeskSnap>
-                label="Snap desktop widgets"
+                label="Snap floating widgets"
                 value={look.deskSnap}
                 options={[
                   { v: "off", label: "Off" },
@@ -158,6 +159,62 @@ export function WidgetsOptionsCard() {
                 onChange={(deskSnap) => setLook({ deskSnap })}
               />
             </Row>
+          </>
+        ) : null}
+        <div id="opt-feed-widget" className="scroll-mt-4 pt-3" role="group" aria-label="Feed widget">
+          <p className="pb-1 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">Feed widget</p>
+          <Row title="Default view" hint="Choose what the Feed widget opens to on Dashboard and floats.">
+            <Segmented<NewsWidgetMode>
+              label="Feed widget default view"
+              value={newsOpts.mode}
+              options={[
+                { v: "latest", label: "Latest" },
+                { v: "topics", label: "Topics" },
+                { v: "saved", label: "Saved" },
+                { v: "digest", label: "Digest" },
+              ]}
+              onChange={(mode) => setOpt("news", "mode", mode)}
+            />
+          </Row>
+          <OptionsSwitchRow title="Show categories" hint="Show topic/category eyebrow tags above headlines.">
+            <Switch aria-label="Feed widget: Show categories" checked={newsOpts.categories} onCheckedChange={(v) => setOpt("news", "categories", v)} />
+          </OptionsSwitchRow>
+          <OptionsSwitchRow title="Compact headlines" hint="Tighter single-line rows in the Feed widget.">
+            <Switch aria-label="Feed widget: Compact headlines" checked={newsOpts.compact} onCheckedChange={(v) => setOpt("news", "compact", v)} />
+          </OptionsSwitchRow>
+          <OptionsSwitchRow title="Quick save & hide" hint="Show hover buttons to pin, bookmark, or hide stories directly in the widget.">
+            <Switch aria-label="Feed widget: Quick save and hide" checked={newsOpts.showActions} onCheckedChange={(v) => setOpt("news", "showActions", v)} />
+          </OptionsSwitchRow>
+        </div>
+        <div id="opt-system-widget" className="scroll-mt-4 pt-3" role="group" aria-label="System widget">
+          <p className="pb-1 text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">System widget</p>
+          <Row title="Default view" hint="Choose how CPU, GPU, memory, and storage render in the System widget.">
+            <Segmented<SystemWidgetMode>
+              label="System widget default view"
+              value={sysOpts.mode}
+              options={[
+                { v: "overview", label: "Overview" },
+                { v: "gauges", label: "Rings" },
+                { v: "compact", label: "Compact" },
+              ]}
+              onChange={(mode) => setOpt("system", "mode", mode)}
+            />
+          </Row>
+          <OptionsSwitchRow title="Live sparklines" hint="Show rolling load graphs inside the Overview mode.">
+            <Switch aria-label="System widget: Live sparklines" checked={sysOpts.showSparks} onCheckedChange={(v) => setOpt("system", "showSparks", v)} />
+          </OptionsSwitchRow>
+          <OptionsSwitchRow title="Show GPU" hint="Include GPU utilization, VRAM, and temperature when available.">
+            <Switch aria-label="System widget: Show GPU" checked={sysOpts.showGpu} onCheckedChange={(v) => setOpt("system", "showGpu", v)} />
+          </OptionsSwitchRow>
+          <OptionsSwitchRow title="Show disk" hint="Include primary drive or Android internal storage.">
+            <Switch aria-label="System widget: Show disk" checked={sysOpts.showDisk} onCheckedChange={(v) => setOpt("system", "showDisk", v)} />
+          </OptionsSwitchRow>
+          <OptionsSwitchRow title="Uptime & battery" hint="Show footer uptime, network throughput, cores, and battery.">
+            <Switch aria-label="System widget: Uptime and battery" checked={sysOpts.showUptime} onCheckedChange={(v) => setOpt("system", "showUptime", v)} />
+          </OptionsSwitchRow>
+        </div>
+        {floats ? (
+          <>
             <OptionsSwitchRow title="Dim unfocused widgets" hint="Subtly fade desktop widgets when not focused, restoring on hover.">
               <Switch aria-label="Dim unfocused widgets" checked={look.deskDim} onCheckedChange={(deskDim) => setLook({ deskDim })} />
             </OptionsSwitchRow>

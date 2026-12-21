@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Layers, Lock } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
@@ -18,26 +18,81 @@ import { toggleDeskFlag } from "@/lib/desktop/desk-flags";
 import { cn } from "@/lib/core/utils";
 import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
 import { inkOnPaper } from "@/lib/core/format";
-import { applyDeskFlags, closeThisWindow, resizeThisWindow, revealThisWindow, setNativeAlwaysOnTop, snapThisWindow, watchNativeBounds, watchNativeClose } from "@/lib/desktop/native-float";
+import { applyDeskFlags, attachNativeSnap, closeThisWindow, resizeThisWindow, revealThisWindow, setNativeAlwaysOnTop, snapThisWindow, startNativeResize, watchNativeBounds, watchNativeClose, type NativeResizeDir } from "@/lib/desktop/native-float";
 import { cardAlpha, deskNeighbours, snapBox, widgetSizePresets } from "@/lib/desktop/desk-snap";
 import { refreshWidgetData, widgetHasRefresh } from "@/lib/state/widget-refresh";
-import { widgetLook } from "@/lib/state/widget-prefs";
+import { widgetLook, type DeskSnap } from "@/lib/state/widget-prefs";
 import { useAtrium } from "@/lib/state/store";
 import { startRealmSync } from "@/lib/state/realm-wire";
 import type { NewsItem } from "@/lib/core/types";
 import { WIDGET_LABEL } from "@/lib/core/types";
+import { stripHtmlText } from "@/lib/feed/headline";
 
 const NEWS_SNAP = "atrium.news.snap";
 
-function readNewsSnapshot(): { items: NewsItem[]; missed: string[] } {
+const NATIVE_RESIZE_HANDLES: { dir: NativeResizeDir; box: string; cursor: string; corner?: boolean }[] = [
+  { dir: "North", box: "left-6 right-6 top-0 h-3", cursor: "cursor-n-resize" },
+  { dir: "South", box: "left-6 right-6 bottom-0 h-3.5", cursor: "cursor-s-resize" },
+  { dir: "East", box: "top-6 bottom-6 right-0 w-3.5", cursor: "cursor-e-resize" },
+  { dir: "West", box: "top-6 bottom-6 left-0 w-3.5", cursor: "cursor-w-resize" },
+  { dir: "NorthWest", box: "left-0 top-0 size-6", cursor: "cursor-nw-resize" },
+  { dir: "NorthEast", box: "right-0 top-0 size-6", cursor: "cursor-ne-resize" },
+  { dir: "SouthWest", box: "bottom-0 left-0 size-6", cursor: "cursor-sw-resize" },
+  { dir: "SouthEast", box: "bottom-0 right-0 size-8", cursor: "cursor-se-resize", corner: true },
+];
+
+function NativeResizeHandles() {
+  return (
+    <>
+      {NATIVE_RESIZE_HANDLES.map((h) => (
+        <div
+          key={h.dir}
+          aria-hidden="true"
+          data-no-drag
+          data-native-resize={h.dir}
+          className={cn(
+            "absolute z-[5] touch-none",
+            h.corner
+              ? "flex items-end justify-end p-2.5 text-muted-foreground opacity-0 transition-opacity group-hover/nf:opacity-50 hover:!opacity-100"
+              : "bg-transparent",
+            h.box,
+            h.cursor,
+          )}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            void startNativeResize(h.dir);
+          }}
+        >
+          {h.corner ? (
+            <svg width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+              <path d="M9.5 1.5L1.5 9.5M9.5 5.5L5.5 9.5M9.5 9.5H9.51" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+          ) : null}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function readNewsSnapshot(): { items: NewsItem[]; all: NewsItem[]; missed: string[] } {
   try {
-    const raw = JSON.parse(localStorage.getItem(NEWS_SNAP) ?? "null") as { items?: NewsItem[]; missed?: string[] };
+    const raw = JSON.parse(localStorage.getItem(NEWS_SNAP) ?? "null") as { items?: NewsItem[]; all?: NewsItem[]; missed?: string[] };
+    const cleanStory = (it: NewsItem): NewsItem => ({
+      ...it,
+      title: stripHtmlText(it.title) || it.title,
+      desc: stripHtmlText(it.desc),
+    });
+    const items = Array.isArray(raw?.items) ? raw.items.map(cleanStory) : [];
+    const all = Array.isArray(raw?.all) && raw.all.length ? raw.all.map(cleanStory) : items;
     return {
-      items: Array.isArray(raw?.items) ? raw.items : [],
+      items,
+      all,
       missed: Array.isArray(raw?.missed) ? raw.missed : [],
     };
   } catch {
-    return { items: [], missed: [] };
+    return { items: [], all: [], missed: [] };
   }
 }
 
@@ -62,6 +117,19 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   const inkRedo = useInkRedo();
   const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
   const deskDim = useAtrium((s) => widgetLook(s.dashPrefs).deskDim);
+  const deskSnap = useAtrium((s) => widgetLook(s.dashPrefs).deskSnap);
+  const setWidgetLook = useAtrium((s) => s.setWidgetLook);
+  const liveSnapRef = useRef(false);
+
+  useEffect(() => {
+    let dead = false;
+    void attachNativeSnap(deskSnap).then((ok) => {
+      if (!dead) liveSnapRef.current = ok;
+    });
+    return () => {
+      dead = true;
+    };
+  }, [deskSnap]);
 
   useEffect(() => {
     const onFocus = () => setFocused(true);
@@ -118,6 +186,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
     return watchNativeBounds((box) => {
       if (kind === "note") updateNote(id, box);
       else updateWindow(id, box);
+      if (liveSnapRef.current) return;
       const snap = widgetLook(useAtrium.getState().dashPrefs).deskSnap;
       if (snap !== "off") void snapThisWindow(box, (b, area) => snapBox(b, area, snap, deskNeighbours(useAtrium.getState(), kind, id)));
     });
@@ -202,7 +271,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   if (kind === "note" && note) {
     const ink = inkOnPaper(note.color);
     return (
-      <div className="h-dvh max-h-dvh p-2">
+      <div className="group/nf relative h-dvh max-h-dvh p-2">
         <article
           data-note-surface
           className="widget-reveal group/w relative flex h-full flex-col overflow-hidden rounded-[18px] shadow-[var(--shadow-float)] ring-1 ring-black/15"
@@ -259,6 +328,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
             onPhoto={(files) => void addNotePhotos(note.photos, files).then((photos) => updateNote(note.id, { photos }))}
           />
         </article>
+        <NativeResizeHandles />
       </div>
     );
   }
@@ -279,8 +349,20 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
       radio: true,
       onSelect: () => applySize(p.w, p.h),
     }));
+    const snapRows = (
+      [
+        ["off", "Snap: Off"],
+        ["edges", "Snap: Edges"],
+        ["grid", "Snap: Grid"],
+      ] as [DeskSnap, string][]
+    ).map(([mode, label]) => ({
+      label,
+      checked: deskSnap === mode,
+      radio: true,
+      onSelect: () => setWidgetLook({ deskSnap: mode }),
+    }));
     return (
-      <div className="h-dvh max-h-dvh p-2">
+      <div className="group/nf relative h-dvh max-h-dvh p-2">
         <div
           data-tauri-drag-region={!win.locked ? true : undefined}
           className={cn(
@@ -321,6 +403,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
             groups={mergeGroups(sharedGroups, {
               window: [
                 ...sizeRows,
+                ...snapRows,
                 { label: "Ghost mode", checked: isGhost, onSelect: () => flip("ghost") },
                 { label: "Frame", checked: Boolean(win.frame), onSelect: () => flip("frame") },
                 { label: "Keep on top", checked: pinnedTop && !win.behind, onSelect: () => flip("onTop") },
@@ -329,9 +412,10 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
             })}
           />
           <div data-no-drag className="scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-0.5">
-            <WidgetBody kind={win.kind} headlines={newsSnap.items} newsMissed={newsSnap.missed} />
+            <WidgetBody kind={win.kind} headlines={newsSnap.items} allHeadlines={newsSnap.all} newsMissed={newsSnap.missed} />
           </div>
         </div>
+        {!win.locked ? <NativeResizeHandles /> : null}
       </div>
     );
   }

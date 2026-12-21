@@ -60,6 +60,181 @@ export function snapBox(box: Box, area: Area, mode: DeskSnap, others: Box[] = []
   };
 }
 
+export type SnapGuide = { axis: "x" | "y"; pos: number; from: number; to: number };
+
+const GUIDE_EDGE_MARGIN = 12;
+const GUIDE_GAP = 16;
+
+type SnapCand = { snapPos: number; linePos: number; from: number; to: number };
+
+function pickClosest(cur: number, cands: SnapCand[], range: number): SnapCand | null {
+  let best: SnapCand | null = null;
+  let gap = range + 1;
+  for (const c of cands) {
+    const d = Math.abs(cur - c.snapPos);
+    if (d < gap) {
+      gap = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+/**
+ * Subtle magnetic snapping with hairline alignment guides for active float dragging.
+ * Respects mode ("off" / "edges" / "grid"); "edges" snaps softly to work-area margins/center
+ * and sibling widget edges/spacing/centers.
+ */
+export function snapWithGuides(
+  box: Box,
+  area: Area,
+  mode: DeskSnap,
+  others: Box[] = [],
+  range = 10,
+): { x: number; y: number; guides: SnapGuide[] } {
+  if (mode === "off") return { x: box.x, y: box.y, guides: [] };
+  if (mode === "grid") {
+    const x = area.x + Math.round((box.x - area.x) / SNAP_GRID) * SNAP_GRID;
+    const y = area.y + Math.round((box.y - area.y) / SNAP_GRID) * SNAP_GRID;
+    return { x, y, guides: [] };
+  }
+  const xCands: SnapCand[] = [
+    { snapPos: area.x + GUIDE_EDGE_MARGIN, linePos: area.x + GUIDE_EDGE_MARGIN, from: area.y, to: area.y + area.h },
+    { snapPos: area.x + area.w - GUIDE_EDGE_MARGIN - box.w, linePos: area.x + area.w - GUIDE_EDGE_MARGIN, from: area.y, to: area.y + area.h },
+    { snapPos: area.x + area.w / 2 - box.w / 2, linePos: area.x + area.w / 2, from: area.y, to: area.y + area.h },
+  ];
+  const yCands: SnapCand[] = [
+    { snapPos: area.y + GUIDE_EDGE_MARGIN, linePos: area.y + GUIDE_EDGE_MARGIN, from: area.x, to: area.x + area.w },
+    { snapPos: area.y + area.h - GUIDE_EDGE_MARGIN - box.h, linePos: area.y + area.h - GUIDE_EDGE_MARGIN, from: area.x, to: area.x + area.w },
+    { snapPos: area.y + area.h / 2 - box.h / 2, linePos: area.y + area.h / 2, from: area.x, to: area.x + area.w },
+  ];
+  for (const o of others) {
+    const spanY = { from: Math.min(box.y, o.y) - 8, to: Math.max(box.y + box.h, o.y + o.h) + 8 };
+    const spanX = { from: Math.min(box.x, o.x) - 8, to: Math.max(box.x + box.w, o.x + o.w) + 8 };
+    // Vertical edge & center alignment candidates (X axis)
+    xCands.push(
+      { snapPos: o.x, linePos: o.x, ...spanY },
+      { snapPos: o.x + o.w - box.w, linePos: o.x + o.w, ...spanY },
+      { snapPos: o.x + o.w + GUIDE_GAP, linePos: o.x + o.w + GUIDE_GAP / 2, ...spanY },
+      { snapPos: o.x - GUIDE_GAP - box.w, linePos: o.x - GUIDE_GAP / 2, ...spanY },
+      { snapPos: o.x + o.w / 2 - box.w / 2, linePos: o.x + o.w / 2, ...spanY },
+    );
+    // Horizontal edge & center alignment candidates (Y axis)
+    yCands.push(
+      { snapPos: o.y, linePos: o.y, ...spanX },
+      { snapPos: o.y + o.h - box.h, linePos: o.y + o.h, ...spanX },
+      { snapPos: o.y + o.h + GUIDE_GAP, linePos: o.y + o.h + GUIDE_GAP / 2, ...spanX },
+      { snapPos: o.y - GUIDE_GAP - box.h, linePos: o.y - GUIDE_GAP / 2, ...spanX },
+      { snapPos: o.y + o.h / 2 - box.h / 2, linePos: o.y + o.h / 2, ...spanX },
+    );
+  }
+  const hx = pickClosest(box.x, xCands, range);
+  const hy = pickClosest(box.y, yCands, range);
+  const guides: SnapGuide[] = [];
+  if (hx) guides.push({ axis: "x", pos: Math.round(hx.linePos), from: Math.round(hx.from), to: Math.round(hx.to) });
+  if (hy) guides.push({ axis: "y", pos: Math.round(hy.linePos), from: Math.round(hy.from), to: Math.round(hy.to) });
+  return {
+    x: hx ? Math.round(hx.snapPos) : box.x,
+    y: hy ? Math.round(hy.snapPos) : box.y,
+    guides,
+  };
+}
+
+/**
+ * Subtle magnetic snapping for active resize edges/corners against sibling edges or 24px grid.
+ */
+export function snapResizeBox(
+  box: Box,
+  handle: string,
+  area: Area,
+  mode: DeskSnap,
+  others: Box[] = [],
+  range = 10,
+): { box: Box; guides: SnapGuide[] } {
+  if (mode === "off") return { box, guides: [] };
+  const next = { ...box };
+  const guides: SnapGuide[] = [];
+  if (mode === "grid") {
+    if (handle.includes("e")) next.w = Math.max(180, Math.round(box.w / SNAP_GRID) * SNAP_GRID);
+    if (handle.includes("s")) next.h = Math.max(120, Math.round(box.h / SNAP_GRID) * SNAP_GRID);
+    if (handle.includes("w")) {
+      const right = box.x + box.w;
+      const nx = area.x + Math.round((box.x - area.x) / SNAP_GRID) * SNAP_GRID;
+      if (right - nx >= 180) {
+        next.x = nx;
+        next.w = right - nx;
+      }
+    }
+    if (handle.includes("n")) {
+      const bottom = box.y + box.h;
+      const ny = area.y + Math.round((box.y - area.y) / SNAP_GRID) * SNAP_GRID;
+      if (bottom - ny >= 120) {
+        next.y = ny;
+        next.h = bottom - ny;
+      }
+    }
+    return { box: next, guides };
+  }
+
+  const edgeCandsX: SnapCand[] = [
+    { snapPos: area.x + GUIDE_EDGE_MARGIN, linePos: area.x + GUIDE_EDGE_MARGIN, from: area.y, to: area.y + area.h },
+    { snapPos: area.x + area.w - GUIDE_EDGE_MARGIN, linePos: area.x + area.w - GUIDE_EDGE_MARGIN, from: area.y, to: area.y + area.h },
+  ];
+  const edgeCandsY: SnapCand[] = [
+    { snapPos: area.y + GUIDE_EDGE_MARGIN, linePos: area.y + GUIDE_EDGE_MARGIN, from: area.x, to: area.x + area.w },
+    { snapPos: area.y + area.h - GUIDE_EDGE_MARGIN, linePos: area.y + area.h - GUIDE_EDGE_MARGIN, from: area.x, to: area.x + area.w },
+  ];
+  for (const o of others) {
+    const spanY = { from: Math.min(box.y, o.y) - 8, to: Math.max(box.y + box.h, o.y + o.h) + 8 };
+    const spanX = { from: Math.min(box.x, o.x) - 8, to: Math.max(box.x + box.w, o.x + o.w) + 8 };
+    edgeCandsX.push(
+      { snapPos: o.x, linePos: o.x, ...spanY },
+      { snapPos: o.x + o.w, linePos: o.x + o.w, ...spanY },
+      { snapPos: o.x - GUIDE_GAP, linePos: o.x - GUIDE_GAP / 2, ...spanY },
+      { snapPos: o.x + o.w + GUIDE_GAP, linePos: o.x + o.w + GUIDE_GAP / 2, ...spanY },
+    );
+    edgeCandsY.push(
+      { snapPos: o.y, linePos: o.y, ...spanX },
+      { snapPos: o.y + o.h, linePos: o.y + o.h, ...spanX },
+      { snapPos: o.y - GUIDE_GAP, linePos: o.y - GUIDE_GAP / 2, ...spanX },
+      { snapPos: o.y + o.h + GUIDE_GAP, linePos: o.y + o.h + GUIDE_GAP / 2, ...spanX },
+    );
+  }
+  if (handle.includes("e")) {
+    const hit = pickClosest(box.x + box.w, edgeCandsX, range);
+    if (hit && hit.snapPos - box.x >= 180) {
+      next.w = Math.round(hit.snapPos - box.x);
+      guides.push({ axis: "x", pos: Math.round(hit.linePos), from: Math.round(hit.from), to: Math.round(hit.to) });
+    }
+  }
+  if (handle.includes("w")) {
+    const right = box.x + box.w;
+    const hit = pickClosest(box.x, edgeCandsX, range);
+    if (hit && right - hit.snapPos >= 180) {
+      next.x = Math.round(hit.snapPos);
+      next.w = Math.round(right - hit.snapPos);
+      guides.push({ axis: "x", pos: Math.round(hit.linePos), from: Math.round(hit.from), to: Math.round(hit.to) });
+    }
+  }
+  if (handle.includes("s")) {
+    const hit = pickClosest(box.y + box.h, edgeCandsY, range);
+    if (hit && hit.snapPos - box.y >= 120) {
+      next.h = Math.round(hit.snapPos - box.y);
+      guides.push({ axis: "y", pos: Math.round(hit.linePos), from: Math.round(hit.from), to: Math.round(hit.to) });
+    }
+  }
+  if (handle.includes("n")) {
+    const bottom = box.y + box.h;
+    const hit = pickClosest(box.y, edgeCandsY, range);
+    if (hit && bottom - hit.snapPos >= 120) {
+      next.y = Math.round(hit.snapPos);
+      next.h = Math.round(bottom - hit.snapPos);
+      guides.push({ axis: "y", pos: Math.round(hit.linePos), from: Math.round(hit.from), to: Math.round(hit.to) });
+    }
+  }
+  return { box: next, guides };
+}
+
 /** Widget float background with the chosen opacity (40–100%) on --card. */
 export function cardAlpha(opacity: number) {
   const pct = Math.min(100, Math.max(40, Math.round(opacity)));
@@ -119,6 +294,11 @@ const KIND_SIZE_PRESETS: Record<WidgetKind, readonly WidgetSizeOption[]> = {
     { id: "compact", label: "Size: Compact (260×180)", w: 260, h: 180 },
     { id: "plaque", label: "Size: Plaque (360×200) ★", w: 360, h: 200, recommended: true },
     { id: "wide", label: "Size: Wide (460×210)", w: 460, h: 210 },
+  ],
+  system: [
+    { id: "compact", label: "Size: Compact (220×196)", w: 220, h: 196 },
+    { id: "overview", label: "Size: Overview (360×220) ★", w: 360, h: 220, recommended: true },
+    { id: "detailed", label: "Size: Detailed (460×280)", w: 460, h: 280 },
   ],
 };
 

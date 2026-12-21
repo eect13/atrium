@@ -61,10 +61,22 @@ export function MenuPanel({
   items,
   onPick,
   className,
+  onContextMenu,
   ...rest
 }: { ref?: React.Ref<HTMLDivElement>; label: string; items: PanelRow[]; onPick: (index: number) => void; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "role">) {
   return (
-    <div ref={ref} role="menu" aria-label={label} className={cn(MENU_PANEL, className)} {...rest}>
+    <div
+      ref={ref}
+      role="menu"
+      aria-label={label}
+      className={cn(MENU_PANEL, className)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu?.(e);
+      }}
+      {...rest}
+    >
       <MenuRows items={items} onPick={onPick} />
     </div>
   );

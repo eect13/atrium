@@ -1,10 +1,12 @@
 "use client";
 
-import { SHELL_ACTIONS } from "@/lib/state/widget-menu";
+import { requestFeedHook, SHELL_ACTIONS } from "@/lib/state/widget-menu";
 import { useEffect, useMemo, useState, type ComponentPropsWithoutRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
+  Bookmark,
+  BookmarkCheck,
   Check,
   ChevronLeft,
   Copy,
@@ -14,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Shuffle,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
@@ -33,7 +36,9 @@ import {
 import { eventCatTagStyle } from "@/lib/calendar/event-cats";
 import { type SpanSegment } from "@/lib/calendar/span-layout";
 import { onExternalAnchorClick } from "@/lib/core/http";
-import { liquidEffect, sumToHome, toHomeCcy } from "@/lib/finance/books";
+import { formatBytes, liquidEffect, sumToHome, toHomeCcy } from "@/lib/finance/books";
+import { useSystemStats } from "@/components/system/use-system-stats";
+import { formatRate, formatTemp, formatUptime, loadTone, type LoadTone } from "@/lib/system/resources";
 import { fetchWatchHeadlines, type RelatedStory } from "@/lib/finance/research";
 import { displayLast } from "@/lib/finance/market-board";
 import { sessionSpark, tapeSpark } from "@/lib/finance/sparks";
@@ -52,7 +57,9 @@ import {
 import { widgetLook, widgetOpts } from "@/lib/state/widget-prefs";
 import { AnalogClock } from "@/components/clock/analog-clock";
 import { CalendarTiles } from "@/components/widgets/calendar-tiles";
-import type { CalendarEvent, NewsItem, QuoteCcy, WatchItem, WidgetKind } from "@/lib/core/types";
+import { FEED_ALL, feedDigest, feedSummary, interestStock, withHub, withoutHub, type StockRef } from "@/lib/feed/feed";
+import { picksFor, whyLine, withDismissed, withoutDismissed } from "@/lib/feed/topic-finder";
+import { WATCH_CATALOG, type CalendarEvent, type NewsItem, type QuoteCcy, type WatchItem, type WidgetKind } from "@/lib/core/types";
 import { cn } from "@/lib/core/utils";
 import { WeatherGlance } from "@/components/weather/weather-panel";
 import { useMarkets } from "@/components/finance/use-markets";
@@ -382,7 +389,8 @@ function WatchNewsBody({
         </button>
       </div>
       <div className={cn("divide-y divide-border/45", twoCol && "@[460px]:grid @[460px]:grid-cols-2 @[460px]:gap-x-5 @[460px]:divide-y-0")}>
-        {stories.map((s) => {
+        {stories.map((s, idx) => {
+          const lastRowStart = stories.length - (stories.length % 2 === 0 ? 2 : 1);
           const item = watchByLabel.get(s.ticker.toUpperCase());
           const live = item ? (quotes[item.symbol] ?? quotes[item.id] ?? quotes[item.label]) : quotes[s.ticker];
           const up = (live?.change ?? 0) >= 0;
@@ -394,7 +402,12 @@ function WatchNewsBody({
               rel="noopener noreferrer"
               data-no-drag
               onClick={onExternalAnchorClick}
-              className={cn("group block py-2 first:pt-1 last:pb-0 hover:text-foreground", twoCol && "@[460px]:border-b @[460px]:border-border/45 @[460px]:py-2")}
+              className={cn(
+                "group block py-2 first:pt-1 last:pb-0 hover:text-foreground",
+                twoCol && "@[460px]:py-2",
+                twoCol && idx < 2 && "@[460px]:pt-1",
+                twoCol && (idx >= lastRowStart ? "@[460px]:border-b-0 @[460px]:pb-0" : "@[460px]:border-b @[460px]:border-border/45"),
+              )}
             >
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
                 <span className="rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground">
@@ -744,7 +757,7 @@ export function NotesPeek() {
                   style={{ background: n.color, color: ink }}
                   onClick={() => openNote(n.id)}
                 >
-                  <div className="flex items-start justify-between gap-1">
+                  <div className={cn("flex items-start gap-1", notesCentered ? "justify-center" : "justify-between")}>
                     <span className="line-clamp-1 text-xs font-semibold leading-snug">{title}</span>
                     {n.pinned ? <Pin className="size-2.5 shrink-0 opacity-65" aria-hidden /> : null}
                   </div>
@@ -765,7 +778,7 @@ export function NotesPeek() {
           <button
             type="button"
             data-no-drag
-            className="mt-1.5 block min-h-7 w-full text-left font-mono text-[11px] text-muted-foreground hover:text-foreground"
+            className={cn("mt-1.5 block min-h-7 w-full font-mono text-[11px] text-muted-foreground hover:text-foreground", notesCentered ? "text-center" : "text-left")}
             onClick={() => void openInAtrium("notes", useAtrium.getState().setView)}
           >
             +{more} more
@@ -869,21 +882,185 @@ function SourceFavicon({ link, src }: { link: string; src: string }) {
 
 export function NewsPeek({
   headlines,
+  allHeadlines,
   loading = false,
   error = false,
   missed = [],
 }: {
   headlines: NewsItem[];
+  allHeadlines?: NewsItem[];
   loading?: boolean;
   error?: boolean;
   missed?: string[];
 }) {
   const queryClient = useQueryClient();
-  const setView = useAtrium((s) => s.setView);
-  const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const { setView, setFeedPane, dashPrefs, feeds, enableStarterFeeds, feedPrefs, updateFeed, watch } = useAtrium(
+    useShallow((s) => ({
+      setView: s.setView,
+      setFeedPane: s.setFeedPane,
+      dashPrefs: s.dashPrefs,
+      feeds: s.feeds,
+      enableStarterFeeds: s.enableStarterFeeds,
+      feedPrefs: s.feedPrefs,
+      updateFeed: s.updateFeed,
+      watch: s.watch,
+    })),
+  );
   const opts = widgetOpts(dashPrefs, "news");
-  const feedOn = useAtrium((s) => s.feeds.some((f) => f.enabled));
-  const enableStarterFeeds = useAtrium((s) => s.enableStarterFeeds);
+  const mode = opts.mode ?? "latest";
+  const feedOn = feeds.some((f) => f.enabled);
+  const [topicSel, setTopicSel] = useState<string | null>(null);
+  const pool = allHeadlines && allHeadlines.length ? allHeadlines : headlines;
+  const catalog = useMemo<StockRef[]>(() => [...watch, ...WATCH_CATALOG], [watch]);
+  const stockOf = useMemo(() => (label: string) => interestStock(label, catalog), [catalog]);
+  const savedUrls = useMemo(() => new Set(feedPrefs.hub.map((h) => h.url)), [feedPrefs.hub]);
+  const pinnedUrls = useMemo(() => new Set(feedPrefs.pinned), [feedPrefs.pinned]);
+  const newsCentered = opts.align === "center";
+  const showActions = opts.showActions !== false;
+
+  const toggleSave = (n: { link: string; title: string; src?: string }, topic?: string) => {
+    const hit = feedPrefs.hub.find((h) => h.url === n.link);
+    if (hit) {
+      updateFeed((f) => withoutHub(f, hit.id));
+      toast("Removed from Saved");
+      return;
+    }
+    const id = uid();
+    updateFeed((f) =>
+      withHub(f, {
+        id,
+        url: n.link,
+        title: n.title,
+        src: n.src,
+        at: new Date().toISOString(),
+        topic,
+        stockOf,
+      }),
+    );
+    toast("Saved", { action: { label: "Undo", onClick: () => updateFeed((f) => withoutHub(f, id)) } });
+  };
+
+  const togglePin = (url: string) => {
+    const wasPinned = pinnedUrls.has(url);
+    updateFeed((f) => ({
+      ...f,
+      pinned: wasPinned ? f.pinned.filter((u) => u !== url) : [url, ...f.pinned.filter((u) => u !== url)],
+    }));
+    toast(wasPinned ? "Unpinned story" : "Pinned to top");
+  };
+
+  const hideStory = (url: string) => {
+    updateFeed((f) => ({
+      ...f,
+      hidden: f.hidden.includes(url) ? f.hidden : [url, ...f.hidden],
+    }));
+    toast("Story hidden", {
+      action: {
+        label: "Undo",
+        onClick: () => updateFeed((f) => ({ ...f, hidden: f.hidden.filter((u) => u !== url) })),
+      },
+    });
+  };
+
+  // Saved mode works even when RSS sources are off or offline.
+  if (mode === "saved") {
+    const saved = feedPrefs.hub.slice(0, 8);
+    if (!saved.length) {
+      return (
+        <div className="flex h-full min-h-24 flex-col items-center justify-center gap-1.5 text-center">
+          <p className="text-sm text-muted-foreground">No saved items yet.</p>
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-9 items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setFeedPane("saved");
+              void openInAtrium("news", setView);
+            }}
+          >
+            Open Saved
+            <ArrowUpRight className="size-3" aria-hidden />
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div className={cn("@container flex h-full min-h-0 flex-col", newsCentered && "text-center")}>
+        <div className="divide-y divide-border/45">
+          {saved.map((item) => {
+            const age = storyAge(item.at);
+            return (
+              <div
+                key={item.id}
+                className={cn("group/item relative flex items-start gap-2 first:pt-0", opts.compact ? "py-1.5" : "py-2")}
+              >
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={onExternalAnchorClick}
+                  className="min-w-0 flex-1"
+                >
+                  {opts.categories && item.topic ? (
+                    <span className={cn("block font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", opts.compact && "truncate")}>
+                      {item.topic}
+                    </span>
+                  ) : null}
+                  <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", opts.compact ? "truncate" : "line-clamp-2")}>
+                    {item.title}
+                  </span>
+                  <span className={cn("mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75", newsCentered && "justify-center")}>
+                    <SourceFavicon link={item.url} src={item.src ?? item.title} />
+                    <span className="truncate">
+                      {item.src ?? "Saved"}
+                      {age ? ` · ${age}` : ""}
+                    </span>
+                  </span>
+                </a>
+                {showActions ? (
+                  <div className="absolute right-0 top-1.5 z-[2] flex items-center gap-0.5 rounded-md bg-card/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 group-hover/item:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none">
+                    <button
+                      type="button"
+                      data-no-drag
+                      aria-label={`Remove ${item.title} from Saved`}
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onClick={() => {
+                        updateFeed((f) => withoutHub(f, item.id));
+                        toast("Removed from Saved", {
+                          action: {
+                            label: "Undo",
+                            onClick: () => updateFeed((f) => withHub(f, item)),
+                          },
+                        });
+                      }}
+                    >
+                      <X className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          data-no-drag
+          className={cn(
+            "mt-auto inline-flex min-h-8 items-center gap-1 pt-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground hover:text-foreground",
+            newsCentered ? "self-center" : "self-start",
+          )}
+          onClick={() => {
+            setFeedPane("saved");
+            void openInAtrium("news", setView);
+          }}
+        >
+          Open Saved{feedPrefs.hub.length > saved.length ? ` (${feedPrefs.hub.length})` : ""}
+          <ArrowUpRight className="size-3" aria-hidden />
+        </button>
+      </div>
+    );
+  }
+
   if (!headlines.length) {
     if (loading) {
       return (
@@ -935,51 +1112,336 @@ export function NewsPeek({
       </div>
     );
   }
-  const newsCentered = opts.align === "center";
+
+  if (mode === "digest") {
+    const lines = feedDigest(pool, feedPrefs, 4, stockOf);
+    const summary = feedSummary(pool, FEED_ALL);
+    return (
+      <div className={cn("@container flex h-full min-h-0 flex-col", newsCentered && "text-center")}>
+        <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+          {feedPrefs.digestOn ? `Digest · ${feedPrefs.digestFreq} ${feedPrefs.digestTime}` : "Digest paused"}
+          {summary.count ? ` · ${summary.count} stories` : ""}
+        </p>
+        <ol className="divide-y divide-border/45">
+          {lines.map((line, i) => {
+            const n = line.story;
+            const age = storyAge(n.date);
+            const isSaved = savedUrls.has(n.link);
+            return (
+              <li key={`${n.link}-${i}`} className={cn("group/item relative flex items-start gap-2.5 first:pt-0", opts.compact ? "py-1.5" : "py-2")}>
+                {!newsCentered ? (
+                  <span className="mt-0.5 w-3.5 shrink-0 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+                    {i + 1}
+                  </span>
+                ) : null}
+                <a
+                  href={n.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={onExternalAnchorClick}
+                  className="min-w-0 flex-1"
+                >
+                  {opts.categories && line.label ? (
+                    <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                      {newsCentered ? `${i + 1} · ${line.label}` : line.label}
+                    </span>
+                  ) : newsCentered ? (
+                    <span className="block font-mono text-[10px] tabular-nums text-muted-foreground">
+                      {i + 1}
+                    </span>
+                  ) : null}
+                  <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", opts.compact ? "truncate" : "line-clamp-2")}>
+                    {n.title}
+                  </span>
+                  <span className={cn("mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75", newsCentered && "justify-center")}>
+                    <SourceFavicon link={n.link} src={n.src} />
+                    <span className="truncate">
+                      {n.src}
+                      {age ? ` · ${age}` : ""}
+                    </span>
+                  </span>
+                </a>
+                {showActions ? (
+                  <div
+                    className={cn(
+                      "absolute right-0 top-1.5 z-[2] flex items-center gap-0.5 rounded-md bg-card/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none",
+                      isSaved ? "opacity-90" : "opacity-0 group-hover/item:opacity-100",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      data-no-drag
+                      aria-label={isSaved ? `Remove ${n.title} from Saved` : `Save ${n.title}`}
+                      aria-pressed={isSaved}
+                      className={cn(
+                        "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+                        isSaved && "text-foreground",
+                      )}
+                      onClick={() => toggleSave(n, line.label)}
+                    >
+                      {isSaved ? <BookmarkCheck className="size-3.5" aria-hidden /> : <Bookmark className="size-3.5" aria-hidden />}
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+        <div className={cn("mt-auto flex items-center gap-3 pt-2", newsCentered && "justify-center")}>
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-8 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground hover:text-foreground"
+            onClick={() => requestFeedHook("digest")}
+          >
+            Digest settings
+            <ArrowUpRight className="size-3" aria-hidden />
+          </button>
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-8 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground hover:text-foreground"
+            onClick={() => requestFeedHook("curate")}
+          >
+            Curate
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === "topics") {
+    const interests = feedPrefs.interests;
+    if (!interests.length) {
+      return (
+        <div className="flex h-full min-h-24 flex-col items-center justify-center gap-1.5 text-center">
+          <p className="text-sm text-muted-foreground">No followed topics yet.</p>
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-9 items-center gap-1 text-xs text-foreground underline underline-offset-2 hover:opacity-80"
+            onClick={() => {
+              setFeedPane("topics");
+              void openInAtrium("news", setView);
+            }}
+          >
+            Follow a topic
+            <ArrowUpRight className="size-3" aria-hidden />
+          </button>
+        </div>
+      );
+    }
+    const activeTopic = topicSel && interests.includes(topicSel) ? topicSel : interests[0]!;
+    const res = picksFor(activeTopic, pool, feedPrefs, { stockOf, hideDismissed: feedPrefs.hideDismissed });
+    const picks = res.picks.slice(0, 6);
+    return (
+      <div className={cn("@container flex h-full min-h-0 flex-col", newsCentered && "text-center")}>
+        <div className={cn("scroll-auto mb-2 flex flex-nowrap gap-1 overflow-x-auto pb-0.5", newsCentered && "justify-center")} data-no-drag>
+          {interests.map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={t === activeTopic}
+              className={cn(
+                "shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition-colors",
+                t === activeTopic
+                  ? "border-transparent bg-foreground text-background"
+                  : "border-border/60 text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => setTopicSel(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        {picks.length ? (
+          <div className="divide-y divide-border/45">
+            {picks.map((p) => {
+              const s = p.lead;
+              const isSaved = savedUrls.has(s.link);
+              const age = storyAge(s.date);
+              return (
+                <div key={p.id} className={cn("group/item relative flex items-start gap-2 first:pt-0", opts.compact ? "py-1.5" : "py-2")}>
+                  <a
+                    href={s.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={onExternalAnchorClick}
+                    className="min-w-0 flex-1"
+                  >
+                    <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", opts.compact ? "truncate" : "line-clamp-2")}>
+                      {s.title}
+                    </span>
+                    <span className={cn("mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75", newsCentered && "justify-center")}>
+                      <SourceFavicon link={s.link} src={s.src} />
+                      <span className="truncate">
+                        {p.sources[0] ?? s.src}
+                        {age ? ` · ${age}` : ""}
+                        {feedPrefs.showWhy ? ` · ${whyLine(p)}` : ""}
+                      </span>
+                    </span>
+                  </a>
+                  {showActions ? (
+                    <div
+                      className={cn(
+                        "absolute right-0 top-1.5 z-[2] flex shrink-0 items-center gap-0.5 rounded-md bg-card/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none",
+                        isSaved ? "opacity-90" : "opacity-0 group-hover/item:opacity-100",
+                      )}
+                      data-no-drag
+                    >
+                      <button
+                        type="button"
+                        aria-label={isSaved ? `Remove ${s.title} from Saved` : `Save ${s.title}`}
+                        aria-pressed={isSaved}
+                        className={cn(
+                          "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+                          isSaved && "text-foreground",
+                        )}
+                        onClick={() => toggleSave(s, activeTopic)}
+                      >
+                        {isSaved ? <BookmarkCheck className="size-3.5" aria-hidden /> : <Bookmark className="size-3.5" aria-hidden />}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Dismiss ${s.title}`}
+                        className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => {
+                          updateFeed((f) => withDismissed(f, p));
+                          toast("Dismissed", {
+                            action: { label: "Undo", onClick: () => updateFeed((f) => withoutDismissed(f, p.id)) },
+                          });
+                        }}
+                      >
+                        <X className="size-3.5" aria-hidden />
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="py-4 text-xs text-muted-foreground">No picks on “{activeTopic}” this week.</p>
+        )}
+        <button
+          type="button"
+          data-no-drag
+          className={cn(
+            "mt-auto inline-flex min-h-8 items-center gap-1 pt-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground hover:text-foreground",
+            newsCentered ? "self-center" : "self-start",
+          )}
+          onClick={() => {
+            setFeedPane("topics");
+            void openInAtrium("news", setView);
+          }}
+        >
+          Open Topics
+          <ArrowUpRight className="size-3" aria-hidden />
+        </button>
+      </div>
+    );
+  }
+
+  const shown = headlines.slice(0, 6);
+  const lastRowStart = shown.length - (shown.length % 2 === 0 ? 2 : 1);
+
   return (
     <div className={cn("@container", newsCentered && "text-center")}>
       <div className="divide-y divide-border/45 @[460px]:grid @[460px]:grid-cols-2 @[460px]:gap-x-5 @[460px]:divide-y-0">
-        {headlines.slice(0, 6).map((n, idx) => {
+        {shown.map((n, idx) => {
           const age = storyAge(n.date);
           const desk = storyDesk(n);
+          const isSaved = savedUrls.has(n.link);
+          const isPinned = pinnedUrls.has(n.link);
+          const isTopRow = idx < 2;
+          const isBottomRow = idx >= lastRowStart;
           return (
-            <a
+            <div
               key={`${n.src}-${n.link}-${n.title}`}
-              href={n.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onExternalAnchorClick}
               className={cn(
-                "group block first:pt-0 last:pb-0 @[460px]:border-b @[460px]:border-border/45 @[460px]:py-2.5",
+                "group/item relative flex items-start gap-2 first:pt-0 last:pb-0 @[460px]:py-2.5",
                 opts.compact ? "py-1.5" : "py-2",
-                idx >= 4 && "hidden @[240px]:block",
+                isTopRow && "@[460px]:pt-0",
+                isBottomRow ? "@[460px]:border-b-0 @[460px]:pb-0" : "@[460px]:border-b @[460px]:border-border/45",
+                idx >= 4 && "hidden @[240px]:flex",
               )}
             >
-              {opts.categories ? (
+              <a
+                href={n.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onExternalAnchorClick}
+                className="group min-w-0 flex-1"
+              >
+                {opts.categories ? (
+                  <span
+                    className={cn(
+                      "hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground @[220px]:flex",
+                      newsCentered && "justify-center",
+                    )}
+                  >
+                    {isPinned ? "Pinned · " : ""}
+                    {tagStory(n)}
+                  </span>
+                ) : null}
+                <span className={cn("block text-[13px] font-medium leading-[1.45] group-hover:underline", opts.categories && "@[220px]:mt-1", opts.compact ? "truncate" : "line-clamp-2")}>{n.title}</span>
                 <span
                   className={cn(
-                    "hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground @[220px]:flex",
+                    "mt-1 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75",
                     newsCentered && "justify-center",
                   )}
                 >
-                  {tagStory(n)}
+                  <SourceFavicon link={n.link} src={n.src} />
+                  <span className="truncate">
+                    {n.src}
+                    {desk ? ` · ${desk}` : ""}
+                    {age ? ` · ${age}` : ""}
+                  </span>
                 </span>
+              </a>
+              {showActions ? (
+                <div
+                  className={cn(
+                    "absolute right-0 top-1.5 z-[2] flex shrink-0 items-center gap-0.5 rounded-md bg-card/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none",
+                    isPinned || isSaved ? "opacity-90" : "opacity-0 group-hover/item:opacity-100",
+                  )}
+                  data-no-drag
+                >
+                  <button
+                    type="button"
+                    aria-label={isPinned ? `Unpin ${n.title}` : `Pin ${n.title}`}
+                    aria-pressed={isPinned}
+                    className={cn(
+                      "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+                      isPinned && "text-foreground",
+                    )}
+                    onClick={() => togglePin(n.link)}
+                  >
+                    <Pin className="size-3" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={isSaved ? `Remove ${n.title} from Saved` : `Save ${n.title}`}
+                    aria-pressed={isSaved}
+                    className={cn(
+                      "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+                      isSaved && "text-foreground",
+                    )}
+                    onClick={() => toggleSave(n)}
+                  >
+                    {isSaved ? <BookmarkCheck className="size-3" aria-hidden /> : <Bookmark className="size-3" aria-hidden />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Hide ${n.title}`}
+                    className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => hideStory(n.link)}
+                  >
+                    <EyeOff className="size-3" aria-hidden />
+                  </button>
+                </div>
               ) : null}
-              <span className={cn("block text-[13px] font-medium leading-[1.45] group-hover:underline", opts.categories && "@[220px]:mt-1", opts.compact ? "truncate" : "line-clamp-2")}>{n.title}</span>
-              <span
-                className={cn(
-                  "mt-1 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75",
-                  newsCentered && "justify-center",
-                )}
-              >
-                <SourceFavicon link={n.link} src={n.src} />
-                <span className="truncate">
-                  {n.src}
-                  {desk ? ` · ${desk}` : ""}
-                  {age ? ` · ${age}` : ""}
-                </span>
-              </span>
-            </a>
+            </div>
           );
         })}
       </div>
@@ -1108,7 +1570,7 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
           className={cn(
             "flex flex-col gap-1.5",
             centerAll ? "items-center" : smartCenter ? cn("items-center", hasWorldList && "@[420px]:items-start") : "items-start",
-            analog && "items-center @[260px]:flex-row @[260px]:gap-3.5 @[260px]:text-left",
+            analog && !centerAll && "items-center @[260px]:flex-row @[260px]:gap-3.5 @[260px]:text-left",
           )}
         >
           {analog ? (
@@ -1211,15 +1673,301 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
   );
 }
 
+function sysBarClass(tone: LoadTone) {
+  if (tone === "high") return "bg-destructive";
+  if (tone === "warn") return "bg-amber-500";
+  return "bg-ok";
+}
+
+function sysStrokeClass(tone: LoadTone) {
+  if (tone === "high") return "stroke-destructive";
+  if (tone === "warn") return "stroke-amber-500";
+  return "stroke-ok";
+}
+
+function ResourceRing({
+  label,
+  pct,
+  sub,
+  tone,
+}: {
+  label: string;
+  pct: number | null;
+  sub?: string;
+  tone: LoadTone;
+}) {
+  const clamped = pct == null ? 0 : Math.min(100, Math.max(0, pct));
+  const r = 24;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - clamped / 100);
+  return (
+    <div className="flex flex-col items-center gap-1 text-center">
+      <div className="relative flex size-16 items-center justify-center">
+        <svg viewBox="0 0 60 60" className="-rotate-90 size-full" aria-hidden>
+          <circle cx="30" cy="30" r={r} fill="none" strokeWidth="4.5" className="stroke-muted" />
+          <circle
+            cx="30"
+            cy="30"
+            r={r}
+            fill="none"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+            className={cn("transition-[stroke-dashoffset] duration-300", sysStrokeClass(tone))}
+          />
+        </svg>
+        <span className="absolute font-mono text-xs font-semibold tabular-nums text-foreground">
+          {pct == null ? "—" : `${Math.round(clamped)}%`}
+        </span>
+      </div>
+      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{label}</span>
+      {sub ? <span className="font-mono text-[10px] tabular-nums text-muted-foreground/75">{sub}</span> : null}
+    </div>
+  );
+}
+
+export function SystemBody() {
+  const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const opts = widgetOpts(dashPrefs, "system");
+  const mode = opts.mode ?? "overview";
+  const { data: stats, isPending, cpuHistory, memHistory, gpuHistory } = useSystemStats(2000);
+  const centered = opts.align === "center";
+
+  if (isPending && !stats) {
+    return (
+      <div className="space-y-3" aria-busy>
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="space-y-1.5">
+            <div className="flex justify-between">
+              <Skeleton className="h-3 w-12" />
+              <Skeleton className="h-3 w-10" />
+            </div>
+            <Skeleton className="h-1.5 w-full rounded-full" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (!stats) {
+    return <p className="text-sm text-muted-foreground">System metrics unavailable.</p>;
+  }
+
+  const cpuVal = stats.cpuAvailable ? stats.cpuPct : null;
+  const memVal = stats.memTotalBytes > 0 && (stats.native || stats.memUsedBytes > 0) ? stats.memPct : null;
+  const diskVal = stats.diskTotalBytes > 0 ? stats.diskPct : null;
+
+  const cpuTone = loadTone(cpuVal ?? 0);
+  const memTone = loadTone(memVal ?? 0);
+  const diskTone = loadTone(diskVal ?? 0);
+  const showGpu = opts.showGpu && stats.gpu != null;
+  const gpuVal = stats.gpu?.utilPct ?? null;
+  const gpuTone = loadTone(gpuVal ?? 0);
+  const hasNet = stats.netRxBps != null && stats.netTxBps != null;
+  const diskShortLabel = stats.platform === "android" ? "Storage" : stats.native ? stats.diskLabel : "Store";
+  const diskRowLabel = stats.platform === "android" ? "Storage" : stats.native ? `Disk ${stats.diskLabel}` : "Storage";
+
+  const footerMeta = opts.showUptime ? (
+    <div
+      className={cn(
+        "mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border/40 pt-1.5 font-mono text-[10px] tabular-nums text-muted-foreground",
+        centered ? "justify-center" : "justify-between",
+      )}
+    >
+      <span className="truncate">
+        Up {formatUptime(stats.uptimeSecs)}
+        {hasNet ? ` · ↓ ${formatRate(stats.netRxBps!)} · ↑ ${formatRate(stats.netTxBps!)}` : ""}
+      </span>
+      <span className="shrink-0">
+        {stats.cpuCores}c
+        {stats.batteryPct != null
+          ? ` · ${stats.batteryPct}%${stats.batteryCharging ? "⚡" : ""}${stats.batteryTempC != null ? ` ${formatTemp(stats.batteryTempC)}` : ""}`
+          : ""}
+        {!stats.native ? " · Web" : ""}
+      </span>
+    </div>
+  ) : null;
+
+  if (mode === "gauges") {
+    return (
+      <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
+        <div
+          className={cn(
+            "my-auto flex flex-wrap items-center gap-4",
+            opts.align === "left" ? "justify-start" : "justify-around",
+          )}
+        >
+          {stats.cpuAvailable ? (
+            <ResourceRing label="CPU" pct={cpuVal} sub={`${stats.cpuCores}c`} tone={cpuTone} />
+          ) : null}
+          {showGpu && stats.gpu ? (
+            <ResourceRing
+              label="GPU"
+              pct={gpuVal}
+              sub={
+                stats.gpu.tempC != null
+                  ? formatTemp(stats.gpu.tempC)
+                  : stats.gpu.vramTotalBytes > 0
+                    ? formatBytes(stats.gpu.vramUsedBytes)
+                    : undefined
+              }
+              tone={gpuTone}
+            />
+          ) : null}
+          <ResourceRing
+            label={stats.native ? "RAM" : "Heap"}
+            pct={memVal}
+            sub={stats.memTotalBytes > 0 ? formatBytes(stats.memTotalBytes) : undefined}
+            tone={memTone}
+          />
+          {opts.showDisk ? (
+            <ResourceRing
+              label={diskShortLabel}
+              pct={diskVal}
+              sub={stats.diskTotalBytes > 0 ? formatBytes(stats.diskUsedBytes) : undefined}
+              tone={diskTone}
+            />
+          ) : null}
+        </div>
+        {footerMeta}
+      </div>
+    );
+  }
+
+  if (mode === "compact") {
+    const rows = [
+      ...(stats.cpuAvailable ? [{ label: "CPU", val: cpuVal, tone: cpuTone }] : []),
+      ...(showGpu ? [{ label: "GPU", val: gpuVal, tone: gpuTone }] : []),
+      { label: stats.native ? "RAM" : "Heap", val: memVal, tone: memTone },
+      ...(opts.showDisk ? [{ label: diskShortLabel, val: diskVal, tone: diskTone }] : []),
+    ];
+    return (
+      <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
+        <div className="my-auto space-y-2.5">
+          {rows.map((r) => (
+            <div key={r.label} className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+              <span className="w-12 shrink-0 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                {r.label}
+              </span>
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn("h-full rounded-full transition-[width] duration-300", sysBarClass(r.tone))}
+                  style={{ width: `${r.val == null ? 0 : Math.min(100, r.val)}%` }}
+                />
+              </div>
+              <span className="w-9 shrink-0 text-right font-medium text-foreground">
+                {r.val == null ? "—" : `${Math.round(r.val)}%`}
+              </span>
+            </div>
+          ))}
+        </div>
+        {footerMeta}
+      </div>
+    );
+  }
+
+  const rows = [
+    ...(stats.cpuAvailable
+      ? [
+          {
+            label: "CPU",
+            val: cpuVal,
+            tone: cpuTone,
+            detail: `${stats.cpuCores} threads`,
+            spark: opts.showSparks && cpuHistory.length >= 2 ? cpuHistory : undefined,
+          },
+        ]
+      : []),
+    ...(showGpu && stats.gpu
+      ? [
+          {
+            label: "GPU",
+            val: gpuVal,
+            tone: gpuTone,
+            detail: [
+              stats.gpu.vramTotalBytes > 0
+                ? `${formatBytes(stats.gpu.vramUsedBytes)} / ${formatBytes(stats.gpu.vramTotalBytes)}`
+                : "",
+              stats.gpu.tempC != null ? formatTemp(stats.gpu.tempC) : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            spark: opts.showSparks && gpuHistory.length >= 2 ? gpuHistory : undefined,
+          },
+        ]
+      : []),
+    {
+      label: stats.native ? "Memory" : "JS Heap",
+      val: memVal,
+      tone: memTone,
+      detail:
+        stats.memUsedBytes > 0 && stats.memTotalBytes > 0
+          ? `${formatBytes(stats.memUsedBytes)} / ${formatBytes(stats.memTotalBytes)}`
+          : stats.memTotalBytes > 0
+            ? `~${formatBytes(stats.memTotalBytes)}`
+            : "—",
+      spark: opts.showSparks && stats.memUsedBytes > 0 && memHistory.length >= 2 ? memHistory : undefined,
+    },
+    ...(opts.showDisk
+      ? [
+          {
+            label: diskRowLabel,
+            val: diskVal,
+            tone: diskTone,
+            detail:
+              stats.diskTotalBytes > 0
+                ? `${formatBytes(stats.diskUsedBytes)} / ${formatBytes(stats.diskTotalBytes)}`
+                : "—",
+            spark: undefined,
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className={cn("@container flex h-full min-h-0 flex-col justify-between gap-2", centered && "text-center")}>
+      <div className="my-auto space-y-2.5">
+        {rows.map((r) => (
+          <div key={r.label} className="space-y-1">
+            <div className={cn("flex items-baseline gap-2", centered ? "justify-center" : "justify-between")}>
+              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                {r.label}
+              </span>
+              <span className="flex items-center gap-2 font-mono text-xs tabular-nums">
+                <span className="hidden text-[10px] text-muted-foreground @[240px]:inline">{r.detail}</span>
+                <span className="font-semibold text-foreground">
+                  {r.val == null ? "—" : `${Math.round(r.val)}%`}
+                </span>
+              </span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn("h-full rounded-full transition-[width] duration-300", sysBarClass(r.tone))}
+                  style={{ width: `${r.val == null ? 0 : Math.min(100, r.val)}%` }}
+                />
+              </div>
+              {r.spark ? <Spark values={r.spark} up={r.tone === "ok"} className="hidden h-5 w-14 shrink-0 @[300px]:block" /> : null}
+            </div>
+          </div>
+        ))}
+      </div>
+      {footerMeta}
+    </div>
+  );
+}
+
 export function WidgetBody({
   kind,
   headlines,
+  allHeadlines,
   newsLoading,
   newsError,
   newsMissed = [],
 }: {
   kind: WidgetKind;
   headlines: NewsItem[];
+  allHeadlines?: NewsItem[];
   newsLoading?: boolean;
   newsError?: boolean;
   newsMissed?: string[];
@@ -1229,5 +1977,6 @@ export function WidgetBody({
   if (kind === "quote") return <QuoteBody variant="float" />;
   if (kind === "finance") return <FinancePeek />;
   if (kind === "clock") return <ClockBody />;
-  return <NewsPeek headlines={headlines} loading={newsLoading} error={newsError} missed={newsMissed} />;
+  if (kind === "system") return <SystemBody />;
+  return <NewsPeek headlines={headlines} allHeadlines={allHeadlines} loading={newsLoading} error={newsError} missed={newsMissed} />;
 }

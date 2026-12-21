@@ -2,7 +2,7 @@ import type { MenuGroups } from "../core/menu-groups.ts";
 import { WIDGET_LABEL, type ViewId, type WidgetKind } from "../core/types.ts";
 
 /** Module switch a dashboard card depends on (absent = always on). */
-export type DashNeed = "weather" | "clock" | "quotes" | "finance" | "notes" | "news";
+export type DashNeed = "weather" | "clock" | "quotes" | "finance" | "notes" | "news" | "system";
 
 /**
  * Dashboard widget registry — the single place a card is declared.
@@ -50,6 +50,7 @@ export const DASH_REGISTRY = [
   { id: "finance", span: 8, rows: 2, float: "finance", need: "finance", view: "finance" },
   { id: "news", span: 4, rows: 1, float: "news", need: "news", view: "news" },
   { id: "quote", span: 4, rows: 1, float: "quote", need: "quotes", view: "quotes" },
+  { id: "system", span: 4, rows: 1, float: "system", need: "system", view: "system" },
 ] as const satisfies readonly DashEntry[];
 
 /** Float kind → the page "Open in Atrium" lands on. */
@@ -61,6 +62,7 @@ export const FLOAT_VIEW: Record<WidgetKind, ViewId> = {
   finance: "finance",
   news: "news",
   clock: "clock",
+  system: "system",
 };
 
 export type DashCard = (typeof DASH_REGISTRY)[number]["id"];
@@ -108,15 +110,37 @@ export const DASH_SPAN = Object.fromEntries(
   DASH_REGISTRY.map((e) => [e.id, SPAN_CLASS[e.span] ?? "lg:col-span-4"]),
 ) as Record<DashCard, string>;
 
-/** Saved order filtered to cards whose module is on. */
-export function dashVisible(order: readonly DashCard[], modules: Partial<Record<DashNeed, boolean>>): DashCard[] {
-  return order.filter((id) => {
-    const need = ENTRY[id]?.need;
-    if (!need) return true;
-    // Weather / quotes default on; finance / notes / news follow their toggle.
-    if (need === "weather" || need === "clock" || need === "quotes") return modules[need] !== false;
-    return Boolean(modules[need]);
-  });
+export function isDashCardModuleOn(id: DashCard, modules: Partial<Record<DashNeed, boolean>>): boolean {
+  const need = ENTRY[id]?.need;
+  if (!need) return true;
+  // Weather / clock / quotes / system default on; finance / notes / news follow their toggle.
+  if (need === "weather" || need === "clock" || need === "quotes" || need === "system") return modules[need] !== false;
+  return Boolean(modules[need]);
+}
+
+/** Saved order filtered to cards whose module is on and not hidden on the Dashboard. */
+export function dashVisible(
+  order: readonly DashCard[],
+  modules: Partial<Record<DashNeed, boolean>>,
+  hidden: readonly DashCard[] = [],
+): DashCard[] {
+  const hiddenSet = hidden.length ? new Set(hidden) : null;
+  return order.filter((id) => isDashCardModuleOn(id, modules) && !(hiddenSet && hiddenSet.has(id)));
+}
+
+export function normalizeDashHidden(raw?: unknown): DashCard[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<DashCard>();
+  const out: DashCard[] = [];
+  for (const id of raw) {
+    if (typeof id !== "string") continue;
+    if (!(DASH_CARDS as readonly string[]).includes(id)) continue;
+    const card = id as DashCard;
+    if (seen.has(card)) continue;
+    seen.add(card);
+    out.push(card);
+  }
+  return out;
 }
 
 /** Clean Bento column fractions: 1/3 (4), 1/2 (6), 2/3 (8), Full (12). */
@@ -175,6 +199,12 @@ const DASH_SIZE_PRESETS: Record<DashCard, readonly DashSizeOption[]> = {
   quote: [
     { label: "Size: Plaque (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
     { label: "Size: Wide banner (1/2 × 1 row)", span: 6, rows: 1 },
+  ],
+  system: [
+    { label: "Size: Compact (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
+    { label: "Size: Wide (1/2 × 1 row)", span: 6, rows: 1 },
+    { label: "Size: Detailed (2/3 × 1 row)", span: 8, rows: 1 },
+    { label: "Size: Full bar (12 cols × 1 row)", span: 12, rows: 1 },
   ],
 };
 

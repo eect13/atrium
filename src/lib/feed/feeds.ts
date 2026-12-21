@@ -1,7 +1,7 @@
 import { clientHeaders, clientLib } from "../core/client-ua.ts";
 import { APP_VERSION } from "../core/version.ts";
 import { httpText, publicHttpUrl } from "../core/http.ts";
-import { cleanHeadline, keepStory, type NewsTag } from "./headline.ts";
+import { cleanHeadline, keepStory, stripHtmlText, type NewsTag } from "./headline.ts";
 
 export type ParsedStory = {
   title: string;
@@ -463,12 +463,7 @@ function decodeEntities(s: string) {
 }
 
 function decode(s: string) {
-  const unwrapped = s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
-  const stripped = unwrapped.replace(/<[^>]+>/g, " ");
-  const text = decodeEntities(decodeEntities(stripped))
-    .replace(/\s+/g, " ")
-    .trim();
-  return text;
+  return stripHtmlText(s);
 }
 
 function tag(block: string, name: string) {

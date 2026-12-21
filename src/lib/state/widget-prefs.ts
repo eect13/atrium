@@ -6,6 +6,10 @@ export type CalendarWidgetMode = "auto" | "day" | "week" | "month";
 export const CALENDAR_WIDGET_MODES = ["auto", "day", "week", "month"] as const;
 export type FinanceWidgetMode = "overview" | "both" | "news";
 export const FINANCE_WIDGET_MODES = ["overview", "both", "news"] as const;
+export type NewsWidgetMode = "latest" | "topics" | "saved" | "digest";
+export const NEWS_WIDGET_MODES = ["latest", "topics", "saved", "digest"] as const;
+export type SystemWidgetMode = "overview" | "gauges" | "compact";
+export const SYSTEM_WIDGET_MODES = ["overview", "gauges", "compact"] as const;
 export type WidgetAlign = "auto" | "left" | "center";
 export const WIDGET_ALIGNS = ["auto", "left", "center"] as const;
 
@@ -15,7 +19,8 @@ export type FinanceWidgetOpts = { mode: FinanceWidgetMode; watchNews: boolean; a
 export type WeatherWidgetOpts = { hourly: boolean; forecast: boolean; details: boolean; accentDots: boolean; tempUnit: "c" | "f"; align: WidgetAlign };
 export type NotesWidgetOpts = { snippets: boolean; align: WidgetAlign };
 export type QuoteWidgetOpts = { attribution: boolean; align: WidgetAlign };
-export type NewsWidgetOpts = { categories: boolean; compact: boolean; align: WidgetAlign };
+export type NewsWidgetOpts = { mode: NewsWidgetMode; categories: boolean; compact: boolean; showActions: boolean; align: WidgetAlign };
+export type SystemWidgetOpts = { mode: SystemWidgetMode; showSparks: boolean; showGpu: boolean; showDisk: boolean; showUptime: boolean; align: WidgetAlign };
 
 export type WidgetOpts = {
   clock: ClockWidgetOpts;
@@ -25,6 +30,7 @@ export type WidgetOpts = {
   notes: NotesWidgetOpts;
   quote: QuoteWidgetOpts;
   news: NewsWidgetOpts;
+  system: SystemWidgetOpts;
 };
 
 /** Card 204: look shared by every widget (Options › Clock / Widgets / Desktop widgets). */
@@ -68,7 +74,8 @@ export const WIDGET_DEFAULTS: WidgetOpts = {
   weather: { hourly: true, forecast: true, details: true, accentDots: true, tempUnit: "c", align: "auto" },
   notes: { snippets: true, align: "auto" },
   quote: { attribution: true, align: "auto" },
-  news: { categories: true, compact: false, align: "auto" },
+  news: { mode: "latest", categories: true, compact: false, showActions: true, align: "auto" },
+  system: { mode: "overview", showSparks: true, showGpu: true, showDisk: true, showUptime: true, align: "auto" },
 };
 
 export const WIDGET_OPTION_ROWS: { [K in keyof WidgetOpts]: { key: keyof WidgetOpts[K]; label: string }[] } = {
@@ -98,6 +105,13 @@ export const WIDGET_OPTION_ROWS: { [K in keyof WidgetOpts]: { key: keyof WidgetO
   news: [
     { key: "categories", label: "Show categories" },
     { key: "compact", label: "Compact headlines" },
+    { key: "showActions", label: "Quick save & hide" },
+  ],
+  system: [
+    { key: "showSparks", label: "Live sparklines" },
+    { key: "showGpu", label: "Show GPU" },
+    { key: "showDisk", label: "Show disk" },
+    { key: "showUptime", label: "Uptime & battery" },
   ],
 };
 
@@ -125,6 +139,8 @@ export function normalizeDashPrefs(raw: unknown): DashPrefs {
       else if (id === "weather" && k === "tempUnit" && (v === "c" || v === "f")) out[k] = v;
       else if (id === "calendar" && k === "mode" && (v === "auto" || v === "day" || v === "week" || v === "month")) out[k] = v;
       else if (id === "finance" && k === "mode" && (v === "overview" || v === "both" || v === "news")) out[k] = v;
+      else if (id === "news" && k === "mode" && (v === "latest" || v === "topics" || v === "saved" || v === "digest")) out[k] = v;
+      else if (id === "system" && k === "mode" && (v === "overview" || v === "gauges" || v === "compact")) out[k] = v;
     }
     if (Object.keys(out).length) (widgets as Record<string, unknown>)[id] = out;
   }

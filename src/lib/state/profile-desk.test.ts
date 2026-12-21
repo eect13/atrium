@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resetBigStorageForTests, readBigItem } from "./big-storage.ts";
 import { collectProfileBackup, parseProfileBackup, restoreProfileBackup, wipeAtriumStorage, PERSIST_KEY, PROFILE_KIND } from "./profile-desk.ts";
 
 function mem() {
@@ -55,4 +56,52 @@ test("backup restore round-trips atrium keys and rejects junk", () => {
   restoreProfileBackup(file);
   assert.equal(ls.getItem(PERSIST_KEY), '{"view":"notes"}');
   assert.throws(() => parseProfileBackup("{}"));
+});
+
+test("backup & restore round-trip overflowed >5 MB blobs cleanly when localStorage throws QuotaExceededError", () => {
+  resetBigStorageForTests();
+  const bag = new Map<string, string>();
+  const ls = {
+    get length() {
+      return bag.size;
+    },
+    key(i: number) {
+      return [...bag.keys()][i] ?? null;
+    },
+    getItem(k: string) {
+      return bag.has(k) ? bag.get(k)! : null;
+    },
+    setItem(k: string, v: string) {
+      if (v.length > 20) {
+        const err = new Error("quota");
+        err.name = "QuotaExceededError";
+        throw err;
+      }
+      bag.set(k, v);
+    },
+    removeItem(k: string) {
+      bag.delete(k);
+    },
+    clear() {
+      bag.clear();
+    },
+  };
+  const ss = mem();
+  (globalThis as { localStorage: Storage }).localStorage = ls as unknown as Storage;
+  (globalThis as { sessionStorage: Storage }).sessionStorage = ss as unknown as Storage;
+  const bigPayload = JSON.stringify({ state: { notes: ["a".repeat(60)] } });
+  const backup = {
+    kind: PROFILE_KIND,
+    app: "Atrium" as const,
+    version: "1.4.0",
+    savedAt: "2026-12-21T00:00:00.000Z",
+    storage: { [PERSIST_KEY]: bigPayload, "atrium.v1.rev": "5" },
+  };
+  restoreProfileBackup(backup);
+  assert.equal(ls.getItem(PERSIST_KEY), null);
+  assert.equal(readBigItem(PERSIST_KEY), bigPayload);
+  assert.equal(ls.getItem("atrium.v1.rev"), "6");
+  const collected = collectProfileBackup();
+  assert.equal(collected.storage[PERSIST_KEY], bigPayload);
+  resetBigStorageForTests();
 });

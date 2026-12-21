@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, List } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useAtrium } from "@/lib/state/store";
-import { widgetOpts, type CalendarWidgetMode } from "@/lib/state/widget-prefs";
+import { widgetOpts, type CalendarWidgetMode, type NewsWidgetMode, type SystemWidgetMode } from "@/lib/state/widget-prefs";
 import { cn } from "@/lib/core/utils";
 
 export const CAL_STEP_EVENT = "atrium:cal-widget-step";
@@ -94,6 +94,75 @@ export function WidgetBarControls({ kind }: { kind: string }) {
         >
           <ChevronRight className="size-2.5" aria-hidden />
         </button>
+      </div>
+    );
+  }
+
+  if (kind === "news") {
+    const newsOpts = widgetOpts(dashPrefs, "news");
+    const mode: NewsWidgetMode = newsOpts.mode ?? "latest";
+    return (
+      <div
+        role="group"
+        aria-label="Feed widget view"
+        data-no-drag
+        className="hidden shrink-0 items-center gap-0.5 rounded-full bg-muted/75 p-0.5 @[320px]:inline-flex"
+      >
+        {(
+          [
+            ["latest", "Latest"],
+            ["topics", "Topics"],
+            ["saved", "Saved"],
+            ["digest", "Digest"],
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={mode === m}
+            className={cn(
+              "rounded-full px-2 py-0.5 font-mono text-[10px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              mode === m ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+            )}
+            onClick={() => setWidgetOpt("news", "mode", m)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  if (kind === "system") {
+    const sysOpts = widgetOpts(dashPrefs, "system");
+    const mode: SystemWidgetMode = sysOpts.mode ?? "overview";
+    return (
+      <div
+        role="group"
+        aria-label="System widget view"
+        data-no-drag
+        className="hidden shrink-0 items-center gap-0.5 rounded-full bg-muted/75 p-0.5 @[280px]:inline-flex"
+      >
+        {(
+          [
+            ["overview", "Overview"],
+            ["gauges", "Rings"],
+            ["compact", "Compact"],
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={mode === m}
+            className={cn(
+              "rounded-full px-2 py-0.5 font-mono text-[10px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              mode === m ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
+            )}
+            onClick={() => setWidgetOpt("system", "mode", m)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     );
   }
