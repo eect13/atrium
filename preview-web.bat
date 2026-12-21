@@ -36,7 +36,7 @@ if /I "%~1"=="--dev" (
   exit /b 0
 )
 
-node -e "const fs=require('fs'),p=require('path');const out='dist/index.html';if(!fs.existsSync(out))process.exit(1);const m=fs.statSync(out).mtimeMs;for(const f of ['index.html','vite.config.ts']){if(fs.existsSync(f)&&fs.statSync(f).mtimeMs>m)process.exit(1);}function walk(d){for(const f of fs.readdirSync(d,{withFileTypes:true})){const fp=p.join(d,f.name);if(f.isDirectory())walk(fp);else if(fs.statSync(fp).mtimeMs>m)process.exit(1);}}walk('src');"
+node -e "const fs=require('fs'),p=require('path');const out='dist/index.html';if(!fs.existsSync(out))process.exit(1);const m=fs.statSync(out).mtimeMs;for(const f of ['index.html','vite.config.ts','package.json']){if(fs.existsSync(f)&&fs.statSync(f).mtimeMs>m)process.exit(1);}function walk(d){for(const f of fs.readdirSync(d,{withFileTypes:true})){const fp=p.join(d,f.name);if(f.isDirectory())walk(fp);else if(fs.statSync(fp).mtimeMs>m)process.exit(1);}}walk('src');"
 if errorlevel 1 (
   echo Building latest Atrium web bundle...
   call npm.cmd run build

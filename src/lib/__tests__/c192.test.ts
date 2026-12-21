@@ -14,6 +14,9 @@ test("isMobileApp: build-time TAURI_ENV_PLATFORM android/ios wins", () => {
   assert.equal(isMobileApp({ build: "ios", tauri: true, ua: "" }), true);
   assert.equal(isMobileApp({ build: "windows", tauri: true, ua: WIN }), false);
   assert.equal(isMobileApp({ build: "desktop", tauri: true, ua: WIN }), false);
+  // A regular web browser is never the native mobile app, even if a bundle carries an android build tag.
+  assert.equal(isMobileApp({ build: "android", tauri: false, ua: WIN }), false);
+  assert.equal(floatsAllowed({ build: "android", tauri: false, ua: WIN }), true);
 });
 
 test("isMobileApp: runtime fallback only inside Tauri (Android / iOS WebView UA)", () => {

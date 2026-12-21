@@ -60,6 +60,7 @@ test("suggestCommands ranks tickers and views", () => {
   assert.ok(views.some((h) => h.fill === "finance"));
   const wx = suggestCommands("weather");
   assert.ok(wx.some((h) => h.fill === "weather"));
+  assert.equal(suggestCommands("sys")[0]?.fill, "system");
   assert.equal(resolveCommand("zip").type, "view");
 });
 test("feed opens the Feed view (old news / headlines keys still alias)", () => {

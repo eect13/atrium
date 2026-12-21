@@ -16,8 +16,9 @@ import {
   Search,
   Settings2,
   Wallet,
+  X,
 } from "lucide-react";
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { markQuoteLaunch } from "@/lib/quotes/quotes";
 import { browserKV, dropOldQuoteCaches } from "@/lib/quotes/quote-cache";
 import { toast } from "sonner";
@@ -92,7 +93,7 @@ import { syncNativeSnapMode } from "@/lib/desktop/native-float";
 import { widgetLook } from "@/lib/state/widget-prefs";
 import { captureDeskBoxes } from "@/lib/desktop/desk-capture";
 import { startRealmSync } from "@/lib/state/realm-wire";
-import { nativeWindows } from "@/lib/core/platform";
+import { isMobileApp, nativeWindows } from "@/lib/core/platform";
 import { listenUnlockAll, UNLOCK_SHORTCUT, unlockShortcutOk } from "@/lib/desktop/desk-unlock";
 import { onStateFileWarning } from "@/lib/state/state-file";
 import { focusViewHeading, listenOpenView } from "@/lib/desktop/open-in-atrium";
@@ -354,6 +355,7 @@ function RailFoot({
 
 export function AtriumApp() {
   const floats = useFloatsAllowed();
+  const mobileApp = isMobileApp();
   // Main window only (floats render FloatShell): new launch → new session quote, shared with floats.
   useState(() => {
     markQuoteLaunch();
@@ -452,26 +454,11 @@ export function AtriumApp() {
     };
   }, [floats]);
   const [hit, setHit] = useState(-1);
-  const [omniBox, setOmniBox] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [omniOpen, setOmniOpen] = useState(false);
   const omniWrap = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const modHint = useModHint();
   const hits = useMemo(() => suggestCommands(cmd), [cmd]);
-
-  useLayoutEffect(() => {
-    const el = omniWrap.current;
-    if (!el || !cmd.trim() || !hits.length) {
-      setOmniBox(null);
-      return;
-    }
-    const update = () => {
-      const r = el.getBoundingClientRect();
-      setOmniBox({ top: r.bottom + 4, left: r.left, width: r.width });
-    };
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, [cmd, hits.length]);
 
   useEffect(() => {
     setHit(-1);
@@ -570,7 +557,10 @@ export function AtriumApp() {
     document.addEventListener(
       "pointerdown",
       (e) => {
-        if (!omniWrap.current?.contains(e.target as Node)) setHit(-1);
+        if (!omniWrap.current?.contains(e.target as Node)) {
+          setHit(-1);
+          setOmniOpen(false);
+        }
       },
       { signal: ac.signal },
     );
@@ -631,6 +621,8 @@ export function AtriumApp() {
     const s = raw.trim();
     if (!s) return;
     setCmd("");
+    setHit(-1);
+    setOmniOpen(false);
     const cmd = resolveCommand(s);
     if (cmd.type === "note") {
       if (!cmd.text) {
@@ -904,12 +896,17 @@ export function AtriumApp() {
       <aside
         className={cn(
           "relative z-50 hidden shrink-0 flex-col border-r border-border bg-sidebar lg:flex",
-          railCollapsed ? "w-[4.5rem] p-2" : "w-56 p-4",
+          railCollapsed ? "w-[4.5rem]" : "w-56",
           // Card 199: tablet app: keep the brand below the status bar (edge-to-edge).
           !floats && "pt-[max(env(safe-area-inset-top),1.5rem)] pl-[max(env(safe-area-inset-left),0.5rem)]",
         )}
       >
-        <div className={cn("mb-4 flex items-center gap-3 border-b border-border/50 pb-4", railCollapsed ? "justify-center px-0" : "px-2")}>
+        <div
+          className={cn(
+            "flex h-14 shrink-0 items-center gap-3 border-b border-border",
+            railCollapsed ? "justify-center px-2" : "px-4",
+          )}
+        >
           <AtriumBadge />
           {railCollapsed ? null : (
             <div>
@@ -918,21 +915,23 @@ export function AtriumApp() {
             </div>
           )}
         </div>
-        <nav
-          className={cn(
-            "flex min-h-0 flex-1 flex-col gap-1",
-            railCollapsed ? "overflow-hidden" : "scroll-auto",
-          )}
-          aria-label="Sections"
-        >
-          {navButtons}
-        </nav>
-        <RailFoot
-          optionsOn={view === "options"}
-          onOptions={() => go("options")}
-          collapsed={railCollapsed}
-          onToggle={() => setRailCollapsed(!railCollapsed)}
-        />
+        <div className={cn("flex min-h-0 flex-1 flex-col", railCollapsed ? "p-2" : "p-3")}>
+          <nav
+            className={cn(
+              "flex min-h-0 flex-1 flex-col gap-1",
+              railCollapsed ? "overflow-hidden" : "scroll-auto",
+            )}
+            aria-label="Sections"
+          >
+            {navButtons}
+          </nav>
+          <RailFoot
+            optionsOn={view === "options"}
+            onOptions={() => go("options")}
+            collapsed={railCollapsed}
+            onToggle={() => setRailCollapsed(!railCollapsed)}
+          />
+        </div>
       </aside>
 
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -969,7 +968,7 @@ export function AtriumApp() {
       </Sheet>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        <header className={cn("relative z-50 shrink-0 border-b border-border bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]", floats ? "pt-[env(safe-area-inset-top)]" : "pt-[max(env(safe-area-inset-top),1.5rem)]")}>
+        <header className={cn("relative z-50 shrink-0 border-b border-border bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)]", mobileApp ? "pt-[max(env(safe-area-inset-top),1.5rem)]" : "pt-[env(safe-area-inset-top)]")}>
           <h1 className="sr-only">Atrium dashboard</h1>
           <div className="flex h-14 items-center gap-2 px-3 md:gap-3 md:px-4">
             <Tooltip>
@@ -989,84 +988,106 @@ export function AtriumApp() {
             </Tooltip>
             <p className="sr-only">{title}</p>
             <div className="relative min-w-0 flex-1" ref={omniWrap}>
-              <Search className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Input
-                    id="omni"
-                    value={cmd}
-                    onChange={(e) => setCmd(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "ArrowDown" && hits.length) {
-                        e.preventDefault();
-                        setHit((i) => (i + 1) % hits.length);
-                        return;
-                      }
-                      if (e.key === "ArrowUp" && hits.length) {
-                        e.preventDefault();
-                        setHit((i) => (i <= 0 ? hits.length - 1 : i - 1));
-                        return;
-                      }
-                      if (e.key === "Escape") {
-                        e.preventDefault();
-                        setCmd("");
-                        setHit(-1);
-                        return;
-                      }
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        const pick = hit >= 0 ? hits[hit] : undefined;
-                        runCommand(pick?.fill ?? cmd);
-                      }
-                    }}
-                    placeholder="Search"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="h-10 rounded-lg border border-border/75 bg-muted/65 pl-9 pr-3 text-base focus-visible:bg-card md:pr-16 md:text-sm"
-                    role="combobox"
-                    aria-label="Command bar"
-                    aria-autocomplete="list"
-                    aria-expanded={Boolean(cmd.trim() && hits.length)}
-                    aria-controls="omni-hits"
-                    aria-activedescendant={cmd.trim() && omniBox && hit >= 0 && hit < hits.length ? `omni-hit-${hit}` : undefined}
-                  />
-                </TooltipTrigger>
-                <TooltipContent>BDO · finance · note: buy rice · Lunch Friday 1pm</TooltipContent>
-              </Tooltip>
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded-sm border border-border bg-background px-1.5 font-mono text-[0.65rem] leading-5 text-muted-foreground md:pointer-fine:inline">
-                {modHint}
-              </kbd>
-              {cmd.trim() && hits.length && omniBox ? (
-                <ul
-                  id="omni-hits"
-                  role="listbox"
-                  style={{ top: omniBox.top, left: omniBox.left, width: omniBox.width }}
-                  className="fixed z-[80] max-h-72 overflow-auto rounded-md border border-border bg-card py-1 shadow-[var(--shadow-border)]"
+              <Search className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                id="omni"
+                value={cmd}
+                onFocus={() => setOmniOpen(true)}
+                onChange={(e) => {
+                  setCmd(e.target.value);
+                  setOmniOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && hits.length) {
+                    e.preventDefault();
+                    setOmniOpen(true);
+                    setHit((i) => (i + 1) % hits.length);
+                    return;
+                  }
+                  if (e.key === "ArrowUp" && hits.length) {
+                    e.preventDefault();
+                    setOmniOpen(true);
+                    setHit((i) => (i <= 0 ? hits.length - 1 : i - 1));
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setOmniOpen(false);
+                    setCmd("");
+                    setHit(-1);
+                    return;
+                  }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const pick = hit >= 0 ? hits[hit] : undefined;
+                    runCommand(pick?.fill ?? cmd);
+                  }
+                }}
+                placeholder="Search views, tickers, note: …, or Lunch 1pm…"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10! rounded-md border border-border/80 bg-muted/65 pl-9 pr-10 text-base transition-colors placeholder:text-muted-foreground/85 hover:border-border focus-visible:border-ring/50 focus-visible:bg-card md:pr-16 md:text-sm"
+                role="combobox"
+                aria-label="Command bar"
+                aria-autocomplete="list"
+                aria-expanded={Boolean(omniOpen && cmd.trim() && hits.length)}
+                aria-controls="omni-hits"
+                aria-activedescendant={omniOpen && cmd.trim() && hit >= 0 && hit < hits.length ? `omni-hit-${hit}` : undefined}
+              />
+              {cmd.length > 0 ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => {
+                    setCmd("");
+                    setHit(-1);
+                    setOmniOpen(false);
+                    document.getElementById("omni")?.focus();
+                  }}
                 >
-                  {hits.map((h, i) => (
-                    <li
-                      key={h.id}
-                      id={`omni-hit-${i}`}
-                      role="option"
-                      aria-selected={i === hit}
-                      className={cn(
-                        "flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-sm",
-                        i === hit ? "bg-muted" : "hover:bg-muted",
-                      )}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                      }}
-                      onClick={() => runCommand(h.fill)}
-                    >
-                      <span className="truncate">{h.label}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{h.hint}</span>
-                    </li>
-                  ))}
-                </ul>
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              ) : (
+                <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded-sm border border-border bg-background px-1.5 font-mono text-[0.65rem] leading-5 text-muted-foreground md:pointer-fine:inline">
+                  {modHint}
+                </kbd>
+              )}
+              {omniOpen && cmd.trim() && hits.length ? (
+                <div className="absolute left-0 right-0 top-full z-[80] mt-1.5 overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-float)]">
+                  <ul
+                    id="omni-hits"
+                    role="listbox"
+                    className="max-h-72 overflow-auto py-1"
+                  >
+                    {hits.map((h, i) => (
+                      <li
+                        key={h.id}
+                        id={`omni-hit-${i}`}
+                        role="option"
+                        aria-selected={i === hit}
+                        className={cn(
+                          "flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 px-3 text-left text-sm transition-colors",
+                          i === hit ? "bg-muted text-foreground" : "hover:bg-muted/70",
+                        )}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                        }}
+                        onClick={() => runCommand(h.fill)}
+                      >
+                        <span className="truncate">{h.label}</span>
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{h.hint}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex items-center justify-between border-t border-border/60 px-3 py-1.5 font-mono text-[10px] text-muted-foreground">
+                    <span>↑↓ navigate · Enter run · Esc close</span>
+                  </div>
+                </div>
               ) : null}
             </div>
             <DeskClock />
-            <span aria-hidden className="hidden h-5 w-px bg-border/60 lg:block" />
+            {floats ? <span aria-hidden className="hidden h-5 w-px bg-border/60 lg:block" /> : null}
             <DeskMenu />
             <ThemeToggle />
           </div>

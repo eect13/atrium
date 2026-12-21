@@ -15,10 +15,10 @@ const BUILD_PLATFORM = typeof __ATRIUM_TAURI_PLATFORM__ === "string" ? __ATRIUM_
 export type PlatformEnv = { build?: string; tauri?: boolean; ua?: string };
 
 export function isMobileApp(env: PlatformEnv = {}): boolean {
-  const build = (env.build ?? BUILD_PLATFORM).toLowerCase();
-  if (build === "android" || build === "ios") return true;
   const tauri = env.tauri ?? isTauri();
   if (!tauri) return false;
+  const build = (env.build ?? BUILD_PLATFORM).toLowerCase();
+  if (build === "android" || build === "ios") return true;
   const ua = env.ua ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
   return /\bAndroid\b|\biPhone\b|\biPad\b|\biPod\b/.test(ua);
 }

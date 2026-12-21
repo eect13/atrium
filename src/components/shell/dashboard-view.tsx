@@ -180,7 +180,7 @@ export function DashboardView({
               {hiddenCount > 0 ? `Add widget (${hiddenCount})` : "Widgets"}
             </span>
           }
-          triggerClassName="inline-flex !min-h-7 !min-w-0 h-7 w-auto items-center justify-center rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          triggerClassName="inline-flex min-h-7! min-w-0! h-7 w-auto items-center justify-center rounded-full border border-border/75 bg-card/70 px-2.5 text-foreground/85 transition-colors hover:bg-muted hover:text-foreground"
           menuClassName="w-52 z-50"
           items={pickerItems}
         />
@@ -188,8 +188,8 @@ export function DashboardView({
         <button
           type="button"
           className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
-            !dashLocked && "bg-muted text-foreground",
+            "inline-flex h-7 items-center gap-1.5 rounded-full border border-border/75 bg-card/70 px-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-foreground/85 transition-colors hover:bg-muted hover:text-foreground",
+            !dashLocked && "border-foreground/30 bg-muted text-foreground",
           )}
           aria-pressed={!dashLocked}
           onClick={() => setDashLocked(!dashLocked)}

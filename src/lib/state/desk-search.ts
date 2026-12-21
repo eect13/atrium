@@ -81,12 +81,14 @@ export function suggestCommands(raw: string, catalog = WATCH_CATALOG): CommandHi
   }
 
   if ((tickers.length !== 1 || !findInstrument(stripped, catalog)) && stripped.length >= 2) {
-    hits.unshift({
+    const searchHit: CommandHit = {
       id: "search",
       label: `Search markets for “${stripped}”`,
       hint: "Finance",
       fill: `search ${stripped}`,
-    });
+    };
+    if (hits.length === 0) hits.unshift(searchHit);
+    else hits.push(searchHit);
   }
 
   const seen = new Set<string>();

@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const DIST = join(ROOT, "dist");
+const DIST = process.env.ATRIUM_OUT_DIR || join(ROOT, "dist");
 const INDEX = join(DIST, "index.html");
 const phase = process.argv[2] === "bundle" ? "bundle" : "frontend";
 

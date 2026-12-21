@@ -66,7 +66,7 @@ export function CalendarToolbar({
       <button type="button" aria-label={`Previous ${unit}`} className={cn("inline-flex size-11 items-center justify-center rounded-l-xl text-muted-foreground hover:bg-muted hover:text-foreground", FOCUS)} onClick={onPrev}>
         <ChevronLeft className="size-4" aria-hidden />
       </button>
-      <button type="button" className={cn("h-11 border-x border-border px-3 text-sm hover:bg-muted", FOCUS)} onClick={onToday}>
+      <button type="button" className={cn("h-11 border-x border-border px-2.5 text-sm hover:bg-muted", FOCUS)} onClick={onToday}>
         Today
       </button>
       <button type="button" aria-label={`Next ${unit}`} className={cn("inline-flex size-11 items-center justify-center rounded-r-xl text-muted-foreground hover:bg-muted hover:text-foreground", FOCUS)} onClick={onNext}>
@@ -82,7 +82,7 @@ export function CalendarToolbar({
           type="button"
           aria-pressed={mode === m}
           onClick={() => onMode(m)}
-          className={cn("min-h-11 rounded-[10px] px-3 text-sm capitalize", full && "flex-1", mode === m ? "bg-card text-foreground shadow-[var(--shadow-border)]" : "text-muted-foreground hover:text-foreground", FOCUS)}
+          className={cn("min-h-11 rounded-[10px] px-2.5 text-[13px] capitalize 2xl:px-3 2xl:text-sm", full && "flex-1", mode === m ? "bg-card text-foreground shadow-[var(--shadow-border)]" : "text-muted-foreground hover:text-foreground", FOCUS)}
         >
           {m}
         </button>
@@ -102,21 +102,21 @@ export function CalendarToolbar({
           e.target.value = "";
         }}
       />
-      <div className="hidden items-center gap-2 md:flex">
-        <h2 data-focus-home="" tabIndex={-1} className="min-w-0 truncate font-display text-[28px] font-medium leading-tight tracking-tight">{title}</h2>
+      <div className="hidden flex-wrap items-center gap-1.5 md:flex 2xl:gap-2">
+        <h2 data-focus-home="" tabIndex={-1} className="shrink-0 whitespace-nowrap font-display text-2xl font-medium leading-tight tracking-tight 2xl:text-[28px]">{title}</h2>
         {nav}
         {views(false)}
         <div className="grow" />
-        <Button variant="outline" className="h-11" onClick={() => file.current?.click()}>
+        <Button variant="outline" className="h-11 px-2.5 text-[13px] 2xl:px-3 2xl:text-sm" onClick={() => file.current?.click()}>
           {g ? "Import ICS…" : "Import calendar…"}
         </Button>
-        <Button variant="outline" className="h-11" onClick={onExport}>
+        <Button variant="outline" className="h-11 px-2.5 text-[13px] 2xl:px-3 2xl:text-sm" onClick={onExport}>
           Export
         </Button>
-        <Button variant="outline" className="h-11" onClick={onAccounts}>
+        <Button variant="outline" className="h-11 px-2.5 text-[13px] 2xl:px-3 2xl:text-sm" onClick={onAccounts}>
           {g ? "Accounts…" : "Calendars…"}
         </Button>
-        <Button className="h-11" onClick={onNew}>
+        <Button className="h-11 px-3 text-[13px] 2xl:px-3.5 2xl:text-sm" onClick={onNew}>
           New event
         </Button>
         <FloatBtn kind="calendar" />

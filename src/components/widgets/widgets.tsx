@@ -87,6 +87,7 @@ export function WeatherBody() {
   const centered = opts.align === "center";
   const autoCenter = opts.align === "auto";
   const cityLabel = profile.city.trim() || (profile.tz || z.tz).split("/").pop()?.replace(/_/g, " ") || "";
+  const shortCity = cityLabel.split(",")[0]?.trim() || cityLabel;
   const dateLabel = now.toLocaleDateString(z.locale, {
     weekday: "short",
     month: "short",
@@ -108,13 +109,14 @@ export function WeatherBody() {
             <button
               type="button"
               data-no-drag
+              title={cityLabel}
               className="truncate font-medium text-foreground/90 transition-colors hover:text-foreground hover:underline"
               onClick={() => void openInAtrium("weather", setView)}
             >
-              {cityLabel}
+              {shortCity}
             </button>
           ) : (
-            <span className="truncate font-medium text-foreground/90">{cityLabel}</span>
+            <span title={cityLabel} className="truncate font-medium text-foreground/90">{shortCity}</span>
           )}
           <span aria-hidden className="opacity-45">·</span>
           <span className="shrink-0">{dateLabel}</span>

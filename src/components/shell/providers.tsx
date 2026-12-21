@@ -9,7 +9,7 @@ import { useAtrium } from "@/lib/state/store";
 
 function ThemedToaster() {
   const theme = useAtrium((s) => s.theme);
-  return <Toaster theme={theme} position="top-center" style={{ pointerEvents: "auto" }} />;
+  return <Toaster theme={theme} position="bottom-right" style={{ pointerEvents: "auto" }} />;
 }
 
 export function Providers({ children }: { children: ReactNode }) {

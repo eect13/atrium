@@ -53,7 +53,7 @@ function publishAndroidApk(apk, ver) {
 }
 const WIN = platform() === "win32";
 const GEN = join(ROOT, "src-tauri", "gen", "android");
-const STATIC = join(ROOT, "dist");
+const STATIC = join(GEN, "dist-ui");
 const LIB_SO = "libatrium_lib.so";
 const SO_RELEASE = join(ROOT, "src-tauri", "target", "aarch64-linux-android", "release", LIB_SO);
 const JNI_DIR = join(GEN, "app", "src", "main", "jniLibs", "arm64-v8a");
@@ -587,6 +587,7 @@ function buildFrontend(env) {
     ...env,
     // Force vite.config.ts isTauriBuild → static SPA (not Nitro website).
     TAURI_ENV_PLATFORM: env.TAURI_ENV_PLATFORM || "android",
+    ATRIUM_OUT_DIR: STATIC,
   };
   if (run(process.execPath, [join(ROOT, "scripts", "tauri-before-build.mjs")], feEnv) !== 0) {
     fail("Frontend (Vite) build failed.");
@@ -747,6 +748,7 @@ function syncAssets() {
   for (const name of readdirSync(STATIC)) {
     cpSync(join(STATIC, name), join(ASSETS, name), { recursive: true });
   }
+  rmSync(STATIC, { recursive: true, force: true });
   console.log("  Synced Vite output → app/src/main/assets");
 }
 

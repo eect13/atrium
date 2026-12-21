@@ -103,7 +103,7 @@ export default defineConfig({
   },
   plugins: [atriumLocalProxy(), tailwindcss(), viteReact()],
   build: {
-    outDir: join(projectRoot, "dist"),
+    outDir: process.env.ATRIUM_OUT_DIR || join(projectRoot, "dist"),
     emptyOutDir: true,
     chunkSizeWarningLimit: 900,
     rolldownOptions: {

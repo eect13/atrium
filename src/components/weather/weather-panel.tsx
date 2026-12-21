@@ -487,7 +487,7 @@ export function WeatherGlance({
             data-no-drag
             title={`Click to switch to °${unit === "c" ? "F" : "C"}`}
             aria-label={`${convertTemp(current.temperature_2m, unit)} degrees ${unit === "c" ? "Celsius" : "Fahrenheit"}. Click to toggle unit`}
-            className="inline-flex items-start gap-0.5 rounded-md text-[44px] font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[240px]:text-[52px]"
+            className="inline-flex items-start gap-0.5 rounded-md pr-1 text-[44px] font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[240px]:text-[52px]"
             onClick={onToggleUnit}
           >
             <span>{convertTemp(current.temperature_2m, unit)}°</span>
