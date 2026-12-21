@@ -67,7 +67,7 @@ const WarmQueries = lazy(() =>
   import("@/components/shell/warm-queries").then((m) => ({ default: m.WarmQueries })),
 );
 import { DeskMenu } from "@/components/floats/desk-chrome";
-import { resolveCommand, suggestCommands } from "@/lib/state/desk-search";
+import { getQuickActions, resolveCommand, suggestCommands, type CommandHit } from "@/lib/state/desk-search";
 import { fetchFeed } from "@/lib/feed/feeds";
 import { FEED_ALL, storiesFor } from "@/lib/feed/feed";
 import { mixStories, stripHtmlText } from "@/lib/feed/headline";
@@ -79,13 +79,14 @@ import { NEWS_REFRESH_SIGNAL, refreshWidgetData } from "@/lib/state/widget-refre
 import { useAtrium } from "@/lib/state/store";
 import { buildAppContextItems } from "@/lib/state/app-context-menu";
 import { DASH_CARDS, dashVisible } from "@/lib/state/dash";
-import { requestFeedHook, requestOpenCalAccounts } from "@/lib/state/widget-menu";
+import { requestFeedHook, requestOpenCalAccounts, requestOptionsSection } from "@/lib/state/widget-menu";
 import { requestQuickAdd } from "@/lib/calendar/quick-add";
 import { saveProfileBackup } from "@/lib/state/profile-desk";
 import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { tabSortPatch } from "@/lib/finance/market-board";
-import type { Feed, ModuleId, NewsItem, ViewId } from "@/lib/core/types";
+import { openExternal } from "@/lib/core/http";
+import { WATCH_CATALOG, type Feed, type ModuleId, type NewsItem, type ViewId } from "@/lib/core/types";
 import { toViewId } from "@/lib/core/types";
 import { features } from "@/lib/core/features";
 import { rememberMainWindow } from "@/lib/desktop/native-session";
@@ -247,9 +248,11 @@ function ViewFallback() {
 function DeskClock() {
   const profile = useAtrium((s) => s.profile);
   const hour24 = useAtrium((s) => s.clockPrefs.hour24);
+  const showTopBar = useAtrium((s) => s.clockPrefs.showTopBar !== false);
   const [clock, setClock] = useState("");
   useEffect(() => {
     applyDeskProfile(profile);
+    if (!showTopBar) return;
     const tick = () => {
       const z = deskZone();
       const city = (profile.tz || z.tz).split("/").pop()?.replace(/_/g, " ") || z.tz;
@@ -267,7 +270,8 @@ function DeskClock() {
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [profile, hour24]);
+  }, [profile, hour24, showTopBar]);
+  if (!showTopBar) return null;
   return (
     <>
       <span className="font-mono tabular-nums text-[0.65rem] uppercase tracking-[0.1em] text-muted-foreground lg:hidden">
@@ -397,6 +401,7 @@ export function AtriumApp() {
     closeAllWindows,
     homeWindows,
     notes,
+    events,
   } = useAtrium(
     useShallow((s) => ({
       view: s.view,
@@ -434,6 +439,7 @@ export function AtriumApp() {
       closeAllWindows: s.closeAllWindows,
       homeWindows: s.homeWindows,
       notes: s.notes,
+      events: s.events,
     })),
   );
   const [cmd, setCmd] = useState("");
@@ -458,7 +464,14 @@ export function AtriumApp() {
   const omniWrap = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const modHint = useModHint();
-  const hits = useMemo(() => suggestCommands(cmd), [cmd]);
+  const isQuery = cmd.trim().length > 0;
+  const activeHits = useMemo(
+    () =>
+      isQuery
+        ? suggestCommands(cmd, WATCH_CATALOG, { notes, events, saved: feedPrefs.hub, floats })
+        : getQuickActions(floats),
+    [isQuery, cmd, notes, events, feedPrefs.hub, floats],
+  );
 
   useEffect(() => {
     setHit(-1);
@@ -616,6 +629,90 @@ export function AtriumApp() {
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [queryClient]);
+
+  function runHit(item: CommandHit) {
+    setCmd("");
+    setHit(-1);
+    setOmniOpen(false);
+    const act = item.action;
+    if (!act) {
+      runCommand(item.fill);
+      return;
+    }
+    if (act.kind === "open-note") {
+      const st = useAtrium.getState();
+      if (st.notes.find((n) => n.id === act.id)?.pinned) st.unpinNote(act.id);
+      if (!modules.notes) toggleModule("notes");
+      go("notes");
+      st.raise("note", act.id);
+      window.setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(act.id)}"]`);
+        el?.scrollIntoView({ block: "center" });
+        el?.querySelector<HTMLElement>("textarea,[contenteditable=true]")?.focus();
+      }, 60);
+      return;
+    }
+    if (act.kind === "open-event") {
+      const st = useAtrium.getState();
+      st.setCalMode("day");
+      st.setCalCursor(act.day);
+      go("calendar");
+      return;
+    }
+    if (act.kind === "open-saved") {
+      if (act.url) {
+        void openExternal(act.url);
+      } else {
+        setFeedPane("saved");
+        go("news");
+      }
+      return;
+    }
+    if (act.kind === "open-options") {
+      requestOptionsSection(act.section);
+      go("options");
+      return;
+    }
+    if (act.action === "new-note") {
+      const topY = notes.filter((n) => !n.pinned).reduce((m, n) => Math.min(m, n.y), 0) - 10;
+      addNote({
+        id: uid(),
+        text: "",
+        color: NOTE_COLORS[0],
+        x: 0,
+        y: topY,
+        z: notes.reduce((m, n) => Math.max(m, n.z), 1) + 1,
+        w: 280,
+        h: 240,
+        pinned: false,
+      });
+      if (!modules.notes) toggleModule("notes");
+      go("notes");
+      toast("New note added");
+      return;
+    }
+    if (act.action === "new-event") {
+      requestQuickAdd(`${isoDate()}T09:00`);
+      go("calendar");
+      return;
+    }
+    if (act.action === "float-widget") {
+      requestOptionsSection("opt-desk");
+      go("options");
+      return;
+    }
+    if (act.action === "backup-profile") {
+      void saveProfileBackup({ dir: profile.backupDir, prompt: profile.backupPrompt })
+        .then((res) => {
+          if (res.saved) toast(res.path ? `Saved to ${res.path}` : "Profile file downloaded");
+        })
+        .catch((err) => {
+          toast(err instanceof Error ? err.message : "Could not save backup file.");
+        });
+      return;
+    }
+    setTheme(theme === "dark" ? "light" : "dark");
+  }
 
   function runCommand(raw: string) {
     const s = raw.trim();
@@ -998,16 +1095,16 @@ export function AtriumApp() {
                   setOmniOpen(true);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "ArrowDown" && hits.length) {
+                  if (e.key === "ArrowDown" && activeHits.length) {
                     e.preventDefault();
                     setOmniOpen(true);
-                    setHit((i) => (i + 1) % hits.length);
+                    setHit((i) => (i + 1) % activeHits.length);
                     return;
                   }
-                  if (e.key === "ArrowUp" && hits.length) {
+                  if (e.key === "ArrowUp" && activeHits.length) {
                     e.preventDefault();
                     setOmniOpen(true);
-                    setHit((i) => (i <= 0 ? hits.length - 1 : i - 1));
+                    setHit((i) => (i <= 0 ? activeHits.length - 1 : i - 1));
                     return;
                   }
                   if (e.key === "Escape") {
@@ -1019,20 +1116,21 @@ export function AtriumApp() {
                   }
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    const pick = hit >= 0 ? hits[hit] : undefined;
-                    runCommand(pick?.fill ?? cmd);
+                    const pick = hit >= 0 ? activeHits[hit] : undefined;
+                    if (pick) runHit(pick);
+                    else if (isQuery) runCommand(cmd);
                   }
                 }}
-                placeholder="Search views, tickers, note: …, or Lunch 1pm…"
+                placeholder="Search notes, events, views, tickers, or type a command…"
                 autoComplete="off"
                 spellCheck={false}
                 className="h-10! rounded-md border border-border/80 bg-muted/65 pl-9 pr-10 text-base transition-colors placeholder:text-muted-foreground/85 hover:border-border focus-visible:border-ring/50 focus-visible:bg-card md:pr-16 md:text-sm"
                 role="combobox"
                 aria-label="Command bar"
                 aria-autocomplete="list"
-                aria-expanded={Boolean(omniOpen && cmd.trim() && hits.length)}
+                aria-expanded={Boolean(omniOpen && activeHits.length)}
                 aria-controls="omni-hits"
-                aria-activedescendant={omniOpen && cmd.trim() && hit >= 0 && hit < hits.length ? `omni-hit-${hit}` : undefined}
+                aria-activedescendant={omniOpen && hit >= 0 && hit < activeHits.length ? `omni-hit-${hit}` : undefined}
               />
               {cmd.length > 0 ? (
                 <button
@@ -1053,14 +1151,19 @@ export function AtriumApp() {
                   {modHint}
                 </kbd>
               )}
-              {omniOpen && cmd.trim() && hits.length ? (
+              {omniOpen && activeHits.length ? (
                 <div className="absolute left-0 right-0 top-full z-[80] mt-1.5 overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-float)]">
+                  {!isQuery ? (
+                    <div className="border-b border-border/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                      Quick actions
+                    </div>
+                  ) : null}
                   <ul
                     id="omni-hits"
                     role="listbox"
                     className="max-h-72 overflow-auto py-1"
                   >
-                    {hits.map((h, i) => (
+                    {activeHits.map((h, i) => (
                       <li
                         key={h.id}
                         id={`omni-hit-${i}`}
@@ -1073,7 +1176,7 @@ export function AtriumApp() {
                         onMouseDown={(e) => {
                           e.preventDefault();
                         }}
-                        onClick={() => runCommand(h.fill)}
+                        onClick={() => runHit(h)}
                       >
                         <span className="truncate">{h.label}</span>
                         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{h.hint}</span>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { resolveCommand, suggestCommands } from "./desk-search.ts";
+import { getQuickActions, resolveCommand, suggestCommands } from "./desk-search.ts";
 import { WATCH_CATALOG } from "../core/types.ts";
 
 test("BDO opens the ticker instead of creating an event", () => {
@@ -70,4 +70,52 @@ test("feed opens the Feed view (old news / headlines keys still alias)", () => {
   }
   const hit = suggestCommands("feed").find((h) => h.id === "view-news");
   assert.equal(hit?.label, "Feed");
+});
+
+test("getQuickActions respects floats flag", () => {
+  const desktop = getQuickActions(true);
+  assert.ok(desktop.some((a) => a.id === "qa-float"));
+  assert.ok(desktop.some((a) => a.id === "qa-note"));
+  assert.ok(desktop.some((a) => a.id === "qa-event"));
+  assert.ok(desktop.some((a) => a.id === "qa-backup"));
+  assert.ok(desktop.some((a) => a.id === "qa-theme"));
+
+  const mobile = getQuickActions(false);
+  assert.ok(!mobile.some((a) => a.id === "qa-float"));
+});
+
+test("personal search finds notes, events, saved stories, and options sections", () => {
+  const ctx = {
+    floats: true,
+    notes: [
+      { id: "n1", title: "Grocery Run", text: "Milk and eggs", html: "" },
+      { id: "n2", text: "Trip itinerary\nBook train", html: "" },
+    ],
+    events: [
+      { id: "e1", title: "Dentist Appointment", start: "2026-12-25T10:00:00Z", loc: "Makati" },
+    ],
+    saved: [
+      { id: "s1", title: "TypeScript 6 Notes", url: "https://example.com/ts", src: "DevBlog" },
+    ],
+  };
+
+  const noteHit = suggestCommands("grocery", WATCH_CATALOG, ctx).find((h) => h.id === "note-n1");
+  assert.equal(noteHit?.hint, "Note");
+  assert.deepEqual(noteHit?.action, { kind: "open-note", id: "n1" });
+
+  const evHit = suggestCommands("dentist", WATCH_CATALOG, ctx).find((h) => h.id.startsWith("ev-e1"));
+  assert.equal(evHit?.label, "Dentist Appointment");
+  assert.deepEqual(evHit?.action, { kind: "open-event", day: "2026-12-25" });
+
+  const savedHit = suggestCommands("typescript", WATCH_CATALOG, ctx).find((h) => h.id === "saved-s1");
+  assert.equal(savedHit?.hint, "Saved · DevBlog");
+  assert.deepEqual(savedHit?.action, { kind: "open-saved", url: "https://example.com/ts" });
+
+  const optHit = suggestCommands("backup", WATCH_CATALOG, ctx).find((h) => h.id === "opt-backup");
+  assert.equal(optHit?.label, "Options › Backup & restore");
+  assert.deepEqual(optHit?.action, { kind: "open-options", section: "opt-backup" });
+
+  // No-floats hides Floating desk option hit
+  const noFloatOpt = suggestCommands("float", WATCH_CATALOG, { ...ctx, floats: false }).find((h) => h.id === "opt-desk");
+  assert.equal(noFloatOpt, undefined);
 });

@@ -20,6 +20,22 @@ export type FeedHookKind = "curate" | "digest" | "sources";
 export const FEED_HOOK_EVENT = "atrium:feed-hook";
 let pendingFeedHook: FeedHookKind | null = null;
 
+export type FinancePaneKind = "markets" | "books" | "options";
+export const FINANCE_PANE_EVENT = "atrium:finance-pane";
+let pendingFinancePane: FinancePaneKind | null = null;
+
+export function requestFinancePane(pane: FinancePaneKind) {
+  pendingFinancePane = pane;
+  void openInAtrium("finance", (v) => useAtrium.getState().setView(v));
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<FinancePaneKind>(FINANCE_PANE_EVENT, { detail: pane }));
+}
+
+export function takeFinancePane(): FinancePaneKind | null {
+  const v = pendingFinancePane;
+  pendingFinancePane = null;
+  return v;
+}
+
 export function requestFeedHook(hook: FeedHookKind) {
   pendingFeedHook = hook;
   const st = useAtrium.getState();

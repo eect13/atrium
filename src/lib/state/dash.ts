@@ -50,7 +50,7 @@ export const DASH_REGISTRY = [
   { id: "finance", span: 8, rows: 2, float: "finance", need: "finance", view: "finance" },
   { id: "news", span: 4, rows: 1, float: "news", need: "news", view: "news" },
   { id: "quote", span: 4, rows: 1, float: "quote", need: "quotes", view: "quotes" },
-  { id: "system", span: 4, rows: 1, float: "system", need: "system", view: "system" },
+  { id: "system", span: 12, rows: 1, float: "system", need: "system", view: "system" },
 ] as const satisfies readonly DashEntry[];
 
 /** Float kind → the page "Open in Atrium" lands on. */
@@ -201,10 +201,10 @@ const DASH_SIZE_PRESETS: Record<DashCard, readonly DashSizeOption[]> = {
     { label: "Size: Wide banner (1/2 × 1 row)", span: 6, rows: 1 },
   ],
   system: [
-    { label: "Size: Compact (1/3 × 1 row) ★", span: 4, rows: 1, recommended: true },
+    { label: "Size: Compact (1/3 × 1 row)", span: 4, rows: 1 },
     { label: "Size: Wide (1/2 × 1 row)", span: 6, rows: 1 },
     { label: "Size: Detailed (2/3 × 1 row)", span: 8, rows: 1 },
-    { label: "Size: Full bar (12 cols × 1 row)", span: 12, rows: 1 },
+    { label: "Size: Full bar (12 cols × 1 row) ★", span: 12, rows: 1, recommended: true },
   ],
 };
 

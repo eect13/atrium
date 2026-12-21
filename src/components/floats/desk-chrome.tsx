@@ -113,14 +113,31 @@ export function DeskMenu() {
     close: windows.length > 0 ? [{ label: "Close all windows", onSelect: closeAllWindows }] : [],
   });
 
+  const activeCount = windows.length + pinnedN;
+
   // Card 187/192: the float layer is lg-only on the web and absent in the mobile app.
   if (!floats) return null;
   return (
     <div className="relative hidden lg:block">
       <OverflowMenu
-        label="Windows"
-        icon={<AppWindow className="size-4" />}
-        triggerClassName="text-foreground shadow-[var(--shadow-border)] hover:bg-muted"
+        label="Floating widgets"
+        triggerTitle={
+          activeCount > 0
+            ? `Floating desktop widgets (${activeCount} active)`
+            : "Floating desktop widgets"
+        }
+        icon={
+          <span className="inline-flex items-center gap-1.5">
+            <AppWindow className="size-4 shrink-0" aria-hidden />
+            <span className="hidden text-xs font-medium xl:inline">Desk</span>
+            {activeCount > 0 ? (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 font-mono text-[10px] font-semibold tabular-nums text-background">
+                {activeCount}
+              </span>
+            ) : null}
+          </span>
+        }
+        triggerClassName="h-9 min-h-9 min-w-9 px-2.5 text-foreground shadow-[var(--shadow-border)] hover:bg-muted"
         menuClassName="w-56 z-50"
         items={items}
       />

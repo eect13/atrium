@@ -4,23 +4,55 @@
  * on the `storage` event (also covers two browser tabs).
  */
 import { nativeWindows } from "../core/platform";
-import { mirrorStateToFile } from "./state-file";
-import { applyRealmPatch, FLUSH_EVENT, PATCH_EVENT, patchGate, READY_EVENT, realmRole, realmStorage, type Patch, type RealmStorage } from "./realm-sync";
+import { hydrateBigStorageFromIdb, isOverflowKey } from "./big-storage";
+import { mirrorStateToFile, restoreFloatOverflowFromFile } from "./state-file";
+import { applyRealmPatch, FLUSH_EVENT, PATCH_EVENT, patchGate, READY_EVENT, realmRole, realmStorage, STATE_REV_EVENT, type Patch, type RealmStorage } from "./realm-sync";
 
 export { realmRole };
 
+const STATE_REV_CHANNEL = "atrium.state-rev";
 let floatStorage: RealmStorage | null = null;
+let stateRevChannel: BroadcastChannel | null = null;
+let stateRevSeq = 0;
+
+function getStateRevChannel(): BroadcastChannel | null {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return null;
+  if (!stateRevChannel) {
+    try {
+      stateRevChannel = new BroadcastChannel(STATE_REV_CHANNEL);
+    } catch {
+      stateRevChannel = null;
+    }
+  }
+  return stateRevChannel;
+}
+
+function broadcastStateRev() {
+  stateRevSeq += 1;
+  if (nativeWindows()) {
+    void import("@tauri-apps/api/event").then(({ emit }) => emit(STATE_REV_EVENT, stateRevSeq)).catch(() => {});
+  } else {
+    try {
+      getStateRevChannel()?.postMessage({ rev: stateRevSeq, overflow: isOverflowKey("atrium.v1") });
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
 /** The store's storage: wraps the float side so a reloaded main can ask for unseen patches. */
 export function realmStorageWired(base: Parameters<typeof realmStorage>[0]) {
-  // Card 208: main (sole writer) also mirrors each save to the app-data file (Tauri only).
+  // Card 208: main (sole writer) also mirrors each save to the app-data file (Tauri only) and signals overflow listeners.
   const wrapped: typeof base =
     realmRole() === "main"
       ? {
           ...base,
           setItem: (k, v) => {
             const r = base.setItem(k, v);
-            if (k === "atrium.v1") mirrorStateToFile(v);
+            if (k === "atrium.v1") {
+              mirrorStateToFile(v);
+              broadcastStateRev();
+            }
             return r;
           },
         }
@@ -41,7 +73,7 @@ type PersistStore = {
   persist: { rehydrate: () => Promise<void> | void; hasHydrated: () => boolean; onFinishHydration: (fn: () => void) => () => void };
 };
 
-/** Main: apply float patches. All realms: reload when another realm/tab wrote the blob. */
+/** Main: apply float patches. All realms: reload when another realm/tab wrote the blob (including >5MB overflow). */
 export function startRealmSync(store: PersistStore, onFlush?: () => Promise<void> | void) {
   const gate = patchGate((p) => store.setState(applyRealmPatch(store.getState() as Record<string, unknown>, p)));
   const onStorage = (e: StorageEvent) => {
@@ -61,11 +93,35 @@ export function startRealmSync(store: PersistStore, onFlush?: () => Promise<void
           await emit(READY_EVENT);
         } else {
           offs.push(await listen(READY_EVENT, () => floatStorage?.resend?.()));
+          offs.push(
+            await listen(STATE_REV_EVENT, () => {
+              if (typeof localStorage !== "undefined" && localStorage.getItem("atrium.v1") === null) {
+                void gate.during(async () => {
+                  await restoreFloatOverflowFromFile();
+                  await store.persist.rehydrate();
+                });
+              }
+            }),
+          );
         }
       })
       .catch(() => {
         /* no event bridge */
       });
+  } else {
+    const ch = getStateRevChannel();
+    if (ch) {
+      const onMsg = (ev: MessageEvent<{ overflow?: boolean }>) => {
+        if (ev.data?.overflow || (typeof localStorage !== "undefined" && localStorage.getItem("atrium.v1") === null)) {
+          void gate.during(async () => {
+            await hydrateBigStorageFromIdb();
+            await store.persist.rehydrate();
+          });
+        }
+      };
+      ch.addEventListener("message", onMsg);
+      offs.push(() => ch.removeEventListener("message", onMsg));
+    }
   }
   return () => {
     window.removeEventListener("storage", onStorage);

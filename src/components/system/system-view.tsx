@@ -62,7 +62,7 @@ function platformLabel(platform: string, native: boolean) {
 export function SystemView() {
   const pollMs = useAtrium((s) => widgetOpts(s.dashPrefs, "system").pollMs);
   const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
-  const { data: stats, isPending, isFetching, refreshNow, cpuHistory, memHistory, gpuHistory } = useSystemStats(pollMs);
+  const { data: stats, isPending, isFetching, refreshNow, cpuHistory, memHistory, gpuHistory } = useSystemStats(pollMs, { includeProcesses: true });
 
   const cpuTone = loadTone(stats?.cpuPct ?? 0);
   const gpuTone = loadTone(stats?.gpu?.utilPct ?? 0);

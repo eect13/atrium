@@ -46,6 +46,7 @@ import { useAtrium } from "@/lib/state/store";
 import {
   cityFromTz,
   clockChangeLabel,
+  clockGreeting,
   clockList,
   differentCivilDay,
   formatOffsetVsLocal,
@@ -54,6 +55,7 @@ import {
   nextClockChange,
   zoneHMS,
 } from "@/lib/clock/clock";
+import { extractNoteCheckItems, toggleNoteCheckItem } from "@/lib/notes/note-checks";
 import { widgetLook, widgetOpts } from "@/lib/state/widget-prefs";
 import { AnalogClock } from "@/components/clock/analog-clock";
 import { CalendarTiles } from "@/components/widgets/calendar-tiles";
@@ -707,6 +709,7 @@ export function NotesPeek() {
   const notes = useAtrium((s) => s.notes);
   const dashPrefs = useAtrium((s) => s.dashPrefs);
   const addNote = useAtrium((s) => s.addNote);
+  const updateNote = useAtrium((s) => s.updateNote);
   const notesOpts = widgetOpts(dashPrefs, "notes");
   const showSnippets = notesOpts.snippets;
   const notesCentered = notesOpts.align === "center";
@@ -743,28 +746,76 @@ export function NotesPeek() {
           <div className="grid grid-cols-1 gap-2 @[220px]:grid-cols-2 @[460px]:grid-cols-4">
             {shown.map((n) => {
               const title = noteTitle(n);
+              const checks = extractNoteCheckItems(n);
               const body = n.text.trim().replace(/\s+/g, " ");
-              const snippet = showSnippets && body && body !== title ? body : "";
+              const snippet = showSnippets && checks.length === 0 && body && body !== title ? body : "";
               const ink = inkOnPaper(n.color);
               return (
-                <button
+                <div
                   key={n.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   data-no-drag
                   data-peek-note={n.id}
                   className={cn(
-                    "group relative flex min-h-14 flex-col justify-between rounded-lg p-2.5 shadow-xs ring-1 ring-black/10 transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "group relative flex min-h-14 cursor-pointer flex-col justify-between rounded-lg p-2.5 shadow-xs ring-1 ring-black/10 transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     notesCentered ? "items-center text-center" : "text-left",
                   )}
                   style={{ background: n.color, color: ink }}
                   onClick={() => openNote(n.id)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openNote(n.id);
+                    }
+                  }}
                 >
-                  <div className={cn("flex items-start gap-1", notesCentered ? "justify-center" : "justify-between")}>
+                  <div className={cn("flex w-full items-start gap-1", notesCentered ? "justify-center" : "justify-between")}>
                     <span className="line-clamp-1 text-xs font-semibold leading-snug">{title}</span>
                     {n.pinned ? <Pin className="size-2.5 shrink-0 opacity-65" aria-hidden /> : null}
                   </div>
-                  {snippet ? <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-75">{snippet}</span> : null}
-                </button>
+                  {checks.length > 0 ? (
+                    <div className="mt-1.5 w-full space-y-1">
+                      {checks.slice(0, 3).map((item) => (
+                        <button
+                          key={`${n.id}-chk-${item.index}`}
+                          type="button"
+                          data-no-drag
+                          aria-pressed={item.done}
+                          aria-label={`${item.done ? "Uncheck" : "Check"} ${item.text}`}
+                          className={cn(
+                            "flex w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left text-[11px] leading-tight transition-opacity hover:bg-black/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-current",
+                            notesCentered && "justify-center",
+                          )}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const patch = toggleNoteCheckItem(n, item.index);
+                            if (patch) updateNote(n.id, patch);
+                          }}
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "inline-flex size-3.5 shrink-0 items-center justify-center rounded-[3px] border border-current/55",
+                              item.done && "bg-current/15",
+                            )}
+                          >
+                            {item.done ? <Check className="size-2.5" strokeWidth={2.5} /> : null}
+                          </span>
+                          <span className={cn("min-w-0 truncate", item.done && "line-through opacity-60")}>
+                            {item.text}
+                          </span>
+                        </button>
+                      ))}
+                      {checks.length > 3 ? (
+                        <span className="block text-[10px] opacity-65">+{checks.length - 3} more</span>
+                      ) : null}
+                    </div>
+                  ) : snippet ? (
+                    <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-75">{snippet}</span>
+                  ) : null}
+                </div>
               );
             })}
           </div>
@@ -1613,6 +1664,11 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
             </button>
           )}
           <div className={cn("min-w-0", analog && "flex flex-col items-center @[260px]:items-start")}>
+            {!preview && profile.name.trim() ? (
+              <p className="truncate text-[11px] leading-snug text-muted-foreground/75">
+                {clockGreeting(now, main)}, {profile.name.trim()}
+              </p>
+            ) : null}
             <p className="min-w-0 text-[11px] leading-snug text-muted-foreground/80">
               <span className="block truncate">{preview ? formatZoneDate(now, main, locale) : `${formatZoneDate(now, main, locale)} · ${cityFromTz(main)}`}</span>
             </p>
@@ -1846,7 +1902,18 @@ export function SystemBody() {
     ];
     return (
       <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
-        <div className="my-auto space-y-2.5">
+        <div
+          className={cn(
+            "my-auto grid grid-cols-1 gap-x-5 gap-y-2.5",
+            rows.length >= 4
+              ? "@[520px]:grid-cols-2 @[840px]:grid-cols-4"
+              : rows.length === 3
+                ? "@[520px]:grid-cols-3"
+                : rows.length === 2
+                  ? "@[460px]:grid-cols-2"
+                  : "",
+          )}
+        >
           {rows.map((r) => (
             <div key={r.label} className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
               <span className="w-12 shrink-0 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
@@ -1929,16 +1996,27 @@ export function SystemBody() {
 
   return (
     <div className={cn("@container flex h-full min-h-0 flex-col justify-between gap-2", centered && "text-center")}>
-      <div className="my-auto space-y-2.5">
+      <div
+        className={cn(
+          "my-auto grid grid-cols-1 gap-x-5 gap-y-2.5",
+          rows.length >= 4
+            ? "@[520px]:grid-cols-2 @[840px]:grid-cols-4"
+            : rows.length === 3
+              ? "@[520px]:grid-cols-3"
+              : rows.length === 2
+                ? "@[460px]:grid-cols-2"
+                : "",
+        )}
+      >
         {rows.map((r) => (
-          <div key={r.label} className="space-y-1">
+          <div key={r.label} className="min-w-0 space-y-1">
             <div className={cn("flex items-baseline gap-2", centered ? "justify-center" : "justify-between")}>
               <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                 {r.label}
               </span>
-              <span className="flex items-center gap-2 font-mono text-xs tabular-nums">
-                <span className="hidden text-[10px] text-muted-foreground @[240px]:inline">{r.detail}</span>
-                <span className="font-semibold text-foreground">
+              <span className="flex min-w-0 items-center gap-2 font-mono text-xs tabular-nums">
+                <span className="hidden truncate text-[10px] text-muted-foreground @[200px]:inline">{r.detail}</span>
+                <span className="shrink-0 font-semibold text-foreground">
                   {r.val == null ? "—" : `${Math.round(r.val)}%`}
                 </span>
               </span>
@@ -1950,7 +2028,7 @@ export function SystemBody() {
                   style={{ width: `${r.val == null ? 0 : Math.min(100, r.val)}%` }}
                 />
               </div>
-              {r.spark ? <Spark values={r.spark} up={r.tone === "ok"} className="hidden h-5 w-14 shrink-0 @[300px]:block" /> : null}
+              {r.spark ? <Spark values={r.spark} up={r.tone === "ok"} className="hidden h-5 w-14 shrink-0 @[240px]:block" /> : null}
             </div>
           </div>
         ))}

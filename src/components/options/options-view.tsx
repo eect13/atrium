@@ -7,8 +7,8 @@ import { calendarsSummary } from "@/lib/calendar/calendars-summary";
 import { icsSourcesWithLegacy, setNewEventsTo, syncNow, useCalAccounts } from "@/lib/calendar/accounts";
 import { features } from "@/lib/core/features";
 import { googleStatusRow } from "@/lib/calendar/google-status";
-import { ClockOptionsCard, WidgetsOptionsCard } from "@/components/options/options-widgets";
-import { OPTIONS_SECTION_EVENT, takeOptionsSection } from "@/lib/state/widget-menu";
+import { ClockOptionsCard, FeedWidgetOptionsCard, SystemWidgetOptionsCard, WidgetsOptionsCard } from "@/components/options/options-widgets";
+import { OPTIONS_SECTION_EVENT, requestFinancePane, takeOptionsSection } from "@/lib/state/widget-menu";
 import { APP_LABEL } from "@/lib/core/version";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -26,25 +26,28 @@ import { OptionsSwitchRow } from "@/components/ui/options-switch-row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAtrium } from "@/lib/state/store";
 import {
+  BACKUP_RECORDED_EVENT,
+  formatBackupAge,
   getBackupDefaultDir,
   openBackupFolder,
   parseProfileBackup,
   pickBackupFolder,
   pickProfileBackupFile,
+  readLastBackupAt,
   restoreProfileBackup,
   saveProfileBackup,
   wipeAtriumStorage,
 } from "@/lib/state/profile-desk";
-import { closeAllNativeFloats } from "@/lib/desktop/native-float";
+import { closeAllNativeFloats, homeNativeFloats } from "@/lib/desktop/native-float";
 import { getWindowsStartup, setWindowsStartup, type StartupState } from "@/lib/desktop/startup";
 import { flushStateFile } from "@/lib/state/state-file";
 import { clearRefresh } from "@/lib/calendar/device-secret";
 import { isTauri, onExternalAnchorClick } from "@/lib/core/http";
 import { isMobileApp, nativeWindows } from "@/lib/core/platform";
 import { isQuotaError, QUOTA_NOTE } from "@/lib/state/quota";
-import { QUOTE_CCY, STOCK_TAPES, WIDGET_LABEL, type Profile, type WidgetKind } from "@/lib/core/types";
+import { QUOTE_CCY, STOCK_TAPES, type Profile, type WidgetKind } from "@/lib/core/types";
 import { CCY_META, fmtTime } from "@/lib/core/format";
-import { DASH_LABEL, dashVisible, normalizeDash, shiftDash, type DashCard } from "@/lib/state/dash";
+import { DASH_LABEL, dashEntry, dashVisible, isDashCardModuleOn, normalizeDash, shiftDash, type DashCard } from "@/lib/state/dash";
 import { widgetOpts } from "@/lib/state/widget-prefs";
 import { useModHint } from "@/lib/core/keys";
 import { mapsPin, hasWeatherPin } from "@/lib/weather/weather";
@@ -64,17 +67,7 @@ const OPTIONAL = [
   { id: "finance" as const, label: "Finance", blurb: "Watcher, tape, cash books, backup." },
   { id: "quotes" as const, label: "Quotes", blurb: "Daily lines from public feeds. Random shuffles the live set." },
   { id: "news" as const, label: "Feed", blurb: "Your interests, daily digest, summary, stories, and Topics." },
-  { id: "system" as const, label: "System", blurb: "Live CPU, memory, disk, uptime, and battery monitor." },
-];
-
-const DESK: { kind: WidgetKind; need?: "finance" | "news" | "quotes" | "weather" | "clock" | "system" }[] = [
-  { kind: "weather", need: "weather" },
-  { kind: "calendar" },
-  { kind: "clock", need: "clock" },
-  { kind: "quote", need: "quotes" },
-  { kind: "finance", need: "finance" },
-  { kind: "news", need: "news" },
-  { kind: "system", need: "system" },
+  { id: "system" as const, label: "System", blurb: "Live CPU, GPU, memory, disk, network, uptime, and battery monitor." },
 ];
 
 type OptionsCategory = "general" | "workspace" | "calendar" | "productivity" | "data" | "shortcuts";
@@ -85,11 +78,11 @@ const OPTIONS_CATEGORIES: Array<{
   desc: string;
   icon: typeof SlidersHorizontal;
 }> = [
-  { id: "general", label: "General & profile", desc: "Theme, name, region & startup", icon: SlidersHorizontal },
-  { id: "workspace", label: "Dashboard & desk", desc: "Cards, widgets, floats & modules", icon: LayoutGrid },
-  { id: "calendar", label: "Calendar & clock", desc: "Accounts, ICS, clock style & zones", icon: CalendarDays },
-  { id: "productivity", label: "Notes, markets & feed", desc: "Stickies, quotes, tape & digest", icon: Layers },
-  { id: "data", label: "Backup & storage", desc: "Export, restore, folder & reset", icon: HardDrive },
+  { id: "general", label: "General & profile", desc: "Theme, identity, region & startup", icon: SlidersHorizontal },
+  { id: "workspace", label: "Dashboard & desk", desc: "Cards, floating look & modules", icon: LayoutGrid },
+  { id: "calendar", label: "Calendar & clock", desc: "Accounts, ICS, clock & time zones", icon: CalendarDays },
+  { id: "productivity", label: "Notes, finance & feed", desc: "Feature & widget defaults", icon: Layers },
+  { id: "data", label: "Backup & storage", desc: "Profile backup, folder & reset", icon: HardDrive },
   { id: "shortcuts", label: "Shortcuts & help", desc: "Command bar chords & tips", icon: HelpCircle },
 ];
 
@@ -101,8 +94,6 @@ function categoryForOptionsSection(id: string): OptionsCategory | null {
       return "general";
     case "opt-dash":
     case "opt-widgets":
-    case "opt-feed-widget":
-    case "opt-system-widget":
     case "opt-desk":
     case "opt-modules":
       return "workspace";
@@ -113,7 +104,10 @@ function categoryForOptionsSection(id: string): OptionsCategory | null {
     case "opt-notes":
     case "opt-markets":
     case "opt-news":
+    case "opt-feed-widget":
+    case "opt-system-widget":
       return "productivity";
+    case "opt-backup":
     case "opt-storage":
     case "opt-data":
       return "data";
@@ -529,6 +523,9 @@ export function OptionsView() {
     openWindow,
     closeWindow,
     closeAllWindows,
+    homeWindows,
+    pinAllNotes,
+    unpinAllNotes,
     notes,
     notesLayout,
     setNotesLayout,
@@ -544,7 +541,6 @@ export function OptionsView() {
     setDashOrder,
     resetDash,
     marketPrefs,
-    setMarketPrefs,
   } = useAtrium(
     useShallow((s) => ({
       modules: s.modules,
@@ -558,6 +554,9 @@ export function OptionsView() {
       openWindow: s.openWindow,
       closeWindow: s.closeWindow,
       closeAllWindows: s.closeAllWindows,
+      homeWindows: s.homeWindows,
+      pinAllNotes: s.pinAllNotes,
+      unpinAllNotes: s.unpinAllNotes,
       notes: s.notes,
       notesLayout: s.notesLayout,
       setNotesLayout: s.setNotesLayout,
@@ -573,7 +572,6 @@ export function OptionsView() {
       setDashOrder: s.setDashOrder,
       resetDash: s.resetDash,
       marketPrefs: s.marketPrefs,
-      setMarketPrefs: s.setMarketPrefs,
     })),
   );
   const pinned = notes.filter((n) => n.pinned).length;
@@ -583,6 +581,7 @@ export function OptionsView() {
   const [confirmSample, setConfirmSample] = useState(false);
   const [defaultBackupDir, setDefaultBackupDir] = useState<string | null>(null);
   const [startup, setStartup] = useState<StartupState>({ supported: false, enabled: false, minimized: false });
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(() => readLastBackupAt());
   const [activeCategory, setActiveCategory] = useState<OptionsCategory>("general");
   const canNativeBackup = nativeWindows();
   const canWebPicker =
@@ -590,6 +589,15 @@ export function OptionsView() {
     !isMobileApp() &&
     typeof window !== "undefined" &&
     typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === "function";
+
+  useEffect(() => {
+    const onRecorded = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      setLastBackupAt(typeof detail === "string" ? detail : readLastBackupAt());
+    };
+    window.addEventListener(BACKUP_RECORDED_EVENT, onRecorded);
+    return () => window.removeEventListener(BACKUP_RECORDED_EVENT, onRecorded);
+  }, []);
 
   useEffect(() => {
     if (!canNativeBackup) return;
@@ -735,6 +743,7 @@ export function OptionsView() {
         <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
       {activeCategory === "general" ? (
         <>
+          <div className="space-y-4">
       <Card id="opt-appearance" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
@@ -742,16 +751,466 @@ export function OptionsView() {
         <CardContent>
           <AppearancePicker />
           <p className="mt-3 text-xs text-muted-foreground">
-            Surfaces stay solid — no glass. The sun and moon in the header swap with the theme.
+            Choose dark or light surfaces. The sun and moon in the header swap themes instantly.
           </p>
         </CardContent>
       </Card>
+      {startup.supported ? (
+        <Card id="opt-startup" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Startup</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1">
+            <OptionsSwitchRow
+              title="Start with Windows"
+              hint="Launch Atrium automatically when you sign in to Windows."
+            >
+              <Switch
+                checked={startup.enabled}
+                onCheckedChange={(v) => void updateStartup(v, v ? startup.minimized : false)}
+                aria-label="Start with Windows"
+              />
+            </OptionsSwitchRow>
+            {startup.enabled ? (
+              <OptionsSwitchRow
+                title="Start minimized to tray"
+                hint="Keep the main window hidden in the system tray at login while desktop widgets stay active."
+              >
+                <Switch
+                  checked={startup.minimized}
+                  onCheckedChange={(v) => void updateStartup(true, v)}
+                  aria-label="Start minimized to tray"
+                />
+              </OptionsSwitchRow>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+          </div>
+          <div className="space-y-4">
       <Card id="opt-profile" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Profile</CardTitle>
         </CardHeader>
         <ProfileFields profile={profile} setProfile={setProfile} />
-        <CardContent className="space-y-3 border-t border-border pt-4">
+      </Card>
+          </div>
+        </>
+      ) : null}
+
+      {activeCategory === "workspace" ? (
+        <>
+      <Card id="opt-dash" className="scroll-mt-4 xl:col-span-2">
+        <span id="opt-modules" className="sr-only" />
+        <CardHeader>
+          <CardTitle>Workspace modules &amp; dashboard</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Enable modules, choose which cards appear on Dashboard, reorder them, or float them onto your desktop.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div>
+            <div className={cn("hidden items-center gap-3 border-b border-border pb-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:grid", floats ? "sm:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_5rem_5.5rem]" : "sm:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_5rem]")}>
+              <span>Module</span>
+              <span className="text-center">Enabled</span>
+              <span className="text-center">Dashboard</span>
+              <span className="text-center">Order</span>
+              {floats ? <span className="text-right">Desktop</span> : null}
+            </div>
+            <div className="divide-y divide-border/70">
+              {normalizeDash(dashOrder).map((id, i, list) => {
+                const entry = dashEntry(id);
+                const need = entry.need;
+                const meta = need ? OPTIONAL.find((m) => m.id === need) : undefined;
+                const blurb = meta ? (!floats && "phone" in meta ? meta.phone : meta.blurb) : "Core — always on";
+                const modOn = isDashCardModuleOn(id, modules);
+                const dashOn = modOn && dashVisible(list, modules, dashHidden).includes(id);
+                const winKind = entry.float as WidgetKind | undefined;
+                const win = winKind ? windows.find((w) => w.kind === winKind) : undefined;
+                return (
+                  <div
+                    key={id}
+                    className={cn(
+                      "flex flex-col gap-2.5 py-3 sm:grid sm:items-center sm:gap-3 sm:py-2.5",
+                      floats
+                        ? "sm:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_5rem_5.5rem]"
+                        : "sm:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_5rem]",
+                      !modOn && "opacity-75",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p id={`opt-dash-${id}`} className="text-sm font-medium text-foreground">
+                        {DASH_LABEL[id]}
+                      </p>
+                      <p id={need ? `opt-module-${need}` : "opt-module-calendar"} className="mt-0.5 text-xs text-muted-foreground">
+                        {blurb}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:contents">
+                      <div className="flex items-center gap-2 sm:justify-center">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground sm:hidden">Enabled</span>
+                        {need ? (
+                          <Switch
+                            checked={modOn}
+                            onCheckedChange={() => toggleModule(need)}
+                            aria-label={`Enable ${DASH_LABEL[id]}`}
+                          />
+                        ) : (
+                          <Switch checked disabled aria-label="Calendar always enabled" />
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 sm:justify-center">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground sm:hidden">Dash</span>
+                        <Switch
+                          checked={dashOn}
+                          disabled={!modOn}
+                          onCheckedChange={() => toggleDashCard(id)}
+                          aria-labelledby={`opt-dash-${id}`}
+                        />
+                      </div>
+                      <div className="ml-auto flex items-center gap-0.5 sm:ml-0 sm:justify-center">
+                        <button
+                          type="button"
+                          className="inline-flex size-9 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                          aria-label={`Move ${DASH_LABEL[id]} up`}
+                          disabled={i === 0}
+                          onClick={() => setDashOrder(shiftDash(list, id as DashCard, -1))}
+                        >
+                          <ChevronUp className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          className="inline-flex size-9 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                          aria-label={`Move ${DASH_LABEL[id]} down`}
+                          disabled={i === list.length - 1}
+                          onClick={() => setDashOrder(shiftDash(list, id as DashCard, 1))}
+                        >
+                          <ChevronDown className="size-4" />
+                        </button>
+                      </div>
+                      {floats ? (
+                        <div className="flex justify-end">
+                          {winKind ? (
+                            <Button
+                              variant={win ? "secondary" : "outline"}
+                              size="sm"
+                              disabled={!modOn}
+                              onClick={() => (win ? closeWindow(win.id) : openWindow(winKind))}
+                            >
+                              {win ? "Close" : "Float"}
+                            </Button>
+                          ) : id === "notes" ? (
+                            <Button
+                              variant={pinned > 0 ? "secondary" : "outline"}
+                              size="sm"
+                              disabled={!modOn}
+                              onClick={() => (pinned > 0 ? unpinAllNotes() : pinAllNotes())}
+                            >
+                              {pinned > 0 ? `Unpin (${pinned})` : "Float all"}
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+            <p className="text-xs text-muted-foreground">
+              You can also turn on Arrange on the Dashboard to drag and resize cards directly.
+            </p>
+            <Button variant="outline" size="sm" onClick={() => resetDash()}>
+              Reset dashboard
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+      <WidgetsOptionsCard />
+      {floats ? (
+      <Card id="opt-desk" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle>Floating desk</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Drag any floating widget&apos;s top bar, resize any corner, or press Esc to dock.
+          </p>
+          <div className="rounded-xl bg-muted/60 px-4 py-3 text-sm">
+            <span className="font-medium text-foreground">{windows.length}</span>{" "}
+            <span className="text-muted-foreground">
+              floating {windows.length === 1 ? "widget" : "widgets"}
+            </span>
+            <span aria-hidden className="mx-2 text-muted-foreground">·</span>
+            <span className="font-medium text-foreground">{pinned}</span>{" "}
+            <span className="text-muted-foreground">
+              pinned {pinned === 1 ? "note" : "notes"}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {windows.length > 0 || pinned > 0 ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  homeWindows();
+                  const st = useAtrium.getState();
+                  void homeNativeFloats([
+                    ...st.windows.map((w) => ({ kind: "widget" as const, id: w.id, x: w.x, y: w.y })),
+                    ...st.notes.filter((n) => n.pinned).map((n) => ({ kind: "note" as const, id: n.id, x: n.x, y: n.y })),
+                  ]);
+                  toast("Brought windows home");
+                }}
+              >
+                Bring windows home
+              </Button>
+            ) : null}
+            {windows.length > 0 ? (
+              <Button variant="outline" onClick={() => closeAllWindows()}>
+                Close all widget windows
+              </Button>
+            ) : null}
+            {pinned > 0 ? (
+              <Button variant="outline" onClick={() => unpinAllNotes()}>
+                Return pinned notes
+              </Button>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
+      ) : null}
+        </>
+      ) : null}
+
+      {activeCategory === "calendar" ? (
+        <>
+          <div className="space-y-4">
+      <CalendarOptionsCard />
+      <WorldClocksCard />
+          </div>
+          <div className="space-y-4">
+      <ClockOptionsCard />
+          </div>
+        </>
+      ) : null}
+
+      {activeCategory === "productivity" ? (
+        <>
+          <div className="space-y-4">
+          {modules.notes !== false ? (
+            <Card id="opt-notes" className="scroll-mt-4">
+              <CardHeader>
+                <CardTitle>Notes</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">Default view</p>
+                    <p className="text-xs text-muted-foreground">Choose how the Notes tab opens.</p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <Chip active={notesLayout !== "list"} onClick={() => setNotesLayout("board")}>Board</Chip>
+                    <Chip active={notesLayout === "list"} onClick={() => setNotesLayout("list")}>List</Chip>
+                  </div>
+                </div>
+                <OptionsSwitchRow
+                  title="Dashboard snippets"
+                  hint="Show body preview text inside Dashboard sticky note cards."
+                >
+                  <Switch
+                    aria-label="Notes widget: Dashboard snippets"
+                    checked={notesOpts.snippets}
+                    onCheckedChange={(v) => setWidgetOpt("notes", "snippets", v)}
+                  />
+                </OptionsSwitchRow>
+              </CardContent>
+            </Card>
+          ) : null}
+      {modules.finance ? (
+        <Card id="opt-markets" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Finance</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Markets, Cash books, stock tape, and books backup live together inside Finance › Options.
+            </p>
+            <dl className="divide-y divide-border text-sm">
+              <div className="flex items-center justify-between gap-3 py-2">
+                <dt className="text-muted-foreground">Active panes</dt>
+                <dd className="font-medium">
+                  {[
+                    marketPrefs.showMarkets !== false ? "Markets" : null,
+                    marketPrefs.showBooks !== false ? "Books" : null,
+                  ].filter(Boolean).join(" · ") || "None"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2">
+                <dt className="text-muted-foreground">Default tab</dt>
+                <dd className="font-medium capitalize">{marketPrefs.home === "books" ? "Books" : "Markets"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 py-2">
+                <dt className="text-muted-foreground">Stock tape</dt>
+                <dd className="font-medium">
+                  {(STOCK_TAPES.find((t) => t.id === (marketPrefs.stockTape ?? "auto")) ?? STOCK_TAPES[0]).label}
+                </dd>
+              </div>
+            </dl>
+            <Button variant="outline" onClick={() => requestFinancePane("options")}>
+              Finance settings…
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+      {modules.system !== false ? <SystemWidgetOptionsCard /> : null}
+          </div>
+          <div className="space-y-4">
+      {modules.news ? (
+        <Card id="opt-news" className="scroll-mt-4">
+          <CardHeader>
+            <CardTitle>Feed</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Layout and digest behaviour for the Feed page. Context-neutral — no fixed topics or tickers.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="space-y-3">
+              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Sources</p>
+              <p className="text-sm text-muted-foreground">
+                Sources stay off until you pick them. A pack turns a slice on — not the whole catalog.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {sortedFeedPacks().map((p) => {
+                  const on = packIsOn(feeds, p.id);
+                  return (
+                    <Chip key={p.id} active={on} onClick={() => setFeedPack(p.id, !on)}>
+                      {p.label}
+                    </Chip>
+                  );
+                })}
+              </div>
+              <details className="rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                <summary className="cursor-pointer select-none font-medium text-foreground/85 hover:text-foreground">
+                  Preview sources by region ({sortedFeedPacks().length} packs)
+                </summary>
+                <ul className="mt-2 space-y-1 border-t border-border/50 pt-2">
+                  {sortedFeedPacks().map((p) => (
+                    <li key={p.id}>
+                      <span className="font-medium text-foreground">{p.label}:</span> {p.hint}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+            <div className="space-y-1 border-t border-border pt-4">
+              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Layout</p>
+              <OptionsSwitchRow
+                title="Sources strip"
+                hint="Show the Sources · N control and pack chips on Feed. Off hides the strip; saved sources stay."
+              >
+                <Switch
+                  checked={feedPrefs.showSourcesStrip}
+                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSourcesStrip: v }))}
+                  aria-label="Sources strip"
+                />
+              </OptionsSwitchRow>
+              <OptionsSwitchRow
+                title="Summary block"
+                hint="Show the counted Summary under the digest hero. Off keeps digest and stories only."
+              >
+                <Switch
+                  checked={feedPrefs.showSummary}
+                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSummary: v }))}
+                  aria-label="Summary block"
+                />
+              </OptionsSwitchRow>
+              <OptionsSwitchRow
+                title="Comfortable story density"
+                hint="On = roomy story rows. Off = compact list for denser scanning."
+              >
+                <Switch
+                  checked={feedPrefs.comfortableDensity}
+                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, comfortableDensity: v }))}
+                  aria-label="Comfortable story density"
+                />
+              </OptionsSwitchRow>
+            </div>
+            <div className="space-y-1 border-t border-border pt-4">
+              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Digest</p>
+              <DigestFields prefs={feedPrefs} update={updateFeed} />
+            </div>
+            <div className="space-y-3 border-t border-border pt-4">
+              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Curate</p>
+              <p className="text-sm text-muted-foreground">
+                {feedPrefs.interests.length} interests · {feedPrefs.hub.length} in hub · {feedPrefs.pinned.length} pinned ·{" "}
+                {feedPrefs.hidden.length} hidden · {feedPrefs.muted.length} muted
+              </p>
+              {feedPrefs.hidden.length || feedPrefs.pinned.length || feedPrefs.muted.length ? (
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => {
+                    updateFeed((p) => ({ ...p, hidden: [], pinned: [], muted: [] }));
+                    toast("Curate reset");
+                  }}
+                >
+                  Reset pins, hidden, and muted
+                </Button>
+              ) : null}
+            </div>
+            <Button variant="outline" className="min-h-11" onClick={() => setView("news")}>
+              Open Feed
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+      {modules.news ? <FeedWidgetOptionsCard /> : null}
+          </div>
+        </>
+      ) : null}
+
+      {activeCategory === "shortcuts" ? (
+        <>
+      <Card id="opt-keys" className="scroll-mt-4 xl:col-span-2">
+        <CardHeader>
+          <CardTitle>Shortcuts</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <div className="flex justify-between gap-4 border-b border-border py-2">
+            <span className="text-muted-foreground">Command bar</span>
+            <kbd className="rounded-sm bg-muted px-2 py-0.5 font-mono text-xs">{modHint}</kbd>
+          </div>
+          <div className="flex justify-between gap-4 border-b border-border py-2">
+            <span className="text-muted-foreground">Add a sticky</span>
+            <span className="font-mono text-xs">note: call the bank</span>
+          </div>
+          <div className="flex justify-between gap-4 border-b border-border py-2">
+            <span className="text-muted-foreground">Log an expense</span>
+            <span className="font-mono text-xs">spend 500 Grab</span>
+          </div>
+          {floats ? (
+            <div className="flex justify-between gap-4 border-b border-border py-2">
+              <span className="text-muted-foreground">Dock top window</span>
+              <kbd className="rounded-sm bg-muted px-2 py-0.5 font-mono text-xs">Esc</kbd>
+            </div>
+          ) : null}
+          <div className="flex justify-between gap-4 py-2">
+            <span className="text-muted-foreground">New event</span>
+            <span className="font-mono text-xs">Lunch Friday 1pm</span>
+          </div>
+        </CardContent>
+      </Card>
+        </>
+      ) : null}
+
+      {activeCategory === "data" ? (
+        <>
+          <div className="space-y-4">
+      <Card id="opt-backup" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle>Profile backup</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
             Backup is the whole desk — profile, notes, calendar, books, and feeds. Delete wipes this
             device so you can start with a blank desk and add everything yourself.
@@ -844,6 +1303,23 @@ export function OptionsView() {
               if (file) void openProfileFile(file);
             }}
           />
+          {(() => {
+            const backupAge = formatBackupAge(lastBackupAt);
+            return (
+              <div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    backupAge.stale ? "bg-amber-500" : "bg-emerald-500",
+                  )}
+                />
+                <span className={backupAge.stale ? "text-foreground" : "text-muted-foreground"}>
+                  {backupAge.label}
+                </span>
+              </div>
+            );
+          })()}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => void backupProfile()}>
               Backup profile
@@ -857,360 +1333,8 @@ export function OptionsView() {
           </div>
         </CardContent>
       </Card>
-      {startup.supported ? (
-        <Card id="opt-startup" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Startup</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            <OptionsSwitchRow
-              title="Start with Windows"
-              hint="Launch Atrium automatically when you sign in to Windows."
-            >
-              <Switch
-                checked={startup.enabled}
-                onCheckedChange={(v) => void updateStartup(v, v ? startup.minimized : false)}
-                aria-label="Start with Windows"
-              />
-            </OptionsSwitchRow>
-            {startup.enabled ? (
-              <OptionsSwitchRow
-                title="Start minimized to tray"
-                hint="Keep the main window hidden in the system tray at login while desktop widgets stay active."
-              >
-                <Switch
-                  checked={startup.minimized}
-                  onCheckedChange={(v) => void updateStartup(true, v)}
-                  aria-label="Start minimized to tray"
-                />
-              </OptionsSwitchRow>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-        </>
-      ) : null}
-
-      {activeCategory === "workspace" ? (
-        <>
-      <Card id="opt-dash" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Dashboard</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Unlock the dashboard lock to drag cards, or step them here. Reset restores the factory order and widths.
-          </p>
-          {normalizeDash(dashOrder).map((id, i, list) => {
-            const shown = dashVisible(list, modules, dashHidden).includes(id);
-            return (
-              <div key={id} className="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
-                <p id={`opt-dash-${id}`} className="text-sm">{DASH_LABEL[id]}</p>
-                <div className="flex items-center gap-1">
-                  <Switch
-                    checked={shown}
-                    onCheckedChange={() => toggleDashCard(id)}
-                    aria-labelledby={`opt-dash-${id}`}
-                  />
-                  <button
-                    type="button"
-                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
-                    aria-label={`Move ${DASH_LABEL[id]} up`}
-                    disabled={i === 0}
-                    onClick={() => setDashOrder(shiftDash(list, id as DashCard, -1))}
-                  >
-                    <ChevronUp className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
-                    aria-label={`Move ${DASH_LABEL[id]} down`}
-                    disabled={i === list.length - 1}
-                    onClick={() => setDashOrder(shiftDash(list, id as DashCard, 1))}
-                  >
-                    <ChevronDown className="size-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-          <Button variant="outline" onClick={() => resetDash()}>
-            Reset dashboard
-          </Button>
-        </CardContent>
-      </Card>
-      <WidgetsOptionsCard />
-      {floats ? (
-      <Card id="opt-desk" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Floating desk</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Pop widgets out like sticky notes — calendar, weather, markets, feed. Nothing floats until you pin a note or open one from this list or the desk menu. Drag the bar at the top, resize any corner, Esc to dock.
-          </p>
-          {DESK.filter((d) => {
-            if (!d.need) return true;
-            if (d.need === "weather" || d.need === "clock" || d.need === "quotes" || d.need === "system") return modules[d.need] !== false;
-            return Boolean(modules[d.need]);
-          }).map((d) => {
-            const win = windows.find((w) => w.kind === d.kind);
-            return (
-              <div key={d.kind} className="flex items-center justify-between border-b border-border py-3 last:border-0">
-                <p className="text-sm">{WIDGET_LABEL[d.kind]}</p>
-                <Button
-                  variant={win ? "secondary" : "outline"}
-                  size="sm"
-                  onClick={() => (win ? closeWindow(win.id) : openWindow(d.kind))}
-                >
-                  {win ? "Close" : "Float"}
-                </Button>
-              </div>
-            );
-          })}
-          <p className="text-xs text-muted-foreground">
-            {pinned} pinned {pinned === 1 ? "note" : "notes"} on the desk.
-          </p>
-          {windows.length > 0 ? (
-            <Button variant="outline" onClick={() => closeAllWindows()}>
-              Close all widget windows
-            </Button>
-          ) : null}
-        </CardContent>
-      </Card>
-      ) : null}
-      <Card id="opt-modules" className="scroll-mt-4">
-        <CardHeader>
-          <CardTitle>Modules</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-center justify-between border-b border-border py-3">
-            <div>
-              <p id="opt-module-calendar" className="text-sm">
-                Calendar
-              </p>
-              <p className="text-xs text-muted-foreground">Core — always on</p>
-            </div>
-            <Switch checked disabled aria-labelledby="opt-module-calendar" />
           </div>
-          {OPTIONAL.map((m) => (
-            <div key={m.id} className="flex items-center justify-between border-b border-border py-3 last:border-0">
-              <div>
-                <p id={`opt-module-${m.id}`} className="text-sm">
-                  {m.label}
-                </p>
-                <p className="text-xs text-muted-foreground">{!floats && "phone" in m ? m.phone : m.blurb}</p>
-              </div>
-              <Switch
-                checked={modules[m.id]}
-                onCheckedChange={() => toggleModule(m.id)}
-                aria-labelledby={`opt-module-${m.id}`}
-              />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-        </>
-      ) : null}
-
-      {activeCategory === "calendar" ? (
-        <>
-      <CalendarOptionsCard />
-      <ClockOptionsCard />
-      <WorldClocksCard />
-        </>
-      ) : null}
-
-      {activeCategory === "productivity" ? (
-        <>
-          {modules.notes !== false ? (
-            <Card id="opt-notes" className="scroll-mt-4">
-              <CardHeader>
-                <CardTitle>Notes</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium">Default view</p>
-                    <p className="text-xs text-muted-foreground">Choose how the Notes tab opens.</p>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <Chip active={notesLayout !== "list"} onClick={() => setNotesLayout("board")}>Board</Chip>
-                    <Chip active={notesLayout === "list"} onClick={() => setNotesLayout("list")}>List</Chip>
-                  </div>
-                </div>
-                <OptionsSwitchRow
-                  title="Dashboard snippets"
-                  hint="Show body preview text inside Dashboard sticky note cards."
-                >
-                  <Switch
-                    aria-label="Notes widget: Dashboard snippets"
-                    checked={notesOpts.snippets}
-                    onCheckedChange={(v) => setWidgetOpt("notes", "snippets", v)}
-                  />
-                </OptionsSwitchRow>
-              </CardContent>
-            </Card>
-          ) : null}
-      {modules.finance ? (
-        <Card id="opt-markets" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Stock tape</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Auto keeps PSE last on this desk. Yahoo still feeds the PSEi index, global last, sparks, and PE. Yahoo dropped .PS names, so both tapes keep Philippine last here.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {STOCK_TAPES.map((t) => (
-                <Chip
-                  key={t.id}
-                  active={(marketPrefs.stockTape ?? "auto") === t.id}
-                  onClick={() => setMarketPrefs({ stockTape: t.id })}
-                >
-                  {t.label}
-                </Chip>
-              ))}
-            </div>
-            <ul className="space-y-1 text-xs text-muted-foreground">
-              {STOCK_TAPES.map((t) => (
-                <li key={t.id}>
-                  {t.label} — {t.blurb}
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
-      {modules.news ? (
-        <Card id="opt-news" className="scroll-mt-4">
-          <CardHeader>
-            <CardTitle>Feed</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Layout and digest behaviour for the Feed page. Context-neutral — no fixed topics or tickers.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-3">
-              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Sources</p>
-              <p className="text-sm text-muted-foreground">
-                Sources stay off until you pick them. A pack turns a slice on — not the whole catalog.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {sortedFeedPacks().map((p) => {
-                  const on = packIsOn(feeds, p.id);
-                  return (
-                    <Chip key={p.id} active={on} onClick={() => setFeedPack(p.id, !on)}>
-                      {p.label}
-                    </Chip>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {sortedFeedPacks().map((p) => `${p.label}: ${p.hint}`).join(" · ")}
-              </p>
-            </div>
-            <div className="space-y-1 border-t border-border pt-4">
-              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Layout</p>
-              <OptionsSwitchRow
-                title="Sources strip"
-                hint="Show the Sources · N control and pack chips on Feed. Off hides the strip; saved sources stay."
-              >
-                <Switch
-                  checked={feedPrefs.showSourcesStrip}
-                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSourcesStrip: v }))}
-                  aria-label="Sources strip"
-                />
-              </OptionsSwitchRow>
-              <OptionsSwitchRow
-                title="Summary block"
-                hint="Show the counted Summary under the digest hero. Off keeps digest and stories only."
-              >
-                <Switch
-                  checked={feedPrefs.showSummary}
-                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, showSummary: v }))}
-                  aria-label="Summary block"
-                />
-              </OptionsSwitchRow>
-              <OptionsSwitchRow
-                title="Comfortable story density"
-                hint="On = roomy story rows. Off = compact list for denser scanning."
-              >
-                <Switch
-                  checked={feedPrefs.comfortableDensity}
-                  onCheckedChange={(v) => updateFeed((p) => ({ ...p, comfortableDensity: v }))}
-                  aria-label="Comfortable story density"
-                />
-              </OptionsSwitchRow>
-            </div>
-            <div className="space-y-1 border-t border-border pt-4">
-              <p className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Digest</p>
-              <DigestFields prefs={feedPrefs} update={updateFeed} />
-            </div>
-            <div className="space-y-3 border-t border-border pt-4">
-              <p className="text-xs uppercase tracking-[0.08em] text-muted-foreground">Curate</p>
-              <p className="text-sm text-muted-foreground">
-                {feedPrefs.interests.length} interests · {feedPrefs.hub.length} in hub · {feedPrefs.pinned.length} pinned ·{" "}
-                {feedPrefs.hidden.length} hidden · {feedPrefs.muted.length} muted
-              </p>
-              {feedPrefs.hidden.length || feedPrefs.pinned.length || feedPrefs.muted.length ? (
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  onClick={() => {
-                    updateFeed((p) => ({ ...p, hidden: [], pinned: [], muted: [] }));
-                    toast("Curate reset");
-                  }}
-                >
-                  Reset pins, hidden, and muted
-                </Button>
-              ) : null}
-            </div>
-            <Button variant="outline" className="min-h-11" onClick={() => setView("news")}>
-              Open Feed
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
-        </>
-      ) : null}
-
-      {activeCategory === "shortcuts" ? (
-        <>
-      <Card id="opt-keys" className="scroll-mt-4 xl:col-span-2">
-        <CardHeader>
-          <CardTitle>Shortcuts</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <div className="flex justify-between gap-4 border-b border-border py-2">
-            <span className="text-muted-foreground">Command bar</span>
-            <kbd className="rounded-sm bg-muted px-2 py-0.5 font-mono text-xs">{modHint}</kbd>
-          </div>
-          <div className="flex justify-between gap-4 border-b border-border py-2">
-            <span className="text-muted-foreground">Add a sticky</span>
-            <span className="font-mono text-xs">note: call the bank</span>
-          </div>
-          <div className="flex justify-between gap-4 border-b border-border py-2">
-            <span className="text-muted-foreground">Log an expense</span>
-            <span className="font-mono text-xs">spend 500 Grab</span>
-          </div>
-          {floats ? (
-            <div className="flex justify-between gap-4 border-b border-border py-2">
-              <span className="text-muted-foreground">Dock top window</span>
-              <kbd className="rounded-sm bg-muted px-2 py-0.5 font-mono text-xs">Esc</kbd>
-            </div>
-          ) : null}
-          <div className="flex justify-between gap-4 py-2">
-            <span className="text-muted-foreground">New event</span>
-            <span className="font-mono text-xs">Lunch Friday 1pm</span>
-          </div>
-        </CardContent>
-      </Card>
-        </>
-      ) : null}
-
-      {activeCategory === "data" ? (
-        <>
+          <div className="space-y-4">
       <DeskStorage />
       <Card id="opt-data" className="scroll-mt-4">
         <CardHeader>
@@ -1227,7 +1351,7 @@ export function OptionsView() {
             <p>Atrium stays on this device. Add calendars by importing an .ics file or pasting a private secret address under Calendar › Calendars.</p>
           )}
           <p>
-            Cash books keep their own JSON on the Cash tab. Profile backup above saves the whole desk.
+            Cash books keep their own JSON on the Cash tab. Profile backup on this tab saves the whole desk.
           </p>
           {confirmSample ? (
             <ConfirmRow
@@ -1254,6 +1378,7 @@ export function OptionsView() {
           )}
         </CardContent>
       </Card>
+          </div>
         </>
       ) : null}
         </div>

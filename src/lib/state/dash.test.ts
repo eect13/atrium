@@ -91,7 +91,7 @@ test("registry: 8-widget Bento defaults preserve existing block proportions", as
   assert.equal(DASH_SPAN_N.finance, 8);
   assert.equal(DASH_SPAN_N.calendar + DASH_SPAN_N.clock, 12);
   assert.equal(DASH_SPAN_N.finance + DASH_SPAN_N.news, 12);
-  assert.equal(DASH_SPAN_N.system, 4);
+  assert.equal(DASH_SPAN_N.system, 12);
 });
 
 test("registry: removed cards drop out of saved orders", () => {

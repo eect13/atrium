@@ -1075,7 +1075,7 @@ mod win_sysmon {
         }
     }
 
-    pub fn collect() -> SystemStats {
+    pub fn collect(include_processes: bool) -> SystemStats {
         ensure_pdh_init();
         let cpu_pct = sample_cpu_pct();
         let (cpu_name, base_mhz) = read_cpu_info();
@@ -1151,7 +1151,11 @@ mod win_sysmon {
         };
 
         let (net_rx_bps, net_tx_bps) = sample_net_bps();
-        let top_processes = collect_top_processes(TOP_PROCESS_LIMIT);
+        let top_processes = if include_processes {
+            collect_top_processes(TOP_PROCESS_LIMIT)
+        } else {
+            Vec::new()
+        };
 
         SystemStats {
             native: true,
@@ -1757,11 +1761,17 @@ mod unix_sysmon {
 }
 
 #[tauri::command]
-pub async fn system_stats(app: tauri::AppHandle, force: Option<bool>) -> Result<SystemStats, String> {
+pub async fn system_stats(
+    app: tauri::AppHandle,
+    force: Option<bool>,
+    include_processes: Option<bool>,
+) -> Result<SystemStats, String> {
+    let want_procs = include_processes.unwrap_or(false);
     if force != Some(true) {
         if let Ok(guard) = LAST_SAMPLE.lock() {
             if let Some((at, stats)) = guard.as_ref() {
-                if is_sample_fresh(at.elapsed().as_millis(), SAMPLE_COALESCE_MS) {
+                let has_procs_if_needed = !want_procs || !stats.top_processes.is_empty();
+                if has_procs_if_needed && is_sample_fresh(at.elapsed().as_millis(), SAMPLE_COALESCE_MS) {
                     return Ok(stats.clone());
                 }
             }
@@ -1772,10 +1782,11 @@ pub async fn system_stats(app: tauri::AppHandle, force: Option<bool>) -> Result<
         #[cfg(windows)]
         {
             let _ = app;
-            return win_sysmon::collect();
+            return win_sysmon::collect(want_procs);
         }
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
+            let _ = want_procs;
             return unix_sysmon::collect(&app);
         }
         #[allow(unreachable_code)]
@@ -1929,9 +1940,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn live_windows_collect_reports_hardware_metrics() {
-        let _first = win_sysmon::collect();
+        let _first = win_sysmon::collect(false);
         std::thread::sleep(std::time::Duration::from_millis(150));
-        let s = win_sysmon::collect();
+        let s = win_sysmon::collect(true);
         assert!(s.native);
         assert!(s.cpu_available);
         assert!(s.cpu_cores >= 1);

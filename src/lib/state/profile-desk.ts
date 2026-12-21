@@ -7,6 +7,53 @@ import { allBigStorageEntries, clearBigStorage, writeBigItem } from "./big-stora
 
 export const PROFILE_KIND = "atrium.profile" as const;
 export const PERSIST_KEY = "atrium.v1";
+export const LAST_BACKUP_KEY = "atrium.backup.lastAt";
+export const BACKUP_RECORDED_EVENT = "atrium:backup-recorded";
+
+export function readLastBackupAt(): string | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LAST_BACKUP_KEY);
+    return raw && Number.isFinite(Date.parse(raw)) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function recordLastBackupAt(at = new Date().toISOString()): string {
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(LAST_BACKUP_KEY, at);
+    } catch {
+      /* ignore quota errors when recording timestamp */
+    }
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent<string>(BACKUP_RECORDED_EVENT, { detail: at }));
+  }
+  return at;
+}
+
+export function formatBackupAge(iso: string | null, nowMs = Date.now()): { label: string; stale: boolean } {
+  if (!iso) return { label: "Never backed up on this device", stale: true };
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return { label: "Never backed up on this device", stale: true };
+  const diff = Math.max(0, nowMs - ms);
+  if (diff < 60_000) return { label: "Backed up just now", stale: false };
+  if (diff < 3_600_000) {
+    const mins = Math.floor(diff / 60_000);
+    return { label: `Last backed up ${mins}m ago`, stale: false };
+  }
+  if (diff < 86_400_000) {
+    const hrs = Math.floor(diff / 3_600_000);
+    return { label: `Last backed up ${hrs}h ago`, stale: false };
+  }
+  const days = Math.floor(diff / 86_400_000);
+  if (days > 14) {
+    return { label: `Last backed up ${days}d ago — consider saving a fresh copy`, stale: true };
+  }
+  return { label: `Last backed up ${days}d ago`, stale: false };
+}
 
 export type ProfileBackup = {
   kind: typeof PROFILE_KIND;
@@ -160,6 +207,7 @@ export async function saveProfileBackup(opts?: {
         initialDir: opts.dir?.trim() || null,
         text: json,
       });
+      if (path) recordLastBackupAt();
       return { saved: Boolean(path), path: path ?? undefined, via: "dialog" };
     }
     const targetDir = opts?.dir?.trim() || (await getBackupDefaultDir());
@@ -169,14 +217,17 @@ export async function saveProfileBackup(opts?: {
         filename,
         text: json,
       });
+      recordLastBackupAt();
       return { saved: true, path, via: "file" };
     }
     downloadText(filename, json, "application/json");
+    recordLastBackupAt();
     return { saved: true, via: "download" };
   }
 
   if (isMobileApp()) {
     downloadText(filename, json, "application/json");
+    recordLastBackupAt();
     return { saved: true, via: "download" };
   }
 
@@ -196,6 +247,7 @@ export async function saveProfileBackup(opts?: {
       const writable = await handle.createWritable();
       await writable.write(json);
       await writable.close();
+      recordLastBackupAt();
       return { saved: true, path: handle.name || filename, via: "picker" };
     } catch (err) {
       if (err && typeof err === "object" && "name" in err && (err as { name?: string }).name === "AbortError") {
@@ -206,6 +258,7 @@ export async function saveProfileBackup(opts?: {
   }
 
   downloadText(filename, json, "application/json");
+  recordLastBackupAt();
   return { saved: true, via: "download" };
 }
 

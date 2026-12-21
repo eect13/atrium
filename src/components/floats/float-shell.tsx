@@ -53,7 +53,7 @@ function NativeResizeHandles() {
           className={cn(
             "absolute z-[5] touch-none",
             h.corner
-              ? "flex items-end justify-end p-2.5 text-muted-foreground opacity-0 transition-opacity group-hover/nf:opacity-50 hover:!opacity-100"
+              ? "flex items-end justify-end p-2.5 text-muted-foreground opacity-0 transition-opacity group-hover/nf:opacity-50 hover:opacity-100!"
               : "bg-transparent",
             h.box,
             h.cursor,

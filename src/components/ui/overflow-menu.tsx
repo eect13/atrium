@@ -99,6 +99,7 @@ export function OverflowMenu({
   hideTrigger = false,
   className,
   triggerClassName,
+  triggerTitle,
   menuClassName = "w-40",
   icon,
 }: {
@@ -111,6 +112,7 @@ export function OverflowMenu({
   hideTrigger?: boolean;
   className?: string;
   triggerClassName?: string;
+  triggerTitle?: string;
   menuClassName?: string;
   /** Trigger glyph; ⋯ unless a feature menu has its own icon (e.g. the desk Windows menu). */
   icon?: React.ReactNode;
@@ -241,6 +243,7 @@ export function OverflowMenu({
           }}
           type="button"
           aria-label={label}
+          title={triggerTitle}
           aria-expanded={open}
           aria-haspopup="menu"
           className={cn(

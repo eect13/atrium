@@ -14,6 +14,7 @@ const CHANNEL_NAME = "atrium.system-stats";
 
 let sharedHistory: HistorySnap = { cpu: [], mem: [], gpu: [] };
 let lastSampleAt = 0;
+let lastBroadcastAt = 0;
 let eventWired = false;
 let channel: BroadcastChannel | null = null;
 const subscribers = new Set<(snap: HistorySnap) => void>();
@@ -53,7 +54,11 @@ function ensureSyncWiring() {
     void import("@tauri-apps/api/event")
       .then(({ listen }) =>
         listen<SystemStats>("atrium:system-stats", (ev) => {
-          if (ev.payload) recordAndSync(ev.payload, Date.now(), false, false);
+          if (ev.payload) {
+            const now = Date.now();
+            lastBroadcastAt = now;
+            recordAndSync(ev.payload, now, false, false);
+          }
         }),
       )
       .catch(() => {
@@ -65,7 +70,9 @@ function ensureSyncWiring() {
       channel.onmessage = (ev: MessageEvent<{ stats?: SystemStats; at?: number }>) => {
         const payload = ev.data;
         if (payload?.stats) {
-          recordAndSync(payload.stats, payload.at ?? Date.now(), false, false);
+          const at = payload.at ?? Date.now();
+          lastBroadcastAt = at;
+          recordAndSync(payload.stats, at, false, false);
         }
       };
     } catch {
@@ -77,12 +84,14 @@ function ensureSyncWiring() {
 /**
  * Polls live system resource telemetry via TanStack Query and keeps Dashboard, System tab,
  * and floating System widgets locked to the exact same sample & rolling 30-sample sparklines
- * via Tauri event broadcast (native) or BroadcastChannel (web).
+ * via Tauri event broadcast (native) or BroadcastChannel (web). Uses leader-follower cadence
+ * so unfocused/secondary windows skip redundant sampling when a fresh broadcast just arrived.
  */
-export function useSystemStats(pollOverride?: number) {
+export function useSystemStats(pollOverride?: number, opts?: { includeProcesses?: boolean }) {
   const queryClient = useQueryClient();
   const prefPollMs = useAtrium((s) => widgetOpts(s.dashPrefs, "system").pollMs);
   const activePollMs = pollOverride ?? prefPollMs;
+  const includeProcesses = Boolean(opts?.includeProcesses);
   const [history, setHistory] = useState<HistorySnap>(sharedHistory);
 
   useEffect(() => {
@@ -99,7 +108,12 @@ export function useSystemStats(pollOverride?: number) {
   const query = useQuery<SystemStats>({
     queryKey: ["system-stats"],
     queryFn: async () => {
-      const stats = await fetchSystemStats(false);
+      const cached = queryClient.getQueryData<SystemStats>(["system-stats"]);
+      const needsProcs = includeProcesses && (!cached || cached.topProcesses.length === 0);
+      if (cached && !needsProcs && Date.now() - lastBroadcastAt < Math.floor(activePollMs * 0.85)) {
+        return cached;
+      }
+      const stats = await fetchSystemStats({ force: false, includeProcesses });
       recordAndSync(stats, Date.now(), true, false);
       return stats;
     },
@@ -110,10 +124,10 @@ export function useSystemStats(pollOverride?: number) {
   });
 
   const refreshNow = useCallback(async () => {
-    const stats = await fetchSystemStats(true);
+    const stats = await fetchSystemStats({ force: true, includeProcesses });
     recordAndSync(stats, Date.now(), true, true);
     return stats;
-  }, []);
+  }, [includeProcesses]);
 
   return {
     ...query,

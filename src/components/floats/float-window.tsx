@@ -50,7 +50,7 @@ export function ResizeHandles({
           className={cn(
             "absolute z-[4] touch-none",
             c.id === "se"
-              ? "flex items-end justify-end p-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/w:opacity-45 hover:!opacity-100 [@media(hover:none)]:opacity-60"
+              ? "flex items-end justify-end p-1.5 text-muted-foreground opacity-0 transition-opacity group-hover/w:opacity-45 hover:opacity-100! [@media(hover:none)]:opacity-60"
               : "bg-transparent transition-colors hover:bg-primary/15",
             c.box,
             c.cursor,

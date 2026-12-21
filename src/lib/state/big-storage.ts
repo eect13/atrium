@@ -164,6 +164,10 @@ export async function idbClear(): Promise<void> {
   });
 }
 
+export function isOverflowKey(key: string): boolean {
+  return overflowKeys.has(key);
+}
+
 export function readBigItem(key: string): string | null {
   if (overflowKeys.has(key)) return memBlobs.get(key) ?? null;
   if (typeof localStorage !== "undefined") {

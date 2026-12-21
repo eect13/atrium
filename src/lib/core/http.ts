@@ -103,6 +103,64 @@ function findHeader(headers: Record<string, string> | undefined, name: string): 
   return undefined;
 }
 
+/** Public APIs that natively send browser CORS headers; other hosts proxy directly on localhost preview to avoid CORS noise. */
+const LOCAL_DIRECT_CORS_HOSTS = new Set([
+  "api.open-meteo.com",
+  "air-quality-api.open-meteo.com",
+  "geocoding-api.open-meteo.com",
+  "api.frankfurter.dev",
+  "open.er-api.com",
+  "api.binance.com",
+  "data-api.binance.vision",
+  "api.coingecko.com",
+  "api.zippopotam.us",
+  "get.geojs.io",
+  "ipwho.is",
+  "nominatim.openstreetmap.org",
+]);
+const learnedCorsProxyHosts = new Set<string>();
+
+function isLocalWebPreview(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost")
+  );
+}
+
+function hasPreflightHeader(headers?: Record<string, string>): boolean {
+  if (!headers) return false;
+  for (const k of Object.keys(headers)) {
+    const kl = k.toLowerCase();
+    if (kl === "user-agent" || kl === "api-user-agent" || kl === "if-none-match") return true;
+  }
+  return false;
+}
+
+function shouldProxyDirectly(url: string, headers?: Record<string, string>): boolean {
+  if (!isLocalWebPreview()) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (learnedCorsProxyHosts.has(host)) return true;
+    if (!LOCAL_DIRECT_CORS_HOSTS.has(host)) return true;
+    return hasPreflightHeader(headers);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchViaLocalProxy(safe: string, cap: number): Promise<string> {
+  const proxyRes = await fetch(`/__atrium_proxy?url=${encodeURIComponent(safe)}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!proxyRes.ok) {
+    const ra = retryAfterSeconds(proxyRes.headers.get("retry-after"));
+    throw new Error(`HTTP ${proxyRes.status}${ra != null ? `; retry-after=${ra}` : ""}`);
+  }
+  const text = await proxyRes.text();
+  if (text.length > cap) throw new Error("Response too large");
+  return text;
+}
+
 export async function httpText(
   url: string,
   headers?: Record<string, string>,
@@ -126,6 +184,9 @@ export async function httpText(
     if (text.length > cap) throw new Error("Response too large");
     return text;
   }
+  if (shouldProxyDirectly(safe, headers)) {
+    return await fetchViaLocalProxy(safe, cap);
+  }
   try {
     const res = await fetch(safe, {
       headers,
@@ -142,20 +203,13 @@ export async function httpText(
   } catch (err) {
     // Browser local dev/preview (vite dev / vite preview on localhost) hits CORS on RSS/Yahoo endpoints;
     // route through Vite's local-only /__atrium_proxy middleware so web preview matches desktop fidelity.
-    const localWeb =
-      typeof window !== "undefined" &&
-      (window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost");
-    if (!localWeb || (err instanceof Error && err.message.startsWith("HTTP "))) throw err;
-    const proxyRes = await fetch(`/__atrium_proxy?url=${encodeURIComponent(safe)}`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!proxyRes.ok) {
-      const ra = retryAfterSeconds(proxyRes.headers.get("retry-after"));
-      throw new Error(`HTTP ${proxyRes.status}${ra != null ? `; retry-after=${ra}` : ""}`);
+    if (!isLocalWebPreview() || (err instanceof Error && err.message.startsWith("HTTP "))) throw err;
+    try {
+      learnedCorsProxyHosts.add(new URL(safe).hostname.toLowerCase());
+    } catch {
+      /* ignore */
     }
-    const text = await proxyRes.text();
-    if (text.length > cap) throw new Error("Response too large");
-    return text;
+    return await fetchViaLocalProxy(safe, cap);
   }
 }
 

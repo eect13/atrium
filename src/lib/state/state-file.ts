@@ -111,6 +111,8 @@ export function fileMirror(write: (text: string) => Promise<unknown>, warn: Warn
 let mirror: ReturnType<typeof fileMirror> | null = null;
 let rev = 0;
 let lastBlob: string | null = null;
+let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
+const MIRROR_DEBOUNCE_MS = 250;
 
 function lsGet(k: string) {
   return readBigItem(k);
@@ -122,11 +124,9 @@ function sides() {
   return out;
 }
 
-/** Main realm, Tauri only: called after each localStorage write of atrium.v1 (and of a side key). */
-export function mirrorStateToFile(blob?: string) {
+function commitMirrorToFile() {
   if (!isTauri()) return;
-  if (blob !== undefined) lastBlob = blob;
-  const b = blob !== undefined ? blob : (lsGet(STATE_KEY) ?? lastBlob);
+  const b = lsGet(STATE_KEY) ?? lastBlob;
   if (!b) return;
   lastBlob = b;
   rev = nextRev(rev, Number(lsGet(REV_KEY)) || 0);
@@ -139,9 +139,25 @@ export function mirrorStateToFile(blob?: string) {
   mirror(JSON.stringify({ rev, blob: b, side: sides() } satisfies FileBlob));
 }
 
-/** Main realm, Tauri only: mirror the latest state from localStorage and wait until Rust finishes writing. */
+/** Main realm, Tauri only: debounced (~250ms trailing) mirror after saves to avoid fsync storms during typing/drags. */
+export function mirrorStateToFile(blob?: string) {
+  if (!isTauri()) return;
+  if (blob !== undefined) lastBlob = blob;
+  if (mirrorTimer !== null) clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(() => {
+    mirrorTimer = null;
+    commitMirrorToFile();
+  }, MIRROR_DEBOUNCE_MS);
+}
+
+/** Main realm, Tauri only: cancel debounce, mirror immediately, and wait until Rust finishes writing. */
 export async function flushStateFile(blob?: string) {
-  mirrorStateToFile(blob);
+  if (mirrorTimer !== null) {
+    clearTimeout(mirrorTimer);
+    mirrorTimer = null;
+  }
+  if (blob !== undefined) lastBlob = blob;
+  commitMirrorToFile();
   await mirror?.idle();
 }
 

@@ -314,10 +314,12 @@ export function enrichSystemStats(raw: SystemStats): SystemStats {
   return { ...raw, gpu: list[0] ?? null, gpus: list };
 }
 
-export async function fetchSystemStats(force = false): Promise<SystemStats> {
+export async function fetchSystemStats(opts?: { force?: boolean; includeProcesses?: boolean } | boolean): Promise<SystemStats> {
+  const force = typeof opts === "boolean" ? opts : Boolean(opts?.force);
+  const includeProcesses = typeof opts === "object" ? Boolean(opts?.includeProcesses) : false;
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
-    const raw = await invoke<SystemStats>("system_stats", { force });
+    const raw = await invoke<SystemStats>("system_stats", { force, includeProcesses });
     return enrichSystemStats(raw);
   }
   return await readBrowserStats();

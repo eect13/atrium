@@ -30,31 +30,80 @@ export const ID_LISTS = ["windows", "notes", "events", "watch", "feeds"] as cons
 export const RECORD_MAPS = ["winBox", "winBoxSm", "calViews"] as const;
 export const ITEMS = "__items";
 export const MAP_DIFF = "__maps";
+export const PREFS_DIFF = "__dashPrefs";
 type Item = { id: string };
-export type ItemOps = { put: Item[]; del: string[] };
+export type ItemOps = { put: Item[]; add?: Item[]; del: string[] };
+type DashPrefsPatch = {
+  widgets?: Record<string, Record<string, unknown>>;
+  look?: Record<string, unknown>;
+};
 
 const isIdList = (v: unknown): v is Item[] => Array.isArray(v) && v.every((x) => x && typeof x === "object" && typeof (x as Item).id === "string");
 
 function itemOps(prev: unknown, next: Item[]): ItemOps {
   const old = new Map((isIdList(prev) ? prev : []).map((x) => [x.id, JSON.stringify(x)]));
   const ids = new Set(next.map((x) => x.id));
-  return {
-    put: next.filter((x) => old.get(x.id) !== JSON.stringify(x)),
-    del: [...old.keys()].filter((id) => !ids.has(id)),
-  };
+  const put: Item[] = [];
+  const add: Item[] = [];
+  for (const x of next) {
+    const prevJson = old.get(x.id);
+    if (prevJson === undefined) add.push(x);
+    else if (prevJson !== JSON.stringify(x)) put.push(x);
+  }
+  const del = [...old.keys()].filter((id) => !ids.has(id));
+  return add.length ? { put, add, del } : { put, del };
 }
 
-/** Keys whose JSON differs between two persisted states; id lists become item ops under `__items`, map keys under `__maps`. */
+function diffRecord(oldRec: Record<string, unknown> | undefined, nextRec: Record<string, unknown>): Record<string, unknown> | null {
+  const changed: Record<string, unknown> = {};
+  for (const k of Object.keys(nextRec)) {
+    if (JSON.stringify(oldRec?.[k]) !== JSON.stringify(nextRec[k])) changed[k] = nextRec[k];
+  }
+  return Object.keys(changed).length ? changed : null;
+}
+
+function diffDashPrefs(prev: unknown, next: unknown): DashPrefsPatch | null {
+  if (!next || typeof next !== "object" || Array.isArray(next)) return null;
+  const oldObj = prev && typeof prev === "object" && !Array.isArray(prev) ? (prev as { widgets?: unknown; look?: unknown }) : {};
+  const nextObj = next as { widgets?: unknown; look?: unknown };
+  const out: DashPrefsPatch = {};
+
+  const oldW = oldObj.widgets && typeof oldObj.widgets === "object" && !Array.isArray(oldObj.widgets) ? (oldObj.widgets as Record<string, unknown>) : {};
+  const nextW = nextObj.widgets && typeof nextObj.widgets === "object" && !Array.isArray(nextObj.widgets) ? (nextObj.widgets as Record<string, unknown>) : {};
+  const wPatch: Record<string, Record<string, unknown>> = {};
+  for (const wk of Object.keys(nextW)) {
+    const nv = nextW[wk];
+    if (!nv || typeof nv !== "object" || Array.isArray(nv)) continue;
+    const ov = oldW[wk] && typeof oldW[wk] === "object" && !Array.isArray(oldW[wk]) ? (oldW[wk] as Record<string, unknown>) : undefined;
+    const d = diffRecord(ov, nv as Record<string, unknown>);
+    if (d) wPatch[wk] = d;
+  }
+  if (Object.keys(wPatch).length) out.widgets = wPatch;
+
+  const oldL = oldObj.look && typeof oldObj.look === "object" && !Array.isArray(oldObj.look) ? (oldObj.look as Record<string, unknown>) : undefined;
+  if (nextObj.look && typeof nextObj.look === "object" && !Array.isArray(nextObj.look)) {
+    const d = diffRecord(oldL, nextObj.look as Record<string, unknown>);
+    if (d) out.look = d;
+  }
+
+  return Object.keys(out).length ? out : null;
+}
+
+/** Keys whose JSON differs between two persisted states; id lists become item ops under `__items`, map keys under `__maps`, and `dashPrefs` per-widget/per-look under `__dashPrefs`. */
 export function topLevelDiff(prev: Record<string, unknown> | null, next: Record<string, unknown>): Patch {
   const out: Patch = {};
   const items: Record<string, ItemOps> = {};
   const maps: Record<string, Record<string, unknown>> = {};
+  let prefsPatch: DashPrefsPatch | null = null;
   for (const k of Object.keys(next)) {
     if (prev && JSON.stringify(prev[k]) === JSON.stringify(next[k])) continue;
     const v = next[k];
-    if ((ID_LISTS as readonly string[]).includes(k) && isIdList(v)) {
+    if (k === "dashPrefs") {
+      const d = diffDashPrefs(prev?.[k], v);
+      if (d) prefsPatch = d;
+    } else if ((ID_LISTS as readonly string[]).includes(k) && isIdList(v)) {
       const ops = itemOps(prev?.[k], v);
-      if (ops.put.length || ops.del.length) items[k] = ops;
+      if (ops.put.length || ops.add?.length || ops.del.length) items[k] = ops;
     } else if ((RECORD_MAPS as readonly string[]).includes(k) && v && typeof v === "object" && !Array.isArray(v)) {
       const oldMap = prev?.[k] && typeof prev[k] === "object" ? (prev[k] as Record<string, unknown>) : {};
       const nextMap = v as Record<string, unknown>;
@@ -67,14 +116,16 @@ export function topLevelDiff(prev: Record<string, unknown> | null, next: Record<
   }
   if (Object.keys(items).length) out[ITEMS] = items;
   if (Object.keys(maps).length) out[MAP_DIFF] = maps;
+  if (prefsPatch) out[PREFS_DIFF] = prefsPatch;
   return out;
 }
 
-/** Main: turn a float patch into a state update (id lists merged by id; only ids main already has). */
+/** Main: turn a float patch into a state update (id lists merged by id; new non-window items appended; dashPrefs merged per-widget/per-key). */
 export function applyRealmPatch<S extends Record<string, unknown>>(state: S, patch: Patch): Partial<S> {
-  const { [ITEMS]: items, [MAP_DIFF]: maps, ...plain } = patch as Patch & {
+  const { [ITEMS]: items, [MAP_DIFF]: maps, [PREFS_DIFF]: prefsPatch, ...plain } = patch as Patch & {
     [ITEMS]?: Record<string, ItemOps>;
     [MAP_DIFF]?: Record<string, Record<string, unknown>>;
+    [PREFS_DIFF]?: DashPrefsPatch;
   };
   const out: Record<string, unknown> = { ...plain };
   for (const [k, ops] of Object.entries(items ?? {})) {
@@ -82,12 +133,39 @@ export function applyRealmPatch<S extends Record<string, unknown>>(state: S, pat
     const put = new Map(ops.put.map((x) => [x.id, x]));
     const del = new Set(ops.del);
     const merged = cur.filter((x) => !del.has(x.id)).map((x) => put.get(x.id) ?? x);
-    // Floats never create windows/notes, so a put for a missing id is dropped instead of resurrecting a closed float.
+    // Stale `put` updates for missing ids never resurrect closed floats or deleted items.
+    // Genuinely newly created non-window items (`add`) append cleanly.
+    if (k !== "windows" && ops.add?.length) {
+      const seen = new Set(merged.map((x) => x.id));
+      for (const item of ops.add) {
+        if (!del.has(item.id) && !seen.has(item.id)) {
+          merged.push(item);
+          seen.add(item.id);
+        }
+      }
+    }
     out[k] = merged;
   }
   for (const [k, changed] of Object.entries(maps ?? {})) {
     const cur = state[k] && typeof state[k] === "object" && !Array.isArray(state[k]) ? (state[k] as Record<string, unknown>) : {};
     out[k] = { ...cur, ...changed };
+  }
+  if (prefsPatch) {
+    const cur = state.dashPrefs && typeof state.dashPrefs === "object" && !Array.isArray(state.dashPrefs)
+      ? (state.dashPrefs as { widgets?: Record<string, Record<string, unknown>>; look?: Record<string, unknown> })
+      : {};
+    const nextPrefs: { widgets?: Record<string, Record<string, unknown>>; look?: Record<string, unknown> } = { ...cur };
+    if (prefsPatch.widgets) {
+      const nextW = { ...(cur.widgets ?? {}) };
+      for (const [wk, vals] of Object.entries(prefsPatch.widgets)) {
+        nextW[wk] = { ...(nextW[wk] ?? {}), ...vals };
+      }
+      nextPrefs.widgets = nextW;
+    }
+    if (prefsPatch.look) {
+      nextPrefs.look = { ...(cur.look ?? {}), ...prefsPatch.look };
+    }
+    out.dashPrefs = nextPrefs;
   }
   return out as Partial<S>;
 }
@@ -141,6 +219,7 @@ export function realmStorage(base: StateStorage, role: Role, send: (patch: Patch
 export const PATCH_EVENT = "atrium:patch";
 export const FLUSH_EVENT = "atrium:flush";
 export const READY_EVENT = "atrium:main-ready";
+export const STATE_REV_EVENT = "atrium:state-rev";
 
 /**
  * Card 206 (R6): main holds patches while it is (re)hydrating and applies them after,

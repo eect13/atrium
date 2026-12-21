@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_CLOCK_PREFS, cityFromTz, clockList, formatZoneTime, normalizeClockPrefs, resolveZoneId, withClockZone, withoutClockZone, zoneLabel, formatOffsetVsLocal, formatLocalOffsetLabel, differentCivilDay, reorderClockZones, normalizeWorkHours, zoneState, nextClockChange, clockChangeLabel, sharedWorkWindow } from "./clock.ts";
+import { DEFAULT_CLOCK_PREFS, cityFromTz, clockGreeting, clockList, formatZoneTime, normalizeClockPrefs, resolveZoneId, withClockZone, withoutClockZone, zoneLabel, formatOffsetVsLocal, formatLocalOffsetLabel, differentCivilDay, reorderClockZones, normalizeWorkHours, zoneState, nextClockChange, clockChangeLabel, sharedWorkWindow } from "./clock.ts";
 
 test("normalizeClockPrefs dedupes and keeps hour24 default on", () => {
   const p = normalizeClockPrefs({
@@ -92,4 +92,16 @@ test("Card 165 Clock A: shared work hours overlap (or none)", () => {
   assert.equal(w.from.toISOString(), "2026-10-13T01:00:00.000Z"); // 09:00 Manila
   assert.equal(w.to.toISOString(), "2026-10-13T09:00:00.000Z"); // 18:00 Tokyo
   assert.equal(sharedWorkWindow(["Asia/Manila"], undefined, now), null);
+});
+
+test("showTopBar normalizes cleanly and clockGreeting covers day buckets", () => {
+  assert.equal(normalizeClockPrefs({ zones: [] }).showTopBar, undefined);
+  assert.equal(normalizeClockPrefs({ zones: [], showTopBar: true }).showTopBar, undefined);
+  assert.equal(normalizeClockPrefs({ zones: [], showTopBar: false }).showTopBar, false);
+  // UTC times checked directly in UTC
+  assert.equal(clockGreeting(new Date("2026-10-13T07:00:00Z"), "UTC"), "Good morning");
+  assert.equal(clockGreeting(new Date("2026-10-13T14:00:00Z"), "UTC"), "Good afternoon");
+  assert.equal(clockGreeting(new Date("2026-10-13T19:00:00Z"), "UTC"), "Good evening");
+  assert.equal(clockGreeting(new Date("2026-10-13T23:00:00Z"), "UTC"), "Good night");
+  assert.equal(clockGreeting(new Date("2026-10-13T02:00:00Z"), "UTC"), "Good night");
 });

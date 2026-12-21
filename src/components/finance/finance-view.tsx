@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { FloatBtn } from "@/components/floats/desk-chrome";
+import { FINANCE_PANE_EVENT, takeFinancePane, type FinancePaneKind } from "@/lib/state/widget-menu";
 import { useAtrium } from "@/lib/state/store";
 import { FinanceBooks } from "./finance-books";
 import { Chip } from "../ui/chip";
@@ -42,6 +43,17 @@ export function FinanceView() {
   useEffect(() => {
     if (boardFocus && marketsOn) setPane("markets");
   }, [boardFocus, marketsOn]);
+
+  useEffect(() => {
+    const pending = takeFinancePane();
+    if (pending) setPane(clampPane(pending, marketsOn, booksOn, home));
+    const onPane = (ev: Event) => {
+      const next = (ev as CustomEvent<FinancePaneKind>).detail || takeFinancePane();
+      if (next) setPane(clampPane(next, marketsOn, booksOn, home));
+    };
+    window.addEventListener(FINANCE_PANE_EVENT, onPane);
+    return () => window.removeEventListener(FINANCE_PANE_EVENT, onPane);
+  }, [marketsOn, booksOn, home]);
 
   return (
     <div>

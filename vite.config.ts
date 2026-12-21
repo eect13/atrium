@@ -25,9 +25,19 @@ async function handleLocalProxy(req: IncomingMessage, res: ServerResponse, next:
     return;
   }
   try {
+    let host = "";
+    try {
+      host = new URL(target).hostname.toLowerCase();
+    } catch {
+      host = "";
+    }
+    const isPoliteApiHost =
+      host === "en.wikipedia.org" || host === "en.wikiquote.org" || host === "api.met.no";
     const upstream = await fetch(target, {
       headers: {
-        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
+        "user-agent": isPoliteApiHost
+          ? "Atrium/1.4 (https://github.com/eect13/atrium)"
+          : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
         accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
       },
       signal: AbortSignal.timeout(12_000),

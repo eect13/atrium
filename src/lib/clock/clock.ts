@@ -9,6 +9,8 @@ export type ClockPrefs = {
   hour24: boolean;
   /** Working hours in each city's own local time (Card 161 Clock A). Whole hours, start < end. */
   workHours: WorkHours;
+  /** Show the live clock in the header top bar (defaults to true when omitted). */
+  showTopBar?: boolean;
 };
 
 export type WorkHours = { start: number; end: number };
@@ -94,6 +96,7 @@ export function normalizeClockPrefs(raw: unknown): ClockPrefs {
     zones,
     hour24: r.hour24 !== false,
     workHours: normalizeWorkHours(r.workHours),
+    ...(r.showTopBar === false ? { showTopBar: false } : {}),
   };
 }
 
@@ -212,6 +215,14 @@ export function reorderClockZones(p: ClockPrefs, fromId: string, toId: string): 
   return { ...p, zones };
 }
 
+
+export function clockGreeting(date: Date, tz: string): string {
+  const h = zoneHours(date, tz);
+  if (h >= 5 && h < 12) return "Good morning";
+  if (h >= 12 && h < 18) return "Good afternoon";
+  if (h >= 18 && h < 22) return "Good evening";
+  return "Good night";
+}
 
 /** Local wall-clock hours (fractional) in `tz` at `date`. */
 /** Card 204: wall-clock h/m/s in a zone, for the analog face. */

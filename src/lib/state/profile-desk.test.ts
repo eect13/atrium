@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resetBigStorageForTests, readBigItem } from "./big-storage.ts";
-import { collectProfileBackup, parseProfileBackup, restoreProfileBackup, wipeAtriumStorage, PERSIST_KEY, PROFILE_KIND } from "./profile-desk.ts";
+import { collectProfileBackup, formatBackupAge, parseProfileBackup, restoreProfileBackup, wipeAtriumStorage, PERSIST_KEY, PROFILE_KIND } from "./profile-desk.ts";
 
 function mem() {
   const bag = new Map<string, string>();
@@ -104,4 +104,18 @@ test("backup & restore round-trip overflowed >5 MB blobs cleanly when localStora
   const collected = collectProfileBackup();
   assert.equal(collected.storage[PERSIST_KEY], bigPayload);
   resetBigStorageForTests();
+});
+
+test("formatBackupAge covers never, just now, minutes, hours, days, and stale >14d", () => {
+  const now = Date.parse("2026-12-21T12:00:00.000Z");
+  assert.deepEqual(formatBackupAge(null, now), { label: "Never backed up on this device", stale: true });
+  assert.deepEqual(formatBackupAge("not-a-date", now), { label: "Never backed up on this device", stale: true });
+  assert.deepEqual(formatBackupAge("2026-12-21T11:59:30.000Z", now), { label: "Backed up just now", stale: false });
+  assert.deepEqual(formatBackupAge("2026-12-21T11:45:00.000Z", now), { label: "Last backed up 15m ago", stale: false });
+  assert.deepEqual(formatBackupAge("2026-12-21T07:00:00.000Z", now), { label: "Last backed up 5h ago", stale: false });
+  assert.deepEqual(formatBackupAge("2026-12-18T12:00:00.000Z", now), { label: "Last backed up 3d ago", stale: false });
+  assert.deepEqual(formatBackupAge("2026-12-01T12:00:00.000Z", now), {
+    label: "Last backed up 20d ago — consider saving a fresh copy",
+    stale: true,
+  });
 });

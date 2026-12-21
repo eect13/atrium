@@ -137,6 +137,26 @@ export function CalendarTiles() {
     [painted, selectedDay],
   );
   const next = opts.upNext && isSelectedToday ? upNext(dayAgenda, today, now) : null;
+  const tomorrow = useMemo(() => isoDate(addDays(manilaAt(today, 12), 1)), [today]);
+  const upcomingEvents = useMemo(() => {
+    if (!isSelectedToday || dayAgenda.length > 0) return [];
+    const from = addDays(manilaAt(today, 0), 1);
+    const to = addDays(manilaAt(today, 0), 15);
+    const seen = new Set<string>();
+    return expandEvents(stored, from, to)
+      .filter((e) => {
+        const key = isoDate(new Date(e.start));
+        return key > today;
+      })
+      .toSorted((a, b) => a.start.localeCompare(b.start))
+      .filter((e) => {
+        const dedupeKey = `${e.id}-${e.start}`;
+        if (seen.has(dedupeKey)) return false;
+        seen.add(dedupeKey);
+        return true;
+      })
+      .slice(0, 3);
+  }, [isSelectedToday, dayAgenda.length, stored, today]);
 
   /** Map day ISO → up to 3 distinct category dots (Fantastical / TickTick multi-dot rhythm). */
   const dotsByDay = useMemo(() => {
@@ -278,9 +298,58 @@ export function CalendarTiles() {
           </li>
         ) : null}
         {!dayAgenda.length ? (
-          <li className={cn("py-3 text-[13px] text-muted-foreground", opts.align !== "left" && "text-center")}>
-            {isSelectedToday ? "Nothing today" : "Nothing scheduled"}
-          </li>
+          isSelectedToday && upcomingEvents.length > 0 ? (
+            <li className="space-y-1 pt-1">
+              <div className={cn("flex items-center gap-2 px-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", opts.align !== "left" && "justify-center")}>
+                <span>{"Nothing today"}</span>
+                <span aria-hidden>·</span>
+                <span className="text-foreground/75">Coming up next</span>
+              </div>
+              <ul aria-label="Coming up next" className="space-y-0.5">
+                {upcomingEvents.map((e) => {
+                  const allDay = isAllDayEvent(e);
+                  const dayKey = isoDate(new Date(e.start));
+                  const dayLabel =
+                    dayKey === tomorrow
+                      ? "Tomorrow"
+                      : manilaAt(dayKey, 12).toLocaleDateString(z.locale, {
+                          weekday: "short",
+                          day: "numeric",
+                          timeZone: z.tz,
+                        });
+                  return (
+                    <li key={`${e.id}-${e.start}`}>
+                      <button
+                        type="button"
+                        data-no-drag
+                        className="group flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] leading-[1.4] transition-colors hover:bg-muted/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => open(dayKey, "day")}
+                      >
+                        <span
+                          aria-hidden
+                          className={cn("h-4 w-[3px] shrink-0 rounded-full", !showAccent && "bg-foreground/35")}
+                          style={showAccent ? { ...eventCatTagStyle(cats, e.cat, e.color), background: "var(--tag-bg)" } : undefined}
+                        />
+                        <span className="w-16 shrink-0 truncate font-mono text-[10px] tabular-nums text-muted-foreground">
+                          {dayLabel}
+                        </span>
+                        <span className="w-14 shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
+                          {allDay ? "ALL DAY" : fmtTime(e.start)}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-normal text-foreground group-hover:underline">
+                          {e.title}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ) : (
+            <li className={cn("py-3 text-[13px] text-muted-foreground", opts.align !== "left" && "text-center")}>
+              {isSelectedToday ? "Nothing today" : "Nothing scheduled"}
+            </li>
+          )
         ) : null}
       </ul>
     );
