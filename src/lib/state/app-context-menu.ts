@@ -15,6 +15,7 @@ export type AppContextInput = {
   notesLayout: "board" | "list";
   hour24: boolean;
   marketHome: "markets" | "books";
+  hiddenDashCount?: number;
   modules: Record<ModuleId, boolean>;
   openFloatKinds: WidgetKind[];
   hasAnyFloats: boolean;
@@ -29,6 +30,7 @@ export type AppContextInput = {
     openCalAccounts: () => void;
     toggleDashLocked: () => void;
     resetDash: () => void;
+    showAllDashCards?: () => void;
     toggleNotesLayout: () => void;
     toggleHour24: () => void;
     toggleMarketHome: () => void;
@@ -111,6 +113,9 @@ export function buildAppContextItems(ctx: AppContextInput): MenuItem[] {
   } else {
     switch (view) {
       case "dashboard":
+        if ((ctx.hiddenDashCount ?? 0) > 0 && actions.showAllDashCards) {
+          create.push({ label: "Show all widgets", onSelect: actions.showAllDashCards });
+        }
         viewRows.push(
           { label: "Arrange dashboard", checked: !ctx.dashLocked, onSelect: actions.toggleDashLocked },
           { label: "Refresh dashboard", onSelect: actions.refreshView },

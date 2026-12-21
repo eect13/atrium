@@ -44,7 +44,7 @@ import { isMobileApp, nativeWindows } from "@/lib/core/platform";
 import { isQuotaError, QUOTA_NOTE } from "@/lib/state/quota";
 import { QUOTE_CCY, STOCK_TAPES, WIDGET_LABEL, type Profile, type WidgetKind } from "@/lib/core/types";
 import { CCY_META, fmtTime } from "@/lib/core/format";
-import { DASH_LABEL, dashVisible, shiftDash, type DashCard } from "@/lib/state/dash";
+import { DASH_LABEL, dashVisible, normalizeDash, shiftDash, type DashCard } from "@/lib/state/dash";
 import { widgetOpts } from "@/lib/state/widget-prefs";
 import { useModHint } from "@/lib/core/keys";
 import { mapsPin, hasWeatherPin } from "@/lib/weather/weather";
@@ -658,6 +658,11 @@ export function OptionsView() {
   }
 
   function jump(id: string) {
+    const existing = document.getElementById(id);
+    if (existing) {
+      existing.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     setGroup("all");
     requestAnimationFrame(() => {
       document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -883,8 +888,8 @@ export function OptionsView() {
           <p className="text-sm text-muted-foreground">
             Unlock the dashboard lock to drag cards, or step them here. Reset restores the factory order and widths.
           </p>
-          {dashOrder.map((id, i) => {
-            const shown = dashVisible(dashOrder, modules, dashHidden).includes(id);
+          {normalizeDash(dashOrder).map((id, i, list) => {
+            const shown = dashVisible(list, modules, dashHidden).includes(id);
             return (
               <div key={id} className="flex items-center justify-between gap-2 border-b border-border py-1 last:border-0">
                 <p id={`opt-dash-${id}`} className="text-sm">{DASH_LABEL[id]}</p>
@@ -899,7 +904,7 @@ export function OptionsView() {
                     className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
                     aria-label={`Move ${DASH_LABEL[id]} up`}
                     disabled={i === 0}
-                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, -1))}
+                    onClick={() => setDashOrder(shiftDash(list, id as DashCard, -1))}
                   >
                     <ChevronUp className="size-4" />
                   </button>
@@ -907,8 +912,8 @@ export function OptionsView() {
                     type="button"
                     className="inline-flex size-11 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground disabled:opacity-30"
                     aria-label={`Move ${DASH_LABEL[id]} down`}
-                    disabled={i === dashOrder.length - 1}
-                    onClick={() => setDashOrder(shiftDash(dashOrder, id as DashCard, 1))}
+                    disabled={i === list.length - 1}
+                    onClick={() => setDashOrder(shiftDash(list, id as DashCard, 1))}
                   >
                     <ChevronDown className="size-4" />
                   </button>

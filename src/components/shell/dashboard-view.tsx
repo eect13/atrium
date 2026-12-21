@@ -78,7 +78,8 @@ export function DashboardView({
 
   // Registry (lib/dash.ts) decides which cards exist and which module hides them.
   const visible = dashVisible(dashOrder, modules, dashHidden);
-  const hiddenCount = DASH_CARDS.length - visible.length;
+  const hiddenCards = DASH_CARDS.filter((id) => !visible.includes(id));
+  const hiddenCount = hiddenCards.length;
 
   function body(id: DashCard): ReactNode {
     return BODY[id]();
@@ -176,10 +177,10 @@ export function DashboardView({
           icon={
             <span className="inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-[0.08em]">
               <Plus className="size-3" />
-              {hiddenCount > 0 ? `Widgets (${visible.length}/${DASH_CARDS.length})` : "Widgets"}
+              {hiddenCount > 0 ? `Add widget (${hiddenCount})` : "Widgets"}
             </span>
           }
-          triggerClassName="inline-flex h-7 w-auto items-center justify-center rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          triggerClassName="inline-flex !min-h-7 !min-w-0 h-7 w-auto items-center justify-center rounded-full px-2.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           menuClassName="w-52 z-50"
           items={pickerItems}
         />
@@ -212,6 +213,37 @@ export function DashboardView({
           </Tooltip>
         ) : null}
       </div>
+      {hiddenCount > 0 && visible.length > 0 ? (
+        <div
+          role="region"
+          aria-label="Hidden dashboard widgets"
+          className="mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-dashed border-border/80 bg-card/45 px-3 py-2"
+        >
+          <span className="mr-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+            Hidden widgets
+          </span>
+          {hiddenCards.map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => toggleDashCard(id)}
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-3 text-muted-foreground" aria-hidden />
+              {DASH_LABEL[id]}
+            </button>
+          ))}
+          {hiddenCount > 1 ? (
+            <button
+              type="button"
+              onClick={() => showAllDashCards()}
+              className="ml-auto font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground hover:text-foreground"
+            >
+              Show all
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {visible.length === 0 ? (
         <div className="widget-glass flex flex-col items-center justify-center gap-3 rounded-[18px] p-10 text-center">
           <p className="text-sm text-muted-foreground">All dashboard widgets are hidden.</p>

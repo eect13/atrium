@@ -118,3 +118,10 @@ test("nav item right-click offers Open, Float/Close float, and module toggle", (
   }
   assert.deepEqual(calls, ["mod:weather", "unfloat:weather"]);
 });
+
+test("dashboard right-click offers Show all widgets when widgets are hidden", () => {
+  const hiddenDash = labels(buildAppContextItems(makeCtx({ view: "dashboard", hiddenDashCount: 2, actions: { ...makeCtx().ctx.actions, showAllDashCards: () => {} } }).ctx));
+  assert.ok(hiddenDash.includes("Show all widgets"));
+  const allShown = labels(buildAppContextItems(makeCtx({ view: "dashboard", hiddenDashCount: 0, actions: { ...makeCtx().ctx.actions, showAllDashCards: () => {} } }).ctx));
+  assert.ok(!allShown.includes("Show all widgets"));
+});

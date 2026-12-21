@@ -77,6 +77,7 @@ import { parseWhen } from "@/lib/calendar/parse-when";
 import { NEWS_REFRESH_SIGNAL, refreshWidgetData } from "@/lib/state/widget-refresh";
 import { useAtrium } from "@/lib/state/store";
 import { buildAppContextItems } from "@/lib/state/app-context-menu";
+import { DASH_CARDS, dashVisible } from "@/lib/state/dash";
 import { requestFeedHook, requestOpenCalAccounts } from "@/lib/state/widget-menu";
 import { requestQuickAdd } from "@/lib/calendar/quick-add";
 import { saveProfileBackup } from "@/lib/state/profile-desk";
@@ -378,6 +379,9 @@ export function AtriumApp() {
     profile,
     theme,
     setTheme,
+    dashOrder,
+    dashHidden,
+    showAllDashCards,
     dashLocked,
     setDashLocked,
     resetDash,
@@ -412,6 +416,9 @@ export function AtriumApp() {
       profile: s.profile,
       theme: s.theme,
       setTheme: s.setTheme,
+      dashOrder: s.dashOrder,
+      dashHidden: s.dashHidden,
+      showAllDashCards: s.showAllDashCards,
       dashLocked: s.dashLocked,
       setDashLocked: s.setDashLocked,
       resetDash: s.resetDash,
@@ -750,6 +757,7 @@ export function AtriumApp() {
         notesLayout,
         hour24,
         marketHome: marketPrefs.home,
+        hiddenDashCount: DASH_CARDS.length - dashVisible(dashOrder, modules, dashHidden).length,
         modules,
         openFloatKinds: windows.map((w) => w.kind),
         hasAnyFloats: windows.length > 0 || notes.some((n) => n.pinned),
@@ -766,15 +774,16 @@ export function AtriumApp() {
             el?.select();
           },
           newNote: () => {
+            const topY = notes.filter((n) => !n.pinned).reduce((m, n) => Math.min(m, n.y), 0) - 10;
             addNote({
               id: uid(),
               text: "",
               color: NOTE_COLORS[0],
-              x: 40,
-              y: 40,
-              z: 99,
-              w: 208,
-              h: 176,
+              x: 0,
+              y: topY,
+              z: notes.reduce((m, n) => Math.max(m, n.z), 1) + 1,
+              w: 280,
+              h: 240,
               pinned: false,
             });
             if (!modules.notes) toggleModule("notes");
@@ -793,6 +802,10 @@ export function AtriumApp() {
           resetDash: () => {
             resetDash();
             toast("Dashboard layout reset");
+          },
+          showAllDashCards: () => {
+            showAllDashCards();
+            toast("All widgets shown");
           },
           toggleNotesLayout: () => setNotesLayout(notesLayout === "board" ? "list" : "board"),
           toggleHour24: () => updateClock((p) => ({ ...p, hour24: !p.hour24 })),
@@ -840,7 +853,10 @@ export function AtriumApp() {
       floats,
       theme,
       railCollapsed,
-      dashLocked,
+      dashOrder,
+    dashHidden,
+    showAllDashCards,
+    dashLocked,
       notesLayout,
       hour24,
       marketPrefs.home,
@@ -1118,7 +1134,7 @@ export function AtriumApp() {
               <FinanceView />
             </Suspense>
           )}
-          {view === "quotes" && modules.quotes && (
+          {view === "quotes" && modules.quotes !== false && (
             <Suspense fallback={<ViewFallback />}>
               <QuotesView />
             </Suspense>

@@ -87,8 +87,25 @@ export function NotesView() {
     return idx >= 0 ? (NOTE_COLOR_NAMES[idx] ?? "Paper") : "Custom";
   };
   const activeFilters = Boolean(q || colorFilter);
-  const previewRef = useRef(shown);
-  previewRef.current = shown;
+  let fullOrder = ordered.map((n) => n.id);
+  if (drag && drag.from !== drag.to) {
+    const nextIds = [...fullOrder];
+    const from = nextIds.indexOf(drag.from);
+    const to = nextIds.indexOf(drag.to);
+    if (from >= 0 && to >= 0) {
+      nextIds.splice(from, 1);
+      nextIds.splice(to, 0, drag.from);
+      fullOrder = nextIds;
+    }
+  }
+  const fullOrderRef = useRef(fullOrder);
+  fullOrderRef.current = fullOrder;
+
+  useEffect(() => {
+    if (colorFilter && !usedColors.includes(colorFilter)) {
+      setColorFilter(null);
+    }
+  }, [colorFilter, usedColors]);
 
   useEffect(() => {
     if (!paletteOpen) return;
@@ -113,6 +130,8 @@ export function NotesView() {
   function spawn(color: string) {
     setDefaultColor(color);
     setPaletteOpen(false);
+    setQuery("");
+    if (colorFilter && colorFilter !== color.toLowerCase()) setColorFilter(null);
     const y = ordered.reduce((m, n) => Math.min(m, n.y), 0) - 10;
     const id = uid();
     addNote({
@@ -136,9 +155,9 @@ export function NotesView() {
   }
 
   function finishDrag() {
-    const order = previewRef.current;
+    const order = fullOrderRef.current;
     setDrag(null);
-    reorderNotes(order.map((n) => n.id));
+    reorderNotes(order);
   }
 
   function shiftNote(id: string, dir: -1 | 1) {

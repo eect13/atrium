@@ -31,12 +31,16 @@ export function useSystemStats(pollMs = 2000) {
 
   useEffect(() => {
     const data = query.data;
-    if (!data || query.dataUpdatedAt === lastUpdatedAt) return;
-    lastUpdatedAt = query.dataUpdatedAt;
-    sharedCpuHistory = pushSample(sharedCpuHistory, data.cpuPct, 30);
-    sharedMemHistory = pushSample(sharedMemHistory, data.memPct, 30);
-    if (data.gpu != null) {
-      sharedGpuHistory = pushSample(sharedGpuHistory, data.gpu.utilPct, 30);
+    if (!data) return;
+    if (query.dataUpdatedAt !== lastUpdatedAt) {
+      lastUpdatedAt = query.dataUpdatedAt;
+      if (data.cpuAvailable) {
+        sharedCpuHistory = pushSample(sharedCpuHistory, data.cpuPct, 30);
+      }
+      sharedMemHistory = pushSample(sharedMemHistory, data.memPct, 30);
+      if (data.gpu?.utilAvailable) {
+        sharedGpuHistory = pushSample(sharedGpuHistory, data.gpu.utilPct, 30);
+      }
     }
     setHistory({ cpu: sharedCpuHistory, mem: sharedMemHistory, gpu: sharedGpuHistory });
   }, [query.data, query.dataUpdatedAt]);

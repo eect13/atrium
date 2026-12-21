@@ -719,18 +719,31 @@ mod win_sysmon {
                 return Vec::new();
             }
             let item_sz = std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
-            let cap = (buf_size as usize).div_ceil(item_sz).max(1);
-            let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = vec![std::mem::zeroed(); cap];
-            buf_size = (cap * item_sz) as u32;
-            count = 0;
-            let rc = PdhGetFormattedCounterArrayW(
-                counter,
-                PDH_FMT_DOUBLE,
-                &mut buf_size,
-                &mut count,
-                buf.as_mut_ptr(),
-            );
-            if rc != ERROR_SUCCESS {
+            let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> = Vec::new();
+            let mut ok = false;
+            for _ in 0..2 {
+                let base_items = (buf_size as usize).div_ceil(item_sz).max(1);
+                let pad = (base_items / 4).max(8);
+                let cap = base_items.saturating_add(pad);
+                buf = vec![std::mem::zeroed(); cap];
+                buf_size = (cap * item_sz) as u32;
+                count = 0;
+                let rc = PdhGetFormattedCounterArrayW(
+                    counter,
+                    PDH_FMT_DOUBLE,
+                    &mut buf_size,
+                    &mut count,
+                    buf.as_mut_ptr(),
+                );
+                if rc == ERROR_SUCCESS {
+                    ok = true;
+                    break;
+                }
+                if rc != PDH_MORE_DATA || buf_size == 0 {
+                    break;
+                }
+            }
+            if !ok {
                 return Vec::new();
             }
             let mut out = Vec::with_capacity(count as usize);

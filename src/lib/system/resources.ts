@@ -162,9 +162,10 @@ function detectWebGlGpu(): { name: string; vendor: string | null } | null {
   if (webglGpuChecked) return webglGpuCache;
   webglGpuChecked = true;
   if (typeof document === "undefined") return null;
+  let gl: WebGLRenderingContext | null = null;
   try {
     const canvas = document.createElement("canvas");
-    const gl = (canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl")) as WebGLRenderingContext | null;
+    gl = (canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl")) as WebGLRenderingContext | null;
     if (!gl) return null;
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     const raw = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) ?? "") : String(gl.getParameter(gl.RENDERER) ?? "");
@@ -172,6 +173,12 @@ function detectWebGlGpu(): { name: string; vendor: string | null } | null {
     webglGpuCache = cleaned.name && cleaned.name !== "WebKit WebGL" ? cleaned : null;
   } catch {
     webglGpuCache = null;
+  } finally {
+    try {
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      /* ignore */
+    }
   }
   return webglGpuCache;
 }
