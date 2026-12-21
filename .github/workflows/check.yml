@@ -18,7 +18,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: TAURI_ENV_PLATFORM=windows npm run build
+      - run: npm run build
+        env:
+          TAURI_ENV_PLATFORM: windows
 
   rust:
     runs-on: windows-latest
@@ -30,6 +32,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: TAURI_ENV_PLATFORM=windows npm run build
+      - run: npm run build
+        env:
+          TAURI_ENV_PLATFORM: windows
       - run: cargo test
         working-directory: src-tauri

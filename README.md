@@ -12,6 +12,7 @@ Local-first personal command center for **Windows Desktop** (Tauri 2) and **Andr
 ![Calendar](docs/shots/calendar.png)
 ![Weather](docs/shots/weather.png)
 ![Notes](docs/shots/notes.png)
+![Feed](docs/shots/feed.png)
 ![Books](docs/shots/books.png)
 
 ## Features
