@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAtrium } from "@/lib/state/store";
 import { nativeWindows } from "@/lib/core/platform";
 import { useFloatsAllowed } from "@/lib/core/use-platform";
-import { LOOK_DEFAULTS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap, type NewsWidgetMode, type SystemWidgetMode } from "@/lib/state/widget-prefs";
+import { LOOK_DEFAULTS, SYSTEM_POLL_OPTIONS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap, type NewsWidgetMode, type SystemPollMs, type SystemWidgetMode } from "@/lib/state/widget-prefs";
 import { UNLOCK_SHORTCUT, unlockAllNow, unlockShortcutOk } from "@/lib/desktop/desk-unlock";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/core/utils";
@@ -178,15 +178,11 @@ export function SystemWidgetOptionsCard() {
           />
         </Row>
         <Row title="Refresh interval" hint="Shared live polling cadence across Dashboard, System tab, and floats.">
-          <Segmented<"1000" | "2000" | "5000">
+          <Segmented<`${SystemPollMs}`>
             label="System refresh interval"
-            value={String(sysOpts.pollMs) as "1000" | "2000" | "5000"}
-            options={[
-              { v: "1000", label: "1s" },
-              { v: "2000", label: "2s" },
-              { v: "5000", label: "5s" },
-            ]}
-            onChange={(v) => setOpt("system", "pollMs", Number(v) as 1000 | 2000 | 5000)}
+            value={String(sysOpts.pollMs) as `${SystemPollMs}`}
+            options={SYSTEM_POLL_OPTIONS.map((o) => ({ v: String(o.ms) as `${SystemPollMs}`, label: o.label }))}
+            onChange={(v) => setOpt("system", "pollMs", Number(v) as SystemPollMs)}
           />
         </Row>
         <OptionsSwitchRow title="Live sparklines" hint="Show rolling load graphs inside the Overview mode.">
@@ -198,8 +194,8 @@ export function SystemWidgetOptionsCard() {
         <OptionsSwitchRow title="Show disk" hint="Include primary drive or Android internal storage.">
           <Switch aria-label="System widget: Show disk" checked={sysOpts.showDisk} onCheckedChange={(v) => setOpt("system", "showDisk", v)} />
         </OptionsSwitchRow>
-        <OptionsSwitchRow title="Uptime & battery" hint="Show footer uptime, network throughput, cores, and battery.">
-          <Switch aria-label="System widget: Uptime and battery" checked={sysOpts.showUptime} onCheckedChange={(v) => setOpt("system", "showUptime", v)} />
+        <OptionsSwitchRow title="Network & battery" hint="Show footer network throughput, cores, and battery.">
+          <Switch aria-label="System widget: Network and battery" checked={sysOpts.showUptime} onCheckedChange={(v) => setOpt("system", "showUptime", v)} />
         </OptionsSwitchRow>
       </CardContent>
     </Card>

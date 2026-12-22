@@ -38,7 +38,7 @@ import { type SpanSegment } from "@/lib/calendar/span-layout";
 import { onExternalAnchorClick } from "@/lib/core/http";
 import { formatBytes, liquidEffect, sumToHome, toHomeCcy } from "@/lib/finance/books";
 import { useSystemStats } from "@/components/system/use-system-stats";
-import { formatRate, formatTemp, formatUptime, loadTone, type LoadTone } from "@/lib/system/resources";
+import { formatRate, formatTemp, loadTone, type LoadTone } from "@/lib/system/resources";
 import { fetchWatchHeadlines, type RelatedStory } from "@/lib/finance/research";
 import { displayLast } from "@/lib/finance/market-board";
 import { sessionSpark, tapeSpark } from "@/lib/finance/sparks";
@@ -1789,7 +1789,7 @@ export function SystemBody() {
   const dashPrefs = useAtrium((s) => s.dashPrefs);
   const opts = widgetOpts(dashPrefs, "system");
   const mode = opts.mode ?? "overview";
-  const { data: stats, isPending, cpuHistory, memHistory, gpuHistory } = useSystemStats(2000);
+  const { data: stats, isPending, cpuHistory, memHistory, gpuHistory } = useSystemStats();
   const centered = opts.align === "center";
 
   if (isPending && !stats) {
@@ -1834,15 +1834,20 @@ export function SystemBody() {
       )}
     >
       <span className="truncate">
-        Up {formatUptime(stats.uptimeSecs)}
-        {hasNet ? ` · ↓ ${formatRate(stats.netRxBps!)} · ↑ ${formatRate(stats.netTxBps!)}` : ""}
+        {hasNet
+          ? `↓ ${formatRate(stats.netRxBps!)} · ↑ ${formatRate(stats.netTxBps!)}`
+          : `${stats.cpuCores} ${stats.cpuCores === 1 ? "core" : "cores"}`}
       </span>
       <span className="shrink-0">
-        {stats.cpuCores}c
-        {stats.batteryPct != null
-          ? ` · ${stats.batteryPct}%${stats.batteryCharging ? "⚡" : ""}${stats.batteryTempC != null ? ` ${formatTemp(stats.batteryTempC)}` : ""}`
-          : ""}
-        {!stats.native ? " · Web" : ""}
+        {[
+          hasNet ? `${stats.cpuCores}c` : "",
+          stats.batteryPct != null
+            ? `${stats.batteryPct}%${stats.batteryCharging ? "⚡" : ""}${stats.batteryTempC != null ? ` ${formatTemp(stats.batteryTempC)}` : ""}`
+            : "",
+          !stats.native ? "Web" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </span>
     </div>
   ) : null;

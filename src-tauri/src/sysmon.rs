@@ -13,6 +13,13 @@ pub fn is_sample_fresh(elapsed_ms: u128, max_ms: u128) -> bool {
     elapsed_ms < max_ms
 }
 
+pub fn effective_coalesce_ms(min_interval_ms: Option<u64>) -> u128 {
+    match min_interval_ms {
+        Some(ms) if ms >= 1000 => ((ms as u128) * 85) / 100,
+        _ => SAMPLE_COALESCE_MS,
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskStat {
@@ -1765,13 +1772,15 @@ pub async fn system_stats(
     app: tauri::AppHandle,
     force: Option<bool>,
     include_processes: Option<bool>,
+    min_interval_ms: Option<u64>,
 ) -> Result<SystemStats, String> {
     let want_procs = include_processes.unwrap_or(false);
+    let coalesce_ms = effective_coalesce_ms(min_interval_ms);
     if force != Some(true) {
         if let Ok(guard) = LAST_SAMPLE.lock() {
             if let Some((at, stats)) = guard.as_ref() {
                 let has_procs_if_needed = !want_procs || !stats.top_processes.is_empty();
-                if has_procs_if_needed && is_sample_fresh(at.elapsed().as_millis(), SAMPLE_COALESCE_MS) {
+                if has_procs_if_needed && is_sample_fresh(at.elapsed().as_millis(), coalesce_ms) {
                     return Ok(stats.clone());
                 }
             }
@@ -1935,6 +1944,15 @@ mod tests {
         assert!(is_sample_fresh(SAMPLE_COALESCE_MS - 1, SAMPLE_COALESCE_MS));
         assert!(!is_sample_fresh(SAMPLE_COALESCE_MS, SAMPLE_COALESCE_MS));
         assert!(!is_sample_fresh(SAMPLE_COALESCE_MS + 250, SAMPLE_COALESCE_MS));
+    }
+
+    #[test]
+    fn effective_coalesce_ms_scales_with_interval() {
+        assert_eq!(effective_coalesce_ms(None), SAMPLE_COALESCE_MS);
+        assert_eq!(effective_coalesce_ms(Some(1000)), 850);
+        assert_eq!(effective_coalesce_ms(Some(2000)), 1700);
+        assert_eq!(effective_coalesce_ms(Some(5000)), 4250);
+        assert_eq!(effective_coalesce_ms(Some(10000)), 8500);
     }
 
     #[cfg(windows)]

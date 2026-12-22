@@ -314,12 +314,33 @@ export function enrichSystemStats(raw: SystemStats): SystemStats {
   return { ...raw, gpu: list[0] ?? null, gpus: list };
 }
 
-export async function fetchSystemStats(opts?: { force?: boolean; includeProcesses?: boolean } | boolean): Promise<SystemStats> {
+/** Preserves the cached top-process list when a lightweight widget sample omits it. */
+export function mergeSystemStats(prev: SystemStats | undefined, next: SystemStats): SystemStats {
+  if (next.topProcesses.length === 0 && prev && prev.topProcesses.length > 0) {
+    return { ...next, topProcesses: prev.topProcesses };
+  }
+  return next;
+}
+
+/** Skips a poll tick when a fresh broadcast already landed within 85% of the active interval. */
+export function shouldSkipSystemPoll(
+  nowMs: number,
+  lastSampleMs: number,
+  pollMs: number,
+  needsProcs: boolean,
+): boolean {
+  return !needsProcs && lastSampleMs > 0 && nowMs - lastSampleMs < Math.floor(pollMs * 0.85);
+}
+
+export async function fetchSystemStats(
+  opts?: { force?: boolean; includeProcesses?: boolean; minIntervalMs?: number } | boolean,
+): Promise<SystemStats> {
   const force = typeof opts === "boolean" ? opts : Boolean(opts?.force);
   const includeProcesses = typeof opts === "object" ? Boolean(opts?.includeProcesses) : false;
+  const minIntervalMs = typeof opts === "object" ? opts?.minIntervalMs : undefined;
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
-    const raw = await invoke<SystemStats>("system_stats", { force, includeProcesses });
+    const raw = await invoke<SystemStats>("system_stats", { force, includeProcesses, minIntervalMs });
     return enrichSystemStats(raw);
   }
   return await readBrowserStats();

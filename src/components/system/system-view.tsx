@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Activity,
   ArrowDownUp,
@@ -18,17 +19,11 @@ import { useSystemStats } from "@/components/system/use-system-stats";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/finance/books";
-import { formatFreq, formatRate, formatTemp, formatUptime, loadTone, type LoadTone } from "@/lib/system/resources";
+import { formatFreq, formatRate, formatTemp, loadTone, type LoadTone } from "@/lib/system/resources";
 import { requestOptionsSection } from "@/lib/state/widget-menu";
 import { useAtrium } from "@/lib/state/store";
-import { widgetOpts } from "@/lib/state/widget-prefs";
+import { SYSTEM_POLL_OPTIONS, widgetOpts } from "@/lib/state/widget-prefs";
 import { cn } from "@/lib/core/utils";
-
-const POLL_OPTIONS = [
-  { ms: 1000, label: "1s" },
-  { ms: 2000, label: "2s" },
-  { ms: 5000, label: "5s" },
-] as const;
 
 function barTone(tone: LoadTone) {
   if (tone === "high") return "bg-destructive";
@@ -62,7 +57,8 @@ function platformLabel(platform: string, native: boolean) {
 export function SystemView() {
   const pollMs = useAtrium((s) => widgetOpts(s.dashPrefs, "system").pollMs);
   const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
-  const { data: stats, isPending, isFetching, refreshNow, cpuHistory, memHistory, gpuHistory } = useSystemStats(pollMs, { includeProcesses: true });
+  const { data: stats, isPending, refreshNow, cpuHistory, memHistory, gpuHistory } = useSystemStats(pollMs, { includeProcesses: true });
+  const [manualRefreshing, setManualRefreshing] = useState(false);
 
   const cpuTone = loadTone(stats?.cpuPct ?? 0);
   const gpuTone = loadTone(stats?.gpu?.utilPct ?? 0);
@@ -78,13 +74,13 @@ export function SystemView() {
           </h2>
           <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
             {stats
-              ? `${platformLabel(stats.platform, stats.native)} · ${stats.cpuCores} logical ${stats.cpuCores === 1 ? "core" : "cores"} · Up ${formatUptime(stats.uptimeSecs)}`
+              ? `${platformLabel(stats.platform, stats.native)} · ${stats.cpuCores} logical ${stats.cpuCores === 1 ? "core" : "cores"}`
               : "Reading live system resources…"}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="radiogroup" aria-label="Refresh interval" className="inline-flex rounded-full bg-muted p-0.5">
-            {POLL_OPTIONS.map((o) => (
+            {SYSTEM_POLL_OPTIONS.map((o) => (
               <button
                 key={o.ms}
                 type="button"
@@ -104,10 +100,14 @@ export function SystemView() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => void refreshNow()}
+            disabled={manualRefreshing}
+            onClick={() => {
+              setManualRefreshing(true);
+              void refreshNow().finally(() => setManualRefreshing(false));
+            }}
             aria-label="Refresh system stats"
           >
-            <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} aria-hidden />
+            <RefreshCw className={cn("size-3.5", manualRefreshing && "animate-spin")} aria-hidden />
             Refresh
           </Button>
           <FloatBtn kind="system" />
@@ -348,10 +348,6 @@ export function SystemView() {
 
           <section className="widget-glass flex flex-wrap items-center justify-between gap-4 rounded-[18px] p-5">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Uptime</p>
-                <p className="mt-0.5 font-mono text-sm font-medium tabular-nums">{formatUptime(stats.uptimeSecs)}</p>
-              </div>
               {stats.netRxBps != null && stats.netTxBps != null ? (
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Network</p>

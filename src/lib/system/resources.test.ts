@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanGpuRenderer, formatFreq, formatRate, formatTemp, formatUptime, loadTone, pushSample } from "./resources.ts";
+import { cleanGpuRenderer, formatFreq, formatRate, formatTemp, formatUptime, loadTone, mergeSystemStats, pushSample, shouldSkipSystemPoll, type SystemStats } from "./resources.ts";
 
 test("formatUptime renders human-friendly uptime labels", () => {
   assert.equal(formatUptime(0), "<1m");
@@ -66,4 +66,58 @@ test("cleanGpuRenderer normalizes ANGLE strings across vendors", () => {
     name: "Mali-G715",
     vendor: "ARM",
   });
+});
+
+test("mergeSystemStats preserves topProcesses when lightweight sample omits them", () => {
+  const base = {
+    native: true,
+    platform: "windows",
+    cpuAvailable: true,
+    cpuPct: 12,
+    cpuCores: 8,
+    cpuName: null,
+    cpuFreqMhz: null,
+    memUsedBytes: 100,
+    memTotalBytes: 200,
+    memPct: 50,
+    commitUsedBytes: 0,
+    commitTotalBytes: 0,
+    diskLabel: "C:",
+    diskUsedBytes: 0,
+    diskTotalBytes: 0,
+    diskPct: 0,
+    disks: [],
+    diskReadBps: null,
+    diskWriteBps: null,
+    gpu: null,
+    gpus: [],
+    uptimeSecs: 10,
+    batteryPct: null,
+    batteryCharging: null,
+    batteryTempC: null,
+    thermalStatus: null,
+    netRxBps: null,
+    netTxBps: null,
+    processCount: null,
+    threadCount: null,
+    handleCount: null,
+    topProcesses: [{ name: "chrome.exe", count: 2, memBytes: 1024 }],
+  } satisfies SystemStats;
+
+  const light = { ...base, cpuPct: 24, topProcesses: [] };
+  const merged = mergeSystemStats(base, light);
+  assert.equal(merged.cpuPct, 24);
+  assert.deepEqual(merged.topProcesses, base.topProcesses);
+
+  const fresh = { ...base, topProcesses: [{ name: "code.exe", count: 1, memBytes: 2048 }] };
+  assert.deepEqual(mergeSystemStats(base, fresh).topProcesses, fresh.topProcesses);
+  assert.deepEqual(mergeSystemStats(undefined, light).topProcesses, []);
+});
+
+test("shouldSkipSystemPoll honors 85% interval guard and needsProcs override", () => {
+  assert.equal(shouldSkipSystemPoll(1000, 0, 2000, false), false);
+  assert.equal(shouldSkipSystemPoll(2000, 1000, 2000, false), true);
+  assert.equal(shouldSkipSystemPoll(2699, 1000, 2000, false), true);
+  assert.equal(shouldSkipSystemPoll(2700, 1000, 2000, false), false);
+  assert.equal(shouldSkipSystemPoll(2000, 1000, 2000, true), false);
 });

@@ -10,6 +10,13 @@ export type NewsWidgetMode = "latest" | "topics" | "saved" | "digest";
 export const NEWS_WIDGET_MODES = ["latest", "topics", "saved", "digest"] as const;
 export type SystemWidgetMode = "overview" | "gauges" | "compact";
 export const SYSTEM_WIDGET_MODES = ["overview", "gauges", "compact"] as const;
+export type SystemPollMs = 1000 | 2000 | 5000 | 10000;
+export const SYSTEM_POLL_OPTIONS: readonly { ms: SystemPollMs; label: string }[] = [
+  { ms: 1000, label: "1s" },
+  { ms: 2000, label: "2s" },
+  { ms: 5000, label: "5s" },
+  { ms: 10000, label: "10s" },
+];
 export type WidgetAlign = "auto" | "left" | "center";
 export const WIDGET_ALIGNS = ["auto", "left", "center"] as const;
 
@@ -20,7 +27,7 @@ export type WeatherWidgetOpts = { hourly: boolean; forecast: boolean; details: b
 export type NotesWidgetOpts = { snippets: boolean; align: WidgetAlign };
 export type QuoteWidgetOpts = { attribution: boolean; align: WidgetAlign };
 export type NewsWidgetOpts = { mode: NewsWidgetMode; categories: boolean; compact: boolean; showActions: boolean; align: WidgetAlign };
-export type SystemWidgetOpts = { mode: SystemWidgetMode; showSparks: boolean; showGpu: boolean; showDisk: boolean; showUptime: boolean; pollMs: 1000 | 2000 | 5000; align: WidgetAlign };
+export type SystemWidgetOpts = { mode: SystemWidgetMode; showSparks: boolean; showGpu: boolean; showDisk: boolean; showUptime: boolean; pollMs: SystemPollMs; align: WidgetAlign };
 
 export type WidgetOpts = {
   clock: ClockWidgetOpts;
@@ -111,7 +118,7 @@ export const WIDGET_OPTION_ROWS: { [K in keyof WidgetOpts]: { key: keyof WidgetO
     { key: "showSparks", label: "Live sparklines" },
     { key: "showGpu", label: "Show GPU" },
     { key: "showDisk", label: "Show disk" },
-    { key: "showUptime", label: "Uptime & battery" },
+    { key: "showUptime", label: "Network & battery" },
   ],
 };
 
@@ -141,7 +148,7 @@ export function normalizeDashPrefs(raw: unknown): DashPrefs {
       else if (id === "finance" && k === "mode" && (v === "overview" || v === "both" || v === "news")) out[k] = v;
       else if (id === "news" && k === "mode" && (v === "latest" || v === "topics" || v === "saved" || v === "digest")) out[k] = v;
       else if (id === "system" && k === "mode" && (v === "overview" || v === "gauges" || v === "compact")) out[k] = v;
-      else if (id === "system" && k === "pollMs" && (v === 1000 || v === 2000 || v === 5000)) out[k] = v;
+      else if (id === "system" && k === "pollMs" && (v === 1000 || v === 2000 || v === 5000 || v === 10000)) out[k] = v;
     }
     if (Object.keys(out).length) (widgets as Record<string, unknown>)[id] = out;
   }

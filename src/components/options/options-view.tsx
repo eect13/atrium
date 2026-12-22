@@ -67,7 +67,7 @@ const OPTIONAL = [
   { id: "finance" as const, label: "Finance", blurb: "Watcher, tape, cash books, backup." },
   { id: "quotes" as const, label: "Quotes", blurb: "Daily lines from public feeds. Random shuffles the live set." },
   { id: "news" as const, label: "Feed", blurb: "Your interests, daily digest, summary, stories, and Topics." },
-  { id: "system" as const, label: "System", blurb: "Live CPU, GPU, memory, disk, network, uptime, and battery monitor." },
+  { id: "system" as const, label: "System", blurb: "Live CPU, GPU, memory, disk, network, and battery monitor." },
 ];
 
 type OptionsCategory = "general" | "workspace" | "calendar" | "productivity" | "data" | "shortcuts";
