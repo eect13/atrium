@@ -120,12 +120,20 @@ export default defineConfig({
       input: join(projectRoot, "index.html"),
       output: {
         manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("@tanstack") || id.includes("react-query")) return "tanstack";
-          if (id.includes("lucide-react")) return "icons";
-          if (id.includes("zustand")) return "state";
-          if (id.includes("radix-ui") || id.includes("@floating-ui")) return "radix";
-          return "vendor";
+          if (id.includes("node_modules")) {
+            if (id.includes("@tanstack") || id.includes("react-query")) return "tanstack";
+            if (id.includes("lucide-react")) return "icons";
+            if (id.includes("zustand")) return "state";
+            if (id.includes("radix-ui") || id.includes("@floating-ui")) return "radix";
+            return "vendor";
+          }
+          const norm = id.replace(/\\/g, "/");
+          if (norm.includes("/src/lib/state/store.ts") || norm.includes("/src/lib/state/dash.ts") || norm.includes("/src/lib/state/widget-prefs.ts") || norm.includes("/src/lib/state/realm-")) {
+            return "app-store";
+          }
+          if (norm.includes("/src/lib/feed/feeds.ts") || norm.includes("/src/lib/core/types.ts") || norm.includes("/src/lib/core/region.ts")) {
+            return "catalogs";
+          }
         },
       },
     },

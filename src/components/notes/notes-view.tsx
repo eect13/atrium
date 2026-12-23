@@ -767,12 +767,15 @@ function BoardNote({
           onDelete={onDelete}
         />
       </header>
-      <div className="relative min-h-0 flex-1 overflow-auto">
+      <div className={cn("relative min-h-0 flex-1", drawing ? "overflow-hidden" : "overflow-auto")}>
         <NoteInk
           strokes={note.ink ?? []}
           color={ink}
           active={drawing}
-          onChange={(inkStrokes) => onUpdate({ ink: inkStrokes })}
+          onChange={(inkStrokes) => {
+            boardRedo.forget(note.id);
+            onUpdate({ ink: inkStrokes });
+          }}
           onDone={onDoneDraw}
         />
         <NotePhotos

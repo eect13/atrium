@@ -113,6 +113,15 @@ pub fn calc_cpu_pct(prev: (u64, u64, u64), curr: (u64, u64, u64)) -> f64 {
     calc_pct(busy, total)
 }
 
+/// Prefers PDH `% Processor Utility` (matching Windows Task Manager) when available,
+/// falling back to `GetSystemTimes` delta. Clamps to 0–100 and rounds to 0.1%.
+pub fn select_cpu_pct(pdh_util_pct: Option<f64>, fallback_times_pct: f64) -> f64 {
+    match pdh_util_pct {
+        Some(v) if v.is_finite() && v >= 0.0 => (v.clamp(0.0, 100.0) * 10.0).round() / 10.0,
+        _ => fallback_times_pct,
+    }
+}
+
 pub fn calc_rate_bps(prev_bytes: u64, curr_bytes: u64, elapsed_ms: u64) -> u64 {
     if elapsed_ms == 0 {
         return 0;
@@ -689,6 +698,7 @@ mod win_sysmon {
         disk_read: isize,
         disk_write: isize,
         cpu_perf: isize,
+        cpu_util: isize,
         gpu_eng: isize,
         gpu_mem: isize,
         gpu_shared_mem: isize,
@@ -799,6 +809,7 @@ mod win_sysmon {
                 disk_read: pdh_add(query, r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"),
                 disk_write: pdh_add(query, r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
                 cpu_perf: pdh_add(query, r"\Processor Information(_Total)\% Processor Performance"),
+                cpu_util: pdh_add(query, r"\Processor Information(_Total)\% Processor Utility"),
                 gpu_eng: pdh_add(query, r"\GPU Engine(*)\Utilization Percentage"),
                 gpu_mem: pdh_add(query, r"\GPU Adapter Memory(*)\Dedicated Usage"),
                 gpu_shared_mem: pdh_add(query, r"\GPU Adapter Memory(*)\Shared Usage"),
@@ -812,6 +823,7 @@ mod win_sysmon {
         disk_read_bps: Option<u64>,
         disk_write_bps: Option<u64>,
         cpu_perf_pct: Option<f64>,
+        cpu_util_pct: Option<f64>,
         gpu_util_global: Option<f64>,
         gpu_util_by_luid: HashMap<String, f64>,
         gpu_ded_by_luid: HashMap<String, u64>,
@@ -824,6 +836,7 @@ mod win_sysmon {
             disk_read_bps: None,
             disk_write_bps: None,
             cpu_perf_pct: None,
+            cpu_util_pct: None,
             gpu_util_global: None,
             gpu_util_by_luid: HashMap::new(),
             gpu_ded_by_luid: HashMap::new(),
@@ -843,6 +856,7 @@ mod win_sysmon {
         let disk_read_bps = pdh_read_double(q.disk_read).map(|v| v.round() as u64);
         let disk_write_bps = pdh_read_double(q.disk_write).map(|v| v.round() as u64);
         let cpu_perf_pct = pdh_read_double(q.cpu_perf);
+        let cpu_util_pct = pdh_read_double(q.cpu_util);
         let (gpu_util_global, gpu_util_by_luid, gpu_ded_by_luid, gpu_shared_by_luid, gpu_ded_max) =
             if need_gpu_pdh {
                 let eng_rows = pdh_read_array(q.gpu_eng);
@@ -868,6 +882,7 @@ mod win_sysmon {
             disk_read_bps,
             disk_write_bps,
             cpu_perf_pct,
+            cpu_util_pct,
             gpu_util_global,
             gpu_util_by_luid,
             gpu_ded_by_luid,
@@ -897,6 +912,12 @@ mod win_sysmon {
                     let mut g = nvml_gpus.remove(i);
                     g.shared_used_bytes = shared_used;
                     g.shared_total_bytes = ad.shared_total;
+                    if let Some(&ded_used) = pdh.gpu_ded_by_luid.get(&ad.luid_tag) {
+                        if ded_used > 0 && (g.vram_total_bytes == 0 || ded_used <= g.vram_total_bytes) {
+                            g.vram_used_bytes = ded_used;
+                            g.vram_pct = calc_pct(ded_used, g.vram_total_bytes);
+                        }
+                    }
                     if !g.util_available {
                         if let Some(&u) = pdh.gpu_util_by_luid.get(&ad.luid_tag) {
                             g.util_available = true;
@@ -1084,13 +1105,15 @@ mod win_sysmon {
 
     pub fn collect(include_processes: bool) -> SystemStats {
         ensure_pdh_init();
-        let cpu_pct = sample_cpu_pct();
+        let raw_cpu_pct = sample_cpu_pct();
         let (cpu_name, base_mhz) = read_cpu_info();
 
         let adapters = enumerate_dxgi_adapters();
         let nvml_gpus = sample_nvml_gpus();
         let has_non_nvml = adapters.len() > nvml_gpus.len() || adapters.is_empty() && nvml_gpus.is_empty();
         let pdh = sample_pdh(has_non_nvml || !adapters.is_empty());
+
+        let cpu_pct = select_cpu_pct(pdh.cpu_util_pct, raw_cpu_pct);
 
         let cpu_freq_mhz = match (base_mhz, pdh.cpu_perf_pct) {
             (Some(base), Some(perf)) if perf > 1.0 => Some(((base as f64) * (perf / 100.0)).round() as u32),
@@ -1221,7 +1244,7 @@ mod win_sysmon {
                     continue;
                 }
                 let flags = row.InterfaceAndOperStatusFlags._bitfield;
-                if (flags & 0x01) != 0 {
+                if (flags & 0x01) != 0 && (flags & 0x02) == 0 {
                     hw_matched = true;
                     hw_in = hw_in.saturating_add(row.InOctets);
                     hw_out = hw_out.saturating_add(row.OutOctets);
@@ -1944,6 +1967,15 @@ mod tests {
         assert!(is_sample_fresh(SAMPLE_COALESCE_MS - 1, SAMPLE_COALESCE_MS));
         assert!(!is_sample_fresh(SAMPLE_COALESCE_MS, SAMPLE_COALESCE_MS));
         assert!(!is_sample_fresh(SAMPLE_COALESCE_MS + 250, SAMPLE_COALESCE_MS));
+    }
+
+    #[test]
+    fn select_cpu_pct_prefers_pdh_utility_and_clamps() {
+        assert_eq!(select_cpu_pct(Some(112.4), 50.0), 100.0);
+        assert_eq!(select_cpu_pct(Some(42.36), 50.0), 42.4);
+        assert_eq!(select_cpu_pct(Some(-1.0), 50.0), 50.0);
+        assert_eq!(select_cpu_pct(Some(f64::NAN), 50.0), 50.0);
+        assert_eq!(select_cpu_pct(None, 31.2), 31.2);
     }
 
     #[test]

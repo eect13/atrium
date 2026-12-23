@@ -1,11 +1,26 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/core/utils";
 import type { NoteStroke } from "@/lib/core/types";
 
-const MAX_STROKES = 80;
-const MAX_PTS = 240;
+const MAX_STROKES = 120;
+const MAX_PTS = 400;
+const MIN_PT_DIST = 0.4;
+
+const PEN_SIZES = [
+  { id: "fine", label: "Fine pen", w: 1.4, dot: "size-1.5" },
+  { id: "med", label: "Medium pen", w: 2.4, dot: "size-2.5" },
+  { id: "bold", label: "Bold pen", w: 4.0, dot: "size-3.5" },
+] as const;
+
+const INK_SWATCHES = [
+  { id: "auto", label: "Auto ink", color: "currentColor" },
+  { id: "red", label: "Crimson ink", color: "#dc2626" },
+  { id: "blue", label: "Cobalt ink", color: "#2563eb" },
+  { id: "green", label: "Emerald ink", color: "#16a34a" },
+  { id: "amber", label: "Amber ink", color: "#d97706" },
+] as const;
 
 /**
  * Standard note inks (`#161513` dark, `#f2f2f0` light, or `currentColor`) adapt
@@ -17,6 +32,34 @@ export function resolvedStrokeColor(saved?: string): string {
     return "currentColor";
   }
   return saved!;
+}
+
+/** Converts flat `[x0, y0, x1, y1, ...]` points into a smooth quadratic Bézier SVG path. */
+export function toSmoothPath(pts: number[]): string {
+  const n = Math.floor(pts.length / 2);
+  if (n === 0) return "";
+  const x0 = pts[0]!;
+  const y0 = pts[1]!;
+  if (n === 1) {
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} L ${(x0 + 0.05).toFixed(2)} ${(y0 + 0.05).toFixed(2)}`;
+  }
+  if (n === 2) {
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} L ${pts[2]!.toFixed(2)} ${pts[3]!.toFixed(2)}`;
+  }
+  let d = `M ${x0.toFixed(2)} ${y0.toFixed(2)}`;
+  for (let i = 1; i < n - 1; i++) {
+    const cx = pts[i * 2]!;
+    const cy = pts[i * 2 + 1]!;
+    const nx = pts[(i + 1) * 2]!;
+    const ny = pts[(i + 1) * 2 + 1]!;
+    const mx = (cx + nx) / 2;
+    const my = (cy + ny) / 2;
+    d += ` Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${mx.toFixed(2)} ${my.toFixed(2)}`;
+  }
+  const lx = pts[(n - 1) * 2]!;
+  const ly = pts[(n - 1) * 2 + 1]!;
+  d += ` L ${lx.toFixed(2)} ${ly.toFixed(2)}`;
+  return d;
 }
 
 export function NoteInk({
@@ -35,31 +78,57 @@ export function NoteInk({
   className?: string;
 }) {
   const svg = useRef<SVGSVGElement>(null);
-  const cur = useRef<{ pts: number[]; w: number } | null>(null);
+  const cur = useRef<{ pts: number[]; w: number; color: string } | null>(null);
+  const [penWidth, setPenWidth] = useState<number>(PEN_SIZES[1].w);
+  const [inkColor, setInkColor] = useState<string>("currentColor");
+
+  useEffect(() => {
+    if (!active || !onDone) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onDone();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [active, onDone]);
 
   function local(e: React.PointerEvent): [number, number] | null {
     const el = svg.current;
     if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!r || !r.width || !r.height) return null;
     const ctm = typeof el.getScreenCTM === "function" ? el.getScreenCTM() : null;
     if (ctm) {
       try {
-        const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+        const inv = ctm.inverse();
+        const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(inv);
+        const tl = new DOMPoint(r.left, r.top).matrixTransform(inv);
+        const br = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
         if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
-          return [Math.max(0, Math.min(100, pt.x)), Math.max(0, Math.min(100, pt.y))];
+          const minX = Math.min(tl.x, br.x);
+          const maxX = Math.max(tl.x, br.x);
+          const minY = Math.min(tl.y, br.y);
+          const maxY = Math.max(tl.y, br.y);
+          return [Math.max(minX, Math.min(maxX, pt.x)), Math.max(minY, Math.min(maxY, pt.y))];
         }
       } catch {
         /* non-invertible CTM fallback */
       }
     }
-    const r = el.getBoundingClientRect();
-    if (!r || !r.width || !r.height) return null;
     const side = Math.min(r.width, r.height);
     const ox = r.left + (r.width - side) / 2;
     const oy = r.top + (r.height - side) / 2;
-    return [
-      Math.max(0, Math.min(100, ((e.clientX - ox) / side) * 100)),
-      Math.max(0, Math.min(100, ((e.clientY - oy) / side) * 100)),
-    ];
+    return [((e.clientX - ox) / side) * 100, ((e.clientY - oy) / side) * 100];
+  }
+
+  function paintLive(pts: number[], w: number, strokeColor: string) {
+    const node = svg.current?.querySelector("[data-live]");
+    if (!node) return;
+    node.setAttribute("d", toSmoothPath(pts));
+    node.setAttribute("stroke-width", String(w));
+    node.setAttribute("stroke", resolvedStrokeColor(strokeColor));
   }
 
   function start(e: React.PointerEvent) {
@@ -73,21 +142,27 @@ export function NoteInk({
     } catch {
       /* ignore synthetic or unsupported capture */
     }
-    const w = Math.max(0.8, Math.min(3.4, 0.7 + (e.pressure > 0 ? e.pressure : 0.45) * 2.6));
-    cur.current = { pts: [...p], w };
+    const w =
+      e.pointerType === "pen" && e.pressure > 0
+        ? Math.max(0.8, Math.min(6.0, penWidth * (0.55 + e.pressure * 0.9)))
+        : penWidth;
+    cur.current = { pts: [...p], w, color: inkColor };
+    paintLive(cur.current.pts, w, inkColor);
   }
 
   function move(e: React.PointerEvent) {
     if (!cur.current) return;
     const p = local(e);
     if (!p) return;
-    if (e.pressure > 0) cur.current.w = Math.max(cur.current.w, 0.7 + e.pressure * 2.6);
-    if (cur.current.pts.length < MAX_PTS * 2) cur.current.pts.push(p[0]!, p[1]!);
-    const node = e.currentTarget.querySelector("[data-live]");
-    if (node) {
-      node.setAttribute("points", toPoints(cur.current.pts));
-      node.setAttribute("stroke-width", String(cur.current.w));
+    const pts = cur.current.pts;
+    const lastX = pts[pts.length - 2]!;
+    const lastY = pts[pts.length - 1]!;
+    if (Math.hypot(p[0] - lastX, p[1] - lastY) < MIN_PT_DIST) return;
+    if (e.pointerType === "pen" && e.pressure > 0) {
+      cur.current.w = Math.max(cur.current.w, Math.min(6.0, penWidth * (0.55 + e.pressure * 0.9)));
     }
+    if (pts.length < MAX_PTS * 2) pts.push(p[0], p[1]);
+    paintLive(pts, cur.current.w, cur.current.color);
   }
 
   function end(e?: React.PointerEvent) {
@@ -101,9 +176,13 @@ export function NoteInk({
       }
     }
     const node = svg.current?.querySelector("[data-live]");
-    if (node) node.setAttribute("points", "");
-    if (!stroke || stroke.pts.length < 4) return;
-    onChange([...strokes, { color: "currentColor", w: stroke.w, pts: stroke.pts }].slice(-MAX_STROKES));
+    if (node) node.setAttribute("d", "");
+    if (!stroke || stroke.pts.length < 2) return;
+    const pts =
+      stroke.pts.length === 2
+        ? [stroke.pts[0]!, stroke.pts[1]!, stroke.pts[0]! + 0.05, stroke.pts[1]! + 0.05]
+        : stroke.pts;
+    onChange([...strokes, { color: stroke.color, w: stroke.w, pts }].slice(-MAX_STROKES));
   }
 
   return (
@@ -112,18 +191,62 @@ export function NoteInk({
         <div
           data-no-drag
           onPointerDown={(e) => e.stopPropagation()}
-          className="pointer-events-auto absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-foreground px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.1em] text-background shadow-sm"
+          className="pointer-events-auto absolute left-1/2 top-2 z-20 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1.5 rounded-full bg-foreground/95 px-2 py-1 text-background shadow-md backdrop-blur-xs"
         >
-          <span className="size-1.5 rounded-full bg-[var(--today-accent)]" aria-hidden />
-          <span>Drawing</span>
+          <div className="flex items-center gap-0.5" role="radiogroup" aria-label="Pen size">
+            {PEN_SIZES.map((p) => {
+              const selected = penWidth === p.w;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={p.label}
+                  className={cn(
+                    "inline-flex size-6 items-center justify-center rounded-full transition-colors",
+                    selected ? "bg-background/25" : "hover:bg-background/15",
+                  )}
+                  onClick={() => setPenWidth(p.w)}
+                >
+                  <span className={cn("rounded-full bg-background", p.dot)} aria-hidden />
+                </button>
+              );
+            })}
+          </div>
+          <span aria-hidden className="h-3.5 w-px bg-background/20" />
+          <div className="flex items-center gap-1" role="radiogroup" aria-label="Ink color">
+            {INK_SWATCHES.map((s) => {
+              const selected = inkColor === s.color;
+              const isAuto = s.color === "currentColor";
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={s.label}
+                  className={cn(
+                    "inline-flex size-4 items-center justify-center rounded-full transition-transform hover:scale-110",
+                    selected && "ring-2 ring-background ring-offset-1 ring-offset-foreground",
+                  )}
+                  style={{ background: isAuto ? color : s.color }}
+                  onClick={() => setInkColor(s.color)}
+                />
+              );
+            })}
+          </div>
           {onDone ? (
-            <button
-              type="button"
-              className="rounded-full bg-background/15 px-2 py-0.5 font-mono text-[10px] hover:bg-background/25"
-              onClick={onDone}
-            >
-              Done
-            </button>
+            <>
+              <span aria-hidden className="h-3.5 w-px bg-background/20" />
+              <button
+                type="button"
+                className="rounded-full bg-background/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] hover:bg-background/25"
+                onClick={onDone}
+              >
+                Done
+              </button>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -133,7 +256,7 @@ export function NoteInk({
         preserveAspectRatio="xMidYMid meet"
         className={cn(
           "absolute inset-0 h-full w-full",
-          active ? "z-10 cursor-crosshair touch-none" : "pointer-events-none",
+          active ? "z-10 cursor-crosshair touch-none" : "pointer-events-none z-[2]",
           className,
         )}
         style={{ color }}
@@ -145,35 +268,30 @@ export function NoteInk({
         onLostPointerCapture={end}
       >
         {strokes.map((s, i) => (
-          <polyline
+          <path
             key={i}
             fill="none"
             stroke={resolvedStrokeColor(s.color)}
             strokeWidth={s.w}
             strokeLinecap="round"
             strokeLinejoin="round"
-            points={toPoints(s.pts)}
+            d={toSmoothPath(s.pts)}
             vectorEffect="non-scaling-stroke"
           />
         ))}
         {active ? (
-          <polyline
+          <path
             data-live
             fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
+            stroke={resolvedStrokeColor(inkColor)}
+            strokeWidth={penWidth}
             strokeLinecap="round"
-            points=""
+            strokeLinejoin="round"
+            d=""
             vectorEffect="non-scaling-stroke"
           />
         ) : null}
       </svg>
     </>
   );
-}
-
-function toPoints(pts: number[]) {
-  const out: string[] = [];
-  for (let i = 0; i + 1 < pts.length; i += 2) out.push(`${pts[i]!.toFixed(2)},${pts[i + 1]!.toFixed(2)}`);
-  return out.join(" ");
 }

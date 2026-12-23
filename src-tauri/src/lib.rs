@@ -12,6 +12,7 @@ pub mod sysmon;
 #[cfg(desktop)]
 mod desk;
 
+#[cfg(desktop)]
 fn is_float_label(label: &str) -> bool {
     label.starts_with("note-") || label.starts_with("widget-")
 }
@@ -124,6 +125,7 @@ mod endsession {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]

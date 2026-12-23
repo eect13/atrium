@@ -73,6 +73,7 @@ import { refreshWidgetData } from "@/lib/state/widget-refresh";
 import { Spark } from "@/components/finance/spark";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QuoteAttribution } from "@/components/quotes/quote-attribution";
+import { resolvedStrokeColor, toSmoothPath } from "@/components/notes/note-ink";
 
 export function WeatherBody() {
   const profile = useAtrium((s) => s.profile);
@@ -80,6 +81,7 @@ export function WeatherBody() {
   const setView = useAtrium((s) => s.setView);
   const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
   const opts = widgetOpts(dashPrefs, "weather");
+  const compact = widgetLook(dashPrefs).compact;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60_000);
@@ -101,7 +103,8 @@ export function WeatherBody() {
       <div className="my-auto flex flex-col @[220px]:my-0">
         <div
           className={cn(
-            "mb-2.5 flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground",
+            "flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground",
+            compact ? "mb-1.5" : "mb-2.5",
             centered && "justify-center text-center",
             autoCenter && "justify-center text-center @[220px]:justify-start @[220px]:text-left",
             !centered && !autoCenter && "justify-start",
@@ -124,15 +127,16 @@ export function WeatherBody() {
           <span className="shrink-0">{dateLabel}</span>
         </div>
         <WeatherGlance
-          hours={6}
-          days={7}
-          showDetails={opts.details}
+          hours={compact ? 4 : 6}
+          days={compact ? 4 : 7}
+          showDetails={opts.details && !compact}
           showHourly={opts.hourly}
           showDays={opts.forecast}
           unit={opts.tempUnit}
           accent={opts.accentDots !== false}
           onToggleUnit={() => setWidgetOpt("weather", "tempUnit", opts.tempUnit === "f" ? "c" : "f")}
           align={opts.align}
+          compact={compact}
         />
       </div>
     </div>
@@ -174,6 +178,7 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
   const queryClient = useQueryClient();
   const dashPrefs = useAtrium((s) => s.dashPrefs);
   const quoteOpts = widgetOpts(dashPrefs, "quote");
+  const compact = widgetLook(dashPrefs).compact;
   const showAttr = quoteOpts.attribution;
   const centered = quoteOpts.align !== "left";
   const [copied, setCopied] = useState(false);
@@ -231,11 +236,11 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
     return <p className="text-sm text-muted-foreground">No quote this session.</p>;
   }
   return (
-    <div className="flex h-full min-h-0 flex-col justify-between gap-2" data-quote-variant={variant}>
+    <div className={cn("flex h-full min-h-0 flex-col justify-between", compact ? "gap-1.5" : "gap-2")} data-quote-variant={variant}>
       <div className="scroll-auto flex min-h-0 flex-1 flex-col">
         <div className={cn("my-auto -translate-y-1.5 flex flex-col py-1", centered && "items-center text-center")}>
-          <div aria-hidden className="mb-2.5 h-0.5 w-6 bg-foreground/25" />
-          <p className="line-clamp-5 max-w-prose font-display text-[15px] leading-[1.5] md:text-[16px]">{text}</p>
+          <div aria-hidden className={cn("bg-foreground/25", compact ? "mb-1.5 h-0.5 w-5" : "mb-2.5 h-0.5 w-6")} />
+          <p className={cn("max-w-prose font-display", compact ? "line-clamp-3 text-[13px] leading-[1.45] md:text-[14px]" : "line-clamp-5 text-[15px] leading-[1.5] md:text-[16px]")}>{text}</p>
         </div>
       </div>
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/40 pt-1.5">
@@ -457,6 +462,7 @@ export function FinancePeek() {
     })),
   );
   const finOpts = widgetOpts(dashPrefs, "finance");
+  const compact = widgetLook(dashPrefs).compact;
   const mode = finOpts.mode ?? (finOpts.watchNews ? "both" : "overview");
   const [absChange, setAbsChange] = useState(false);
   const prefix = isoMonth();
@@ -498,8 +504,8 @@ export function FinancePeek() {
       seen.add(k);
       out.push(w);
     }
-    return out.slice(0, booksOn ? 6 : 8);
-  }, [watch, booksOn]);
+    return out.slice(0, compact ? (booksOn ? 4 : 6) : (booksOn ? 6 : 8));
+  }, [watch, booksOn, compact]);
 
   const openMarketsWatcher = () => {
     setMarketPrefs({ home: "markets", tab: "watcher" });
@@ -526,7 +532,7 @@ export function FinancePeek() {
           return (
             <div
               key={w.id}
-              className="col-span-3 grid min-h-10 grid-cols-subgrid items-center py-1 transition-colors"
+              className={cn("col-span-3 grid grid-cols-subgrid items-center transition-colors", compact ? "min-h-8 py-0.5" : "min-h-10 py-1")}
             >
               <button
                 type="button"
@@ -556,7 +562,7 @@ export function FinancePeek() {
                         void openInAtrium("finance", setView);
                       }}
                     >
-                      <Spark values={spark} up={up} className="h-7 w-full min-w-0 sm:h-8" />
+                      <Spark values={spark} up={up} className={cn("w-full min-w-0", compact ? "h-5" : "h-7 sm:h-8")} />
                     </button>
                   ) : (
                     <span />
@@ -711,7 +717,9 @@ export function NotesPeek() {
   const addNote = useAtrium((s) => s.addNote);
   const updateNote = useAtrium((s) => s.updateNote);
   const notesOpts = widgetOpts(dashPrefs, "notes");
-  const showSnippets = notesOpts.snippets;
+  const compact = widgetLook(dashPrefs).compact;
+  const showSnippets = notesOpts.snippets && !compact;
+  const maxChecks = compact ? 2 : 3;
   const notesCentered = notesOpts.align === "center";
   const [draft, setDraft] = useState("");
   const [colorIdx, setColorIdx] = useState<number | null>(null);
@@ -740,15 +748,30 @@ export function NotesPeek() {
   }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
-      <div className="min-h-0 flex-1">
+    <div className={cn("@container flex h-full min-h-0 flex-col justify-between", compact ? "gap-1.5" : "gap-2")}>
+      <div className={cn("min-h-0 flex-1", notesCentered && "flex flex-col justify-center")}>
         {shown.length ? (
-          <div className="grid grid-cols-1 gap-2 @[220px]:grid-cols-2 @[460px]:grid-cols-4">
+          <div
+            className={cn(
+              "grid",
+              compact ? "gap-1.5" : "gap-2",
+              notesCentered
+                ? shown.length === 1
+                  ? "mx-auto w-full max-w-[260px] grid-cols-1"
+                  : shown.length === 2
+                    ? "mx-auto w-full max-w-[440px] grid-cols-1 @[220px]:grid-cols-2"
+                    : shown.length === 3
+                      ? "mx-auto w-full max-w-[640px] grid-cols-1 @[220px]:grid-cols-2 @[460px]:grid-cols-3"
+                      : "grid-cols-1 @[220px]:grid-cols-2 @[460px]:grid-cols-4"
+                : "grid-cols-1 @[220px]:grid-cols-2 @[460px]:grid-cols-4",
+            )}
+          >
             {shown.map((n) => {
               const title = noteTitle(n);
               const checks = extractNoteCheckItems(n);
               const body = n.text.trim().replace(/\s+/g, " ");
               const snippet = showSnippets && checks.length === 0 && body && body !== title ? body : "";
+              const hasInk = Boolean(n.ink && n.ink.length > 0);
               const ink = inkOnPaper(n.color);
               return (
                 <div
@@ -758,8 +781,9 @@ export function NotesPeek() {
                   data-no-drag
                   data-peek-note={n.id}
                   className={cn(
-                    "group relative flex min-h-14 cursor-pointer flex-col justify-between rounded-lg p-2.5 shadow-xs ring-1 ring-black/10 transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    notesCentered ? "items-center text-center" : "text-left",
+                    "group relative flex cursor-pointer flex-col rounded-lg shadow-xs ring-1 ring-black/10 transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    compact ? "min-h-11 p-2" : "min-h-14 p-2.5",
+                    notesCentered ? "items-center justify-center gap-1 text-center" : "justify-between text-left",
                   )}
                   style={{ background: n.color, color: ink }}
                   onClick={() => openNote(n.id)}
@@ -771,23 +795,25 @@ export function NotesPeek() {
                     }
                   }}
                 >
-                  <div className={cn("flex w-full items-start gap-1", notesCentered ? "justify-center" : "justify-between")}>
+                  <div className={cn("flex w-full items-start gap-1", notesCentered ? "justify-center px-3" : "justify-between")}>
                     <span className="line-clamp-1 text-xs font-semibold leading-snug">{title}</span>
-                    {n.pinned ? <Pin className="size-2.5 shrink-0 opacity-65" aria-hidden /> : null}
+                    {n.pinned ? (
+                      <Pin
+                        className={cn("size-2.5 shrink-0 opacity-65", notesCentered && "absolute right-2 top-2")}
+                        aria-hidden
+                      />
+                    ) : null}
                   </div>
                   {checks.length > 0 ? (
-                    <div className="mt-1.5 w-full space-y-1">
-                      {checks.slice(0, 3).map((item) => (
+                    <div className={cn("mt-1.5 space-y-1", notesCentered ? "mx-auto w-fit max-w-full text-left" : "w-full")}>
+                      {checks.slice(0, maxChecks).map((item) => (
                         <button
                           key={`${n.id}-chk-${item.index}`}
                           type="button"
                           data-no-drag
                           aria-pressed={item.done}
                           aria-label={`${item.done ? "Uncheck" : "Check"} ${item.text}`}
-                          className={cn(
-                            "flex w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left text-[11px] leading-tight transition-opacity hover:bg-black/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-current",
-                            notesCentered && "justify-center",
-                          )}
+                          className="flex w-full items-center justify-start gap-1.5 rounded px-0.5 py-0.5 text-left text-[11px] leading-tight transition-opacity hover:bg-black/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-current"
                           onClick={(e) => {
                             e.stopPropagation();
                             const patch = toggleNoteCheckItem(n, item.index);
@@ -808,12 +834,55 @@ export function NotesPeek() {
                           </span>
                         </button>
                       ))}
-                      {checks.length > 3 ? (
-                        <span className="block text-[10px] opacity-65">+{checks.length - 3} more</span>
+                      {checks.length > maxChecks ? (
+                        <span className={cn("block text-[10px] opacity-65", notesCentered && "text-center")}>+{checks.length - maxChecks} more</span>
                       ) : null}
                     </div>
+                  ) : hasInk && !snippet ? (
+                    <svg
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="xMidYMid meet"
+                      aria-hidden
+                      className="mt-1 h-10 w-full opacity-85"
+                    >
+                      {n.ink!.map((s, i) => (
+                        <path
+                          key={i}
+                          fill="none"
+                          stroke={resolvedStrokeColor(s.color)}
+                          strokeWidth={s.w}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d={toSmoothPath(s.pts)}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      ))}
+                    </svg>
                   ) : snippet ? (
-                    <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-75">{snippet}</span>
+                    <>
+                      <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-75">{snippet}</span>
+                      {hasInk ? (
+                        <svg
+                          viewBox="0 0 100 100"
+                          preserveAspectRatio="xMidYMid meet"
+                          aria-hidden
+                          className="mt-1 h-8 w-full opacity-75"
+                        >
+                          {n.ink!.map((s, i) => (
+                            <path
+                              key={i}
+                              fill="none"
+                              stroke={resolvedStrokeColor(s.color)}
+                              strokeWidth={s.w}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d={toSmoothPath(s.pts)}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          ))}
+                        </svg>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
               );
@@ -960,6 +1029,7 @@ export function NewsPeek({
     })),
   );
   const opts = widgetOpts(dashPrefs, "news");
+  const compact = opts.compact || widgetLook(dashPrefs).compact;
   const mode = opts.mode ?? "latest";
   const feedOn = feeds.some((f) => f.enabled);
   const [topicSel, setTopicSel] = useState<string | null>(null);
@@ -1045,7 +1115,7 @@ export function NewsPeek({
             return (
               <div
                 key={item.id}
-                className={cn("group/item relative flex items-start gap-2 first:pt-0", opts.compact ? "py-1.5" : "py-2")}
+                className={cn("group/item relative flex items-start gap-2 first:pt-0", compact ? "py-1.5" : "py-2")}
               >
                 <a
                   href={item.url}
@@ -1055,11 +1125,11 @@ export function NewsPeek({
                   className="min-w-0 flex-1"
                 >
                   {opts.categories && item.topic ? (
-                    <span className={cn("block font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", opts.compact && "truncate")}>
+                    <span className={cn("block font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", compact && "truncate")}>
                       {item.topic}
                     </span>
                   ) : null}
-                  <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", opts.compact ? "truncate" : "line-clamp-2")}>
+                  <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", compact ? "truncate" : "line-clamp-2")}>
                     {item.title}
                   </span>
                   <span className={cn("mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75", newsCentered && "justify-center")}>
@@ -1181,7 +1251,7 @@ export function NewsPeek({
             const age = storyAge(n.date);
             const isSaved = savedUrls.has(n.link);
             return (
-              <li key={`${n.link}-${i}`} className={cn("group/item relative flex items-start gap-2.5 first:pt-0", opts.compact ? "py-1.5" : "py-2")}>
+              <li key={`${n.link}-${i}`} className={cn("group/item relative flex items-start gap-2.5 first:pt-0", compact ? "py-1.5" : "py-2")}>
                 {!newsCentered ? (
                   <span className="mt-0.5 w-3.5 shrink-0 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                     {i + 1}
@@ -1203,7 +1273,7 @@ export function NewsPeek({
                       {i + 1}
                     </span>
                   ) : null}
-                  <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", opts.compact ? "truncate" : "line-clamp-2")}>
+                  <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", compact ? "truncate" : "line-clamp-2")}>
                     {n.title}
                   </span>
                   <span className={cn("mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75", newsCentered && "justify-center")}>
@@ -1314,7 +1384,7 @@ export function NewsPeek({
               const isSaved = savedUrls.has(s.link);
               const age = storyAge(s.date);
               return (
-                <div key={p.id} className={cn("group/item relative flex items-start gap-2 first:pt-0", opts.compact ? "py-1.5" : "py-2")}>
+                <div key={p.id} className={cn("group/item relative flex items-start gap-2 first:pt-0", compact ? "py-1.5" : "py-2")}>
                   <a
                     href={s.link}
                     target="_blank"
@@ -1322,7 +1392,7 @@ export function NewsPeek({
                     onClick={onExternalAnchorClick}
                     className="min-w-0 flex-1"
                   >
-                    <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", opts.compact ? "truncate" : "line-clamp-2")}>
+                    <span className={cn("block text-[13px] font-medium leading-[1.45] hover:underline", compact ? "truncate" : "line-clamp-2")}>
                       {s.title}
                     </span>
                     <span className={cn("mt-0.5 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75", newsCentered && "justify-center")}>
@@ -1413,7 +1483,7 @@ export function NewsPeek({
               key={`${n.src}-${n.link}-${n.title}`}
               className={cn(
                 "group/item relative flex items-start gap-2 first:pt-0 last:pb-0 @[460px]:py-2.5",
-                opts.compact ? "py-1.5" : "py-2",
+                compact ? "py-1.5" : "py-2",
                 isTopRow && "@[460px]:pt-0",
                 isBottomRow ? "@[460px]:border-b-0 @[460px]:pb-0" : "@[460px]:border-b @[460px]:border-border/45",
                 idx >= 4 && "hidden @[240px]:flex",
@@ -1437,7 +1507,7 @@ export function NewsPeek({
                     {tagStory(n)}
                   </span>
                 ) : null}
-                <span className={cn("block text-[13px] font-medium leading-[1.45] group-hover:underline", opts.categories && "@[220px]:mt-1", opts.compact ? "truncate" : "line-clamp-2")}>{n.title}</span>
+                <span className={cn("block text-[13px] font-medium leading-[1.45] group-hover:underline", opts.categories && "@[220px]:mt-1", compact ? "truncate" : "line-clamp-2")}>{n.title}</span>
                 <span
                   className={cn(
                     "mt-1 flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground/75",
@@ -1566,7 +1636,10 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
               data-no-drag
               title={seconds ? "Click to hide second hand" : "Click to show second hand"}
               aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle second hand`}
-              className="flex aspect-square h-full max-h-40 w-auto max-w-[168px] items-center justify-center rounded-full transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[300px]:max-h-44"
+              className={cn(
+                "flex aspect-square h-full w-auto items-center justify-center rounded-full transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                look.compact ? "max-h-28 max-w-[116px] @[300px]:max-h-32" : "max-h-40 max-w-[168px] @[300px]:max-h-44",
+              )}
               onClick={() => setWidgetOpt("clock", "seconds", !opts.seconds)}
             >
               <AnalogClock
@@ -1585,8 +1658,12 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
               className={cn(
                 "max-w-full truncate rounded-md font-sans font-semibold leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 seconds
-                  ? "text-[34px] @[220px]:text-[44px] @[320px]:text-[56px] @[420px]:text-[68px]"
-                  : "text-[44px] @[220px]:text-[60px] @[320px]:text-[72px] @[420px]:text-[84px]",
+                  ? look.compact
+                    ? "text-[28px] @[220px]:text-[34px] @[320px]:text-[44px]"
+                    : "text-[34px] @[220px]:text-[44px] @[320px]:text-[56px] @[420px]:text-[68px]"
+                  : look.compact
+                    ? "text-[34px] @[220px]:text-[44px] @[320px]:text-[56px]"
+                    : "text-[44px] @[220px]:text-[60px] @[320px]:text-[72px] @[420px]:text-[84px]",
               )}
               onClick={() => updateClock((p) => ({ ...p, hour24: !p.hour24 }))}
             >
@@ -1788,6 +1865,7 @@ function ResourceRing({
 export function SystemBody() {
   const dashPrefs = useAtrium((s) => s.dashPrefs);
   const opts = widgetOpts(dashPrefs, "system");
+  const compact = widgetLook(dashPrefs).compact;
   const mode = opts.mode ?? "overview";
   const { data: stats, isPending, cpuHistory, memHistory, gpuHistory } = useSystemStats();
   const centered = opts.align === "center";
@@ -1826,10 +1904,21 @@ export function SystemBody() {
   const diskShortLabel = stats.platform === "android" ? "Storage" : stats.native ? stats.diskLabel : "Store";
   const diskRowLabel = stats.platform === "android" ? "Storage" : stats.native ? `Disk ${stats.diskLabel}` : "Storage";
 
+  const rightMeta = [
+    hasNet ? `${stats.cpuCores}c` : "",
+    stats.batteryPct != null
+      ? `${stats.batteryPct}%${stats.batteryCharging ? "⚡" : ""}${stats.batteryTempC != null ? ` ${formatTemp(stats.batteryTempC)}` : ""}`
+      : "",
+    !stats.native ? "Web" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   const footerMeta = opts.showUptime ? (
     <div
       className={cn(
-        "mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border/40 pt-1.5 font-mono text-[10px] tabular-nums text-muted-foreground",
+        "mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border/40 font-mono text-[10px] tabular-nums text-muted-foreground",
+        compact ? "pt-1" : "pt-1.5",
         centered ? "justify-center" : "justify-between",
       )}
     >
@@ -1838,17 +1927,7 @@ export function SystemBody() {
           ? `↓ ${formatRate(stats.netRxBps!)} · ↑ ${formatRate(stats.netTxBps!)}`
           : `${stats.cpuCores} ${stats.cpuCores === 1 ? "core" : "cores"}`}
       </span>
-      <span className="shrink-0">
-        {[
-          hasNet ? `${stats.cpuCores}c` : "",
-          stats.batteryPct != null
-            ? `${stats.batteryPct}%${stats.batteryCharging ? "⚡" : ""}${stats.batteryTempC != null ? ` ${formatTemp(stats.batteryTempC)}` : ""}`
-            : "",
-          !stats.native ? "Web" : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </span>
+      {rightMeta ? <span className="shrink-0">{rightMeta}</span> : null}
     </div>
   ) : null;
 
@@ -1857,7 +1936,8 @@ export function SystemBody() {
       <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
         <div
           className={cn(
-            "my-auto flex flex-wrap items-center gap-4",
+            "my-auto flex flex-wrap items-center",
+            compact ? "gap-2.5" : "gap-4",
             opts.align === "left" ? "justify-start" : "justify-around",
           )}
         >
@@ -1949,7 +2029,7 @@ export function SystemBody() {
             val: cpuVal,
             tone: cpuTone,
             detail: `${stats.cpuCores} threads`,
-            spark: opts.showSparks && cpuHistory.length >= 2 ? cpuHistory : undefined,
+            spark: opts.showSparks && !compact && cpuHistory.length >= 2 ? cpuHistory : undefined,
           },
         ]
       : []),
@@ -1967,7 +2047,7 @@ export function SystemBody() {
             ]
               .filter(Boolean)
               .join(" · "),
-            spark: opts.showSparks && gpuHistory.length >= 2 ? gpuHistory : undefined,
+            spark: opts.showSparks && !compact && gpuHistory.length >= 2 ? gpuHistory : undefined,
           },
         ]
       : []),
@@ -1981,7 +2061,7 @@ export function SystemBody() {
           : stats.memTotalBytes > 0
             ? `~${formatBytes(stats.memTotalBytes)}`
             : "—",
-      spark: opts.showSparks && stats.memUsedBytes > 0 && memHistory.length >= 2 ? memHistory : undefined,
+      spark: opts.showSparks && !compact && stats.memUsedBytes > 0 && memHistory.length >= 2 ? memHistory : undefined,
     },
     ...(opts.showDisk
       ? [
@@ -2000,10 +2080,11 @@ export function SystemBody() {
   ];
 
   return (
-    <div className={cn("@container flex h-full min-h-0 flex-col justify-between gap-2", centered && "text-center")}>
+    <div className={cn("@container flex h-full min-h-0 flex-col justify-between", compact ? "gap-1.5" : "gap-2", centered && "text-center")}>
       <div
         className={cn(
-          "my-auto grid grid-cols-1 gap-x-5 gap-y-2.5",
+          "my-auto grid grid-cols-1 gap-x-5",
+          compact ? "gap-y-1.5" : "gap-y-2.5",
           rows.length >= 4
             ? "@[520px]:grid-cols-2 @[840px]:grid-cols-4"
             : rows.length === 3

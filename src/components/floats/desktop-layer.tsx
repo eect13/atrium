@@ -14,6 +14,7 @@ import { boxOffscreen, fitBox } from "@/lib/desktop/desk";
 import { deskNeighbours, widgetSizePresets, type SnapGuide } from "@/lib/desktop/desk-snap";
 import { widgetLook, type DeskSnap } from "@/lib/state/widget-prefs";
 import { inkOnPaper } from "@/lib/core/format";
+import { cn } from "@/lib/core/utils";
 import { useAtrium } from "@/lib/state/store";
 import { WIDGET_LABEL, type NewsItem, type StickyNote, type ViewId, type WidgetKind } from "@/lib/core/types";
 import { closeNativeFloat, isTauri, openNativeFloat } from "@/lib/desktop/native-float";
@@ -284,12 +285,15 @@ function InPageNote({
         menu={{ go: [{ label: "Back to board", onSelect: () => unpinNote(n.id) }, { label: "Open in Atrium", onSelect: () => void openInAtrium("notes", setView) }], danger: [tools.deleteRow] }}
       >
         <div className="flex h-full min-h-0 flex-col">
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-auto">
+          <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-auto", drawing && "overflow-hidden")}>
             <NoteInk
               strokes={n.ink ?? []}
               color={ink}
               active={drawing}
-              onChange={(inkStrokes) => updateNote(n.id, { ink: inkStrokes })}
+              onChange={(inkStrokes) => {
+                inkRedo.forget(n.id);
+                updateNote(n.id, { ink: inkStrokes });
+              }}
               onDone={onDraw}
             />
             <NotePhotos

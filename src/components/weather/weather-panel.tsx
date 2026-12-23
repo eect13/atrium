@@ -360,6 +360,7 @@ export function WeatherGlance({
   accent = true,
   onToggleUnit,
   align = "auto",
+  compact = false,
 }: {
   hours?: number;
   days?: number;
@@ -371,6 +372,7 @@ export function WeatherGlance({
   accent?: boolean;
   onToggleUnit?: () => void;
   align?: "auto" | "left" | "center";
+  compact?: boolean;
 }) {
   const profile = useAtrium((s) => s.profile);
   const setView = useAtrium((s) => s.setView);
@@ -463,7 +465,7 @@ export function WeatherGlance({
   const cachedOffline = weather.isError || (weather.isPlaceholderData && !weather.isFetching);
 
   return (
-    <div className="@container flex flex-col gap-3.5">
+    <div className={cn("@container flex flex-col", compact ? "gap-2" : "gap-3.5")}>
       <div
         className={
           centered
@@ -487,7 +489,10 @@ export function WeatherGlance({
             data-no-drag
             title={`Click to switch to °${unit === "c" ? "F" : "C"}`}
             aria-label={`${convertTemp(current.temperature_2m, unit)} degrees ${unit === "c" ? "Celsius" : "Fahrenheit"}. Click to toggle unit`}
-            className="inline-flex items-start gap-0.5 rounded-md pr-1 text-[44px] font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[240px]:text-[52px]"
+            className={cn(
+              "inline-flex items-start gap-0.5 rounded-md pr-1 font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              compact ? "text-[34px] @[240px]:text-[40px]" : "text-[44px] @[240px]:text-[52px]",
+            )}
             onClick={onToggleUnit}
           >
             <span>{convertTemp(current.temperature_2m, unit)}°</span>
@@ -563,7 +568,7 @@ export function WeatherGlance({
           <HoursStrip hours={hours} unit={unit} accent={accent} />
         </div>
       ) : null}
-      {showDays ? (
+      {showDays && !compact ? (
         <div className="hidden @[240px]:block">
           <DaysStrip daily={daily} fallback={current.weather_code} count={days} unit={unit} accent={accent} />
         </div>

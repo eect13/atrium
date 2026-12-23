@@ -15,7 +15,7 @@ import {
   writeBooksSnap,
 } from "../finance/books";
 import { arrangeNoteBox, isNarrow, normalizeWinBox, packNoteSeat, placeWindow, restoreBox, type DeskBox } from "../desktop/desk";
-import { defaultWidgetSize } from "../desktop/desk-snap";
+import { defaultWidgetSize, widgetSizePresets } from "../desktop/desk-snap";
 import { deskZone, fromManila, isAllDayEvent, manilaParts, NOTE_COLORS, setDeskZone, staleTagline, uid } from "../core/format";
 import { isBirthdayCal, preferGoogleRules } from "../calendar/google-cal";
 import { normalizeSort, normalizeTab } from "../finance/market-board";
@@ -746,6 +746,12 @@ export const useAtrium = create<State>()(
             return { windows: s.windows.map((w) => (w.id === existing.id ? { ...w, z } : w)) };
           }
           const n = s.windows.length;
+          const baseSize = widgetLook(s.dashPrefs).compact
+            ? (() => {
+                const p = widgetSizePresets(kind)[0];
+                return p ? { w: p.w, h: p.h } : windowSize(kind);
+              })()
+            : windowSize(kind);
           return {
             windows: [
               ...s.windows,
@@ -753,7 +759,7 @@ export const useAtrium = create<State>()(
                 id: uid(),
                 kind,
                 z: nextZ(s),
-                ...restoreBox(boxesNow(s)[kind], windowSize(kind), n),
+                ...restoreBox(boxesNow(s)[kind], baseSize, n),
                 ...newDeskFlags(widgetLook(s.dashPrefs).deskNew),
               },
             ],

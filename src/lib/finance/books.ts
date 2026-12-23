@@ -577,6 +577,11 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024 ** 4) {
+    const tb = bytes / 1024 ** 4;
+    if (tb >= 0.995 && Math.abs(tb - Math.round(tb)) < 0.01) return `${Math.round(tb)} TB`;
+    return `${tb.toFixed(2)} TB`;
+  }
   const gb = bytes / (1024 * 1024 * 1024);
   if (gb >= 0.995 && Math.abs(gb - Math.round(gb)) < 0.01) return `${Math.round(gb)} GB`;
   return `${gb.toFixed(2)} GB`;

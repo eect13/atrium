@@ -104,7 +104,8 @@ export function TitleBar({
         "relative z-[5] flex shrink-0 items-center gap-2",
         autohide
           ? cn(
-              "h-7 px-3.5 pr-2 transition-opacity duration-150 ease-out",
+              "transition-opacity duration-150 ease-out",
+              compact ? "h-6 px-2.5 pr-1.5" : "h-7 px-3.5 pr-2",
               keepVisible
                 ? "opacity-100"
                 : "opacity-0 focus-within:opacity-100 group-hover/w:opacity-100 [@media(hover:none)]:opacity-100",

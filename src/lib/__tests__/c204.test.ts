@@ -7,7 +7,7 @@ import { createStore } from "zustand/vanilla";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { applyRealmPatch, realmRole, realmStorage, topLevelDiff, type Patch } from "../state/realm-sync.ts";
 import { normalizeDashPrefs, widgetLook, WIDGET_DEFAULTS, WIDGET_OPTION_ROWS } from "../state/widget-prefs.ts";
-import { cardAlpha, snapBox } from "../desktop/desk-snap.ts";
+import { cardAlpha, cardShadow, effectiveShadowStrength, snapBox } from "../desktop/desk-snap.ts";
 import { googleStatusRow } from "../calendar/google-status.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -143,7 +143,7 @@ test("C204 migration: bands/freeBusy dropped, seconds off by default, look norma
   assert.deepEqual(normalizeDashPrefs({ widgets: { clock: { bands: false, seconds: true }, calendar: { freeBusy: false } } }), { widgets: { clock: { seconds: true } } });
   const p = normalizeDashPrefs({ widgets: {}, look: { clockStyle: "analog", compact: true, deskOpacity: 10, deskSnap: "nope" } });
   assert.deepEqual(p.look, { clockStyle: "analog", compact: true, deskOpacity: 40 });
-  assert.deepEqual(widgetLook(undefined), { clockStyle: "digital", compact: false, deskOpacity: 86, deskSnap: "off", deskDim: true, deskNew: { lock: false, behind: false, frame: false } });
+  assert.deepEqual(widgetLook(undefined), { clockStyle: "digital", compact: false, deskOpacity: 86, deskShadow: 50, deskShadowOn: true, deskShadowStyle: "soft", deskSnap: "off", deskDim: true, deskNew: { lock: false, behind: false, frame: false } });
   assert.match(read("src/lib/state/store.ts"), /dashPrefs: \{ \.\.\.s\.dashPrefs, widgets:/);
 });
 
@@ -155,7 +155,24 @@ test("C204 snap + opacity", () => {
   assert.deepEqual(snapBox({ x: 37, y: 11, w: 1, h: 1 }, area, "grid"), { x: 48, y: 0 });
   assert.deepEqual(snapBox({ x: 37, y: 11, w: 1, h: 1 }, area, "off"), { x: 37, y: 11 });
   assert.equal(cardAlpha(86), "color-mix(in srgb, var(--color-card) 86%, transparent)");
+  assert.equal(cardAlpha(40), "color-mix(in srgb, var(--color-card) 40%, transparent)");
   assert.equal(cardAlpha(100), "var(--color-card)");
+  assert.deepEqual(normalizeDashPrefs({ widgets: {}, look: { deskShadow: -10 } }).look, { deskShadow: 0 });
+  assert.deepEqual(normalizeDashPrefs({ widgets: {}, look: { deskShadow: 150 } }).look, { deskShadow: 100 });
+  assert.equal(cardShadow(0, { noInset: true }), "none");
+  assert.match(cardShadow(0), /^inset 0 1px 0/);
+  assert.match(cardShadow(50, { nativeFloat: true }), /^0 1px 3px rgb\(0 0 0 \/ 0\.190\)/);
+  assert.match(cardShadow(50, { light: true }), /^0 1px 2px rgb\(22 21 19 \/ 0\.035\)/);
+  assert.equal(effectiveShadowStrength({ deskShadow: 75, deskShadowOn: false }), 0);
+  assert.equal(effectiveShadowStrength({ deskShadow: 75, deskShadowOn: true }), 75);
+  assert.match(cardShadow(50, { style: "crisp" }), /0 4px 10px -3px/);
+  assert.match(read("src/styles.css"), /\.dash-grid\[data-compact\]/);
+  assert.match(read("src/components/shell/dashboard-view.tsx"), /data-compact=\{compact \? "" : undefined\}/);
+  const floatShell = read("src/components/floats/float-shell.tsx");
+  const floatWin = read("src/components/floats/float-window.tsx");
+  assert.doesNotMatch(floatShell, /deskOpacity < 100/);
+  assert.doesNotMatch(floatWin, /deskOpacity < 100/);
+  assert.match(floatShell, /onFocusChanged/);
 });
 
 test("C204 Google status row + widget is Reconnect-only", () => {

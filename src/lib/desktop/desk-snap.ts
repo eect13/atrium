@@ -241,6 +241,44 @@ export function cardAlpha(opacity: number) {
   return pct >= 100 ? "var(--color-card)" : `color-mix(in srgb, var(--color-card) ${pct}%, transparent)`;
 }
 
+export function effectiveShadowStrength(look: { deskShadow: number; deskShadowOn?: boolean }): number {
+  return look.deskShadowOn === false ? 0 : look.deskShadow;
+}
+
+/**
+ * Widget/float box-shadow with customizable strength (0–100%, default 50%) and style (`soft` | `crisp`).
+ * Native detached floats use a clip-safe shadow that fits strictly inside `p-2` (8px margin).
+ */
+export function cardShadow(
+  strength: number,
+  opts?: { light?: boolean; nativeFloat?: boolean; noInset?: boolean; style?: "soft" | "crisp" },
+): string {
+  const pct = Math.min(100, Math.max(0, Math.round(Number.isFinite(strength) ? strength : 50)));
+  const s = pct / 100;
+  const inset = opts?.light ? "inset 0 1px 0 rgb(255 255 255 / 0.78)" : "inset 0 1px 0 rgb(255 255 255 / 0.07)";
+  if (pct === 0) return opts?.noInset ? "none" : inset;
+  const tail = opts?.noInset ? "" : `, ${inset}`;
+  const crisp = opts?.style === "crisp";
+  if (opts?.nativeFloat) {
+    if (crisp) {
+      return opts?.light
+        ? `0 1px 2px rgb(22 21 19 / ${(0.20 * s).toFixed(3)}), 0 1px 3px -1px rgb(22 21 19 / ${(0.16 * s).toFixed(3)})${tail}`
+        : `0 1px 2px rgb(0 0 0 / ${(0.42 * s).toFixed(3)}), 0 1px 3px -1px rgb(0 0 0 / ${(0.32 * s).toFixed(3)})${tail}`;
+    }
+    return opts?.light
+      ? `0 1px 3px rgb(22 21 19 / ${(0.18 * s).toFixed(3)}), 0 2px 4px -1px rgb(22 21 19 / ${(0.14 * s).toFixed(3)})${tail}`
+      : `0 1px 3px rgb(0 0 0 / ${(0.38 * s).toFixed(3)}), 0 2px 4px -1px rgb(0 0 0 / ${(0.28 * s).toFixed(3)})${tail}`;
+  }
+  if (crisp) {
+    return opts?.light
+      ? `0 1px 2px rgb(22 21 19 / ${(0.09 * s).toFixed(3)}), 0 4px 10px -3px rgb(22 21 19 / ${(0.18 * s).toFixed(3)})${tail}`
+      : `0 1px 2px rgb(0 0 0 / ${(0.28 * s).toFixed(3)}), 0 4px 10px -3px rgb(0 0 0 / ${(0.48 * s).toFixed(3)})${tail}`;
+  }
+  return opts?.light
+    ? `0 1px 2px rgb(22 21 19 / ${(0.07 * s).toFixed(3)}), 0 8px 20px -6px rgb(22 21 19 / ${(0.16 * s).toFixed(3)})${tail}`
+    : `0 1px 2px rgb(0 0 0 / ${(0.22 * s).toFixed(3)}), 0 8px 22px -6px rgb(0 0 0 / ${(0.44 * s).toFixed(3)})${tail}`;
+}
+
 /** Every other open desk float's box (widgets + pinned notes), from main's merged state. */
 export function deskNeighbours(s: { windows: (Box & { id: string })[]; notes: (Box & { id: string; pinned: boolean })[] }, kind: "note" | "widget", id: string): Box[] {
   return [...s.windows.filter((w) => !(kind === "widget" && w.id === id)), ...s.notes.filter((n) => n.pinned && !(kind === "note" && n.id === id))].map(({ x, y, w, h }) => ({ x, y, w, h }));

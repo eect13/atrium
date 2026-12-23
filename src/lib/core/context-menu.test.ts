@@ -38,4 +38,7 @@ test("NoteInk uses adaptive currentColor and aspect-preserving SVG mapping", () 
   assert.match(ink, /preserveAspectRatio="xMidYMid meet"/);
   assert.match(ink, /resolvedStrokeColor/);
   assert.match(ink, /currentColor/);
+  assert.match(ink, /export function toSmoothPath/);
+  assert.match(ink, /PEN_SIZES/);
+  assert.match(ink, /INK_SWATCHES/);
 });

@@ -13,7 +13,7 @@ import { WidgetBarControls } from "@/components/floats/widget-bar-controls";
 import { WeatherCardWash } from "@/components/weather/weather-panel";
 import { useViewRows } from "@/lib/state/widget-menu";
 import { refreshWidgetData, widgetHasRefresh } from "@/lib/state/widget-refresh";
-import { cardAlpha, snapResizeBox, snapWithGuides, type Area, type Box, type SnapGuide } from "@/lib/desktop/desk-snap";
+import { cardAlpha, cardShadow, effectiveShadowStrength, snapResizeBox, snapWithGuides, type Area, type Box, type SnapGuide } from "@/lib/desktop/desk-snap";
 import { widgetLook } from "@/lib/state/widget-prefs";
 import { useAtrium } from "@/lib/state/store";
 import type { WidgetKind } from "@/lib/core/types";
@@ -128,7 +128,12 @@ export function FloatWindow({
   const dragAcRef = useRef<AbortController | null>(null);
   const queryClient = useQueryClient();
   const viewRows = useViewRows(viewKind ?? "");
+  const compact = useAtrium((s) => widgetLook(s.dashPrefs).compact);
   const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
+  const deskShadow = useAtrium((s) => widgetLook(s.dashPrefs).deskShadow);
+  const deskShadowOn = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowOn);
+  const deskShadowStyle = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowStyle);
+  const theme = useAtrium((s) => s.theme);
   const [ctxPt, setCtxPt] = useState<ContextPoint | null>(null);
   const dragging = useRef(false);
   const live = useRef({ x, y, w, h });
@@ -253,7 +258,7 @@ export function FloatWindow({
       className={cn(
         "widget-reveal group group/w @container absolute flex flex-col overflow-hidden rounded-[18px]",
         paper
-          ? "shadow-[var(--shadow-float)] ring-1 ring-black/15"
+          ? "ring-1 ring-black/15"
           : ghost
             ? "widget-ghost text-card-foreground hover:ring-1 hover:ring-border/40"
             : "widget-glass text-card-foreground",
@@ -265,11 +270,13 @@ export function FloatWindow({
         width: geom.w,
         height: geom.h,
         zIndex: z,
-        background: paper || (ghost ? undefined : deskOpacity < 100 ? cardAlpha(deskOpacity) : undefined),
+        background: paper || (ghost ? undefined : cardAlpha(deskOpacity)),
+        boxShadow: paper ? cardShadow(effectiveShadowStrength({ deskShadow, deskShadowOn }), { light: theme === "light", noInset: true, style: deskShadowStyle }) : undefined,
         color: ink,
         ...(paper ? { "--note-bg": paper } : {}),
       } as CSSProperties}
       data-locked={locked ? "" : undefined}
+      data-compact={!paper && compact ? "" : undefined}
       onPointerDown={onRaise}
       onContextMenu={(e) => {
         if (!shouldOpenContextMenu(e)) return;
@@ -285,6 +292,7 @@ export function FloatWindow({
         aria-label={`${title}: arrows move, Shift+arrows resize`}
         desk={widgetOverlay}
         overlay={widgetOverlay}
+        compact={widgetOverlay && compact}
         className={cn(
           "group/bar touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           !locked && "cursor-grab active:cursor-grabbing",
@@ -315,7 +323,7 @@ export function FloatWindow({
           if (next.w !== w || next.h !== h) onResize(next.w, next.h);
         }}
       />
-      <div className={cn("scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col px-3.5 pb-3.5", paper ? "pt-3" : "pt-0.5")}>{children}</div>
+      <div className={cn("scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col", paper ? "px-3.5 pb-3.5 pt-3" : compact ? "px-2.5 pb-2 pt-0" : "px-3.5 pb-3.5 pt-0.5")}>{children}</div>
       {overlay}
       {!locked ? <ResizeHandles onCorner={(e, corner) => drag(e, corner)} /> : null}
     </article>

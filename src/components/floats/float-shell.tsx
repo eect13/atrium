@@ -19,7 +19,7 @@ import { cn } from "@/lib/core/utils";
 import { shouldOpenContextMenu, type ContextPoint } from "@/lib/core/context-menu";
 import { inkOnPaper } from "@/lib/core/format";
 import { applyDeskFlags, attachNativeSnap, closeThisWindow, resizeThisWindow, revealThisWindow, setNativeAlwaysOnTop, snapThisWindow, startNativeResize, watchNativeBounds, watchNativeClose, type NativeResizeDir } from "@/lib/desktop/native-float";
-import { cardAlpha, deskNeighbours, snapBox, widgetSizePresets } from "@/lib/desktop/desk-snap";
+import { cardAlpha, cardShadow, deskNeighbours, effectiveShadowStrength, snapBox, widgetSizePresets } from "@/lib/desktop/desk-snap";
 import { refreshWidgetData, widgetHasRefresh } from "@/lib/state/widget-refresh";
 import { widgetLook, type DeskSnap } from "@/lib/state/widget-prefs";
 import { useAtrium } from "@/lib/state/store";
@@ -115,9 +115,14 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   const pinnedTop = useAtrium((s) => (kind === "note" ? s.notes.find((n) => n.id === id)?.onTop : s.windows.find((w) => w.id === id)?.onTop) === true);
   const [newsSnap, setNewsSnap] = useState(readNewsSnapshot);
   const inkRedo = useInkRedo();
+  const compact = useAtrium((s) => widgetLook(s.dashPrefs).compact);
   const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
+  const deskShadow = useAtrium((s) => widgetLook(s.dashPrefs).deskShadow);
+  const deskShadowOn = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowOn);
+  const deskShadowStyle = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowStyle);
   const deskDim = useAtrium((s) => widgetLook(s.dashPrefs).deskDim);
   const deskSnap = useAtrium((s) => widgetLook(s.dashPrefs).deskSnap);
+  const theme = useAtrium((s) => s.theme);
   const setWidgetLook = useAtrium((s) => s.setWidgetLook);
   const liveSnapRef = useRef(false);
 
@@ -136,7 +141,20 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
     const onBlur = () => setFocused(false);
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
+    let dead = false;
+    let unlisten: (() => void) | null = null;
+    void import("@tauri-apps/api/webviewWindow")
+      .then(({ getCurrentWebviewWindow }) =>
+        getCurrentWebviewWindow().onFocusChanged((e) => setFocused(e.payload)),
+      )
+      .then((fn) => {
+        if (dead) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
     return () => {
+      dead = true;
+      unlisten?.();
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
     };
@@ -274,8 +292,8 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
       <div className="group/nf relative h-dvh max-h-dvh p-2">
         <article
           data-note-surface
-          className="widget-reveal group/w relative flex h-full flex-col overflow-hidden rounded-[18px] shadow-[var(--shadow-float)] ring-1 ring-black/15"
-          style={{ background: note.color, color: ink, "--note-bg": note.color } as CSSProperties}
+          className="widget-reveal group/w relative flex h-full flex-col overflow-hidden rounded-[18px] border border-black/15"
+          style={{ background: note.color, color: ink, boxShadow: cardShadow(effectiveShadowStrength({ deskShadow, deskShadowOn }), { light: theme === "light", nativeFloat: true, noInset: true, style: deskShadowStyle }), "--note-bg": note.color } as CSSProperties}
           onContextMenu={(e) => {
             if (!shouldOpenContextMenu(e)) return;
             e.preventDefault();
@@ -301,12 +319,15 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
             }}
           />
           {noteTools.anchors}
-          <div data-no-drag className="scroll-auto relative flex min-h-0 flex-1 flex-col">
+          <div data-no-drag className={cn("scroll-auto relative flex min-h-0 flex-1 flex-col", drawing && "overflow-hidden")}>
             <NoteInk
               strokes={note.ink ?? []}
               color={ink}
               active={drawing}
-              onChange={(inkStrokes) => updateNote(note.id, { ink: inkStrokes })}
+              onChange={(inkStrokes) => {
+                inkRedo.forget(note.id);
+                updateNote(note.id, { ink: inkStrokes });
+              }}
               onDone={() => setDrawing(false)}
             />
             <NotePhotos photos={note.photos ?? []} onRemove={(pid) => updateNote(note.id, { photos: (note.photos ?? []).filter((p) => p.id !== pid) })} />
@@ -373,9 +394,10 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
             !isGhost && win.frame && "ring-1 ring-foreground/20",
             deskDim && !focused && "widget-unfocused",
           )}
-          style={isGhost ? { background: "transparent" } : deskOpacity < 100 ? { background: cardAlpha(deskOpacity) } : undefined}
+          style={isGhost ? { background: "transparent" } : { background: cardAlpha(deskOpacity), boxShadow: cardShadow(effectiveShadowStrength({ deskShadow, deskShadowOn }), { light: theme === "light", nativeFloat: true, style: deskShadowStyle }) }}
           data-locked={win.locked ? "" : undefined}
           data-ghost={isGhost ? "" : undefined}
+          data-compact={compact ? "" : undefined}
           onContextMenu={(e) => {
             if (!shouldOpenContextMenu(e)) return;
             e.preventDefault();
@@ -386,6 +408,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
           <TitleBar
             desk
             overlay
+            compact={compact}
             data-tauri-drag-region={!win.locked ? true : undefined}
             className={cn("relative z-[1]", !win.locked && "cursor-grab active:cursor-grabbing")}
             title={WIDGET_LABEL[win.kind]}
@@ -404,6 +427,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
               window: [
                 ...sizeRows,
                 ...snapRows,
+                { label: "Shadow", checked: deskShadowOn, onSelect: () => setWidgetLook({ deskShadowOn: !deskShadowOn }) },
                 { label: "Ghost mode", checked: isGhost, onSelect: () => flip("ghost") },
                 { label: "Frame", checked: Boolean(win.frame), onSelect: () => flip("frame") },
                 { label: "Keep on top", checked: pinnedTop && !win.behind, onSelect: () => flip("onTop") },
@@ -411,7 +435,7 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
               close: [{ label: "Close", onSelect: () => void dismiss(() => closeWindow(win.id)) }],
             })}
           />
-          <div data-no-drag className="scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-0.5">
+          <div data-no-drag className={cn("scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col", compact ? "px-2.5 pb-2 pt-0" : "px-3.5 pb-3.5 pt-0.5")}>
             <WidgetBody kind={win.kind} headlines={newsSnap.items} allHeadlines={newsSnap.all} newsMissed={newsSnap.missed} />
           </div>
         </div>

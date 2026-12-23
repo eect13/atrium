@@ -83,7 +83,7 @@ html {
   /* Unified frosted-glass widget surface (Dashboard + Detached Desktop Widgets). */
   --glass-surface: rgb(18 19 24 / 0.78);
   --glass-border: rgb(255 255 255 / 0.1);
-  --glass-shadow: 0 10px 28px rgb(0 0 0 / 0.42), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.110), 0 8px 22px -6px rgb(0 0 0 / 0.220), inset 0 1px 0 rgb(255 255 255 / 0.07);
 }
 
 html.light {
@@ -130,7 +130,7 @@ html.light {
   --today-accent: #1760b0;
   --glass-surface: rgb(250 248 243 / 0.84);
   --glass-border: rgb(22 21 19 / 0.1);
-  --glass-shadow: 0 10px 26px rgb(22 21 19 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.78);
+  --glass-shadow: 0 1px 2px rgb(22 21 19 / 0.035), 0 8px 20px -6px rgb(22 21 19 / 0.080), inset 0 1px 0 rgb(255 255 255 / 0.78);
 }
 
 /* Hit area ≥ --spacing-hit around a smaller visual. Use only where neighbouring
@@ -343,6 +343,9 @@ html.light {
   @media (min-width: 1024px) {
     .dash-grid {
       grid-auto-rows: 272px;
+    }
+    .dash-grid[data-compact] {
+      grid-auto-rows: 184px;
     }
   }
 

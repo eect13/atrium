@@ -40,8 +40,38 @@ export function ClockView() {
   const [overId, setOverId] = useState<string | null>(null);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(t);
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const stop = () => {
+      if (timeout !== null) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const start = () => {
+      stop();
+      setNow(new Date());
+      // ClockView displays HH:MM (no seconds), so align to the minute boundary and pause when hidden.
+      const msToNextMin = 60_000 - (Date.now() % 60_000) + 25;
+      timeout = setTimeout(() => {
+        setNow(new Date());
+        interval = setInterval(() => setNow(new Date()), 60_000);
+      }, msToNextMin);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start();
+    };
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   const localTz = profile.tz?.trim() || regionOf(profile.region).tz;

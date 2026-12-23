@@ -257,7 +257,7 @@ export function DashboardView({
           </button>
         </div>
       ) : (
-      <div ref={gridRef} className="dash-grid grid grid-cols-1 gap-3 md:gap-4 lg:grid-cols-12">
+      <div ref={gridRef} data-compact={compact ? "" : undefined} className={cn("dash-grid grid grid-cols-1 lg:grid-cols-12", compact ? "gap-2 md:gap-2.5" : "gap-3 md:gap-4")}>
         {visible.map((id) => (
           <DashShell
             key={id}
@@ -266,7 +266,7 @@ export function DashboardView({
             compact={compact}
             className={cn(
               dashSpanClass(id, dashSpan[id]),
-              dashRowClass(id, dashRow[id]),
+              dashRowClass(id, dashRow[id] ?? (compact ? 1 : undefined)),
               draggingId === id && "scale-[0.985] opacity-55",
               draggingId && draggingId !== id && overId === id && "ring-2 ring-primary/80",
             )}
@@ -420,7 +420,7 @@ function DashShell({
       data-arrange={arrange ? "" : undefined}
       tabIndex={arrange ? 0 : undefined}
       className={cn(
-        "widget-glass group/w @container relative flex h-full flex-col overflow-hidden transition-[transform,opacity,box-shadow]",
+        "widget-glass rounded-[18px] group/w @container relative flex h-full flex-col overflow-hidden transition-[transform,opacity,box-shadow]",
         arrange && "cursor-grab touch-none ring-1 ring-ring active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         className,
       )}
@@ -450,7 +450,7 @@ function DashShell({
         contextPoint={ctxPt}
         onContextClose={() => setCtxPt(null)}
       />
-      <div className="scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col px-3.5 pb-3.5 pt-0.5">{children}</div>
+      <div className={cn("scroll-auto relative z-[1] flex min-h-0 flex-1 flex-col", compact ? "px-2.5 pb-2 pt-0" : "px-3.5 pb-3.5 pt-0.5")}>{children}</div>
       {arrange ? (
         <button
           type="button"

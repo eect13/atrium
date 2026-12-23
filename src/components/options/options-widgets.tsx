@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAtrium } from "@/lib/state/store";
 import { nativeWindows } from "@/lib/core/platform";
 import { useFloatsAllowed } from "@/lib/core/use-platform";
-import { LOOK_DEFAULTS, SYSTEM_POLL_OPTIONS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap, type NewsWidgetMode, type SystemPollMs, type SystemWidgetMode } from "@/lib/state/widget-prefs";
+import { LOOK_DEFAULTS, SYSTEM_POLL_OPTIONS, widgetLook, widgetOpts, type ClockStyle, type DeskNew, type DeskSnap, type NewsWidgetMode, type ShadowStyle, type SystemPollMs, type SystemWidgetMode } from "@/lib/state/widget-prefs";
 import { UNLOCK_SHORTCUT, unlockAllNow, unlockShortcutOk } from "@/lib/desktop/desk-unlock";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/core/utils";
@@ -218,6 +218,45 @@ export function WidgetsOptionsCard() {
         <OptionsSwitchRow title="Compact widgets" hint="Each widget shows one size smaller.">
           <Switch aria-label="Compact widgets" checked={look.compact} onCheckedChange={(compact) => setLook({ compact })} />
         </OptionsSwitchRow>
+        <OptionsSwitchRow title="Widget shadow" hint="Soft elevation behind Dashboard cards and floating widgets.">
+          <Switch
+            aria-label="Widget shadow"
+            checked={look.deskShadowOn}
+            onCheckedChange={(deskShadowOn) =>
+              setLook({
+                deskShadowOn,
+                ...(deskShadowOn && look.deskShadow === 0 ? { deskShadow: LOOK_DEFAULTS.deskShadow } : {}),
+              })
+            }
+          />
+        </OptionsSwitchRow>
+        {look.deskShadowOn ? (
+          <>
+            <Row title="Shadow intensity" hint={`${look.deskShadow}% · default ${LOOK_DEFAULTS.deskShadow}%`}>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                aria-label="Shadow intensity"
+                className="h-11 w-48 accent-foreground"
+                value={look.deskShadow}
+                onChange={(e) => setLook({ deskShadow: Number(e.target.value) })}
+              />
+            </Row>
+            <Row title="Shadow style" hint="Soft: diffuse depth. Crisp: tighter edge contour.">
+              <Segmented<ShadowStyle>
+                label="Shadow style"
+                value={look.deskShadowStyle}
+                options={[
+                  { v: "soft", label: "Soft" },
+                  { v: "crisp", label: "Crisp" },
+                ]}
+                onChange={(deskShadowStyle) => setLook({ deskShadowStyle })}
+              />
+            </Row>
+          </>
+        ) : null}
         {canFloat ? (
           <>
             <Row title="Floating widget opacity" hint={`${look.deskOpacity}% · default ${LOOK_DEFAULTS.deskOpacity}%`}>

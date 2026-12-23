@@ -43,13 +43,14 @@ export type WidgetOpts = {
 /** Card 204: look shared by every widget (Options › Clock / Widgets / Desktop widgets). */
 export type ClockStyle = "digital" | "analog";
 export type DeskSnap = "off" | "edges" | "grid";
+export type ShadowStyle = "soft" | "crisp";
 /** Card 212 (Form 209): defaults for new desktop widgets; each widget's ⋯ overrides. All off. */
 export type DeskNew = { lock: boolean; behind: boolean; frame: boolean };
-export type WidgetLook = { clockStyle: ClockStyle; compact: boolean; deskOpacity: number; deskSnap: DeskSnap; deskDim: boolean; deskNew: DeskNew };
+export type WidgetLook = { clockStyle: ClockStyle; compact: boolean; deskOpacity: number; deskShadow: number; deskShadowOn: boolean; deskShadowStyle: ShadowStyle; deskSnap: DeskSnap; deskDim: boolean; deskNew: DeskNew };
 export type DashPrefs = { widgets: Partial<{ [K in keyof WidgetOpts]: Partial<WidgetOpts[K]> }>; look?: Partial<WidgetLook> };
 
 export const DESK_NEW_DEFAULTS: DeskNew = { lock: false, behind: false, frame: false };
-export const LOOK_DEFAULTS: WidgetLook = { clockStyle: "digital", compact: false, deskOpacity: 86, deskSnap: "off", deskDim: true, deskNew: DESK_NEW_DEFAULTS };
+export const LOOK_DEFAULTS: WidgetLook = { clockStyle: "digital", compact: false, deskOpacity: 86, deskShadow: 50, deskShadowOn: true, deskShadowStyle: "soft", deskSnap: "off", deskDim: true, deskNew: DESK_NEW_DEFAULTS };
 
 export function widgetLook(prefs: DashPrefs | undefined): WidgetLook {
   return { ...LOOK_DEFAULTS, ...(prefs?.look ?? {}), deskNew: { ...DESK_NEW_DEFAULTS, ...(prefs?.look?.deskNew ?? {}) } };
@@ -63,6 +64,9 @@ export function normalizeLook(raw: unknown): Partial<WidgetLook> | undefined {
   if (r.clockStyle === "digital" || r.clockStyle === "analog") out.clockStyle = r.clockStyle;
   if (typeof r.compact === "boolean") out.compact = r.compact;
   if (typeof r.deskOpacity === "number" && Number.isFinite(r.deskOpacity)) out.deskOpacity = Math.min(100, Math.max(40, Math.round(r.deskOpacity)));
+  if (typeof r.deskShadow === "number" && Number.isFinite(r.deskShadow)) out.deskShadow = Math.min(100, Math.max(0, Math.round(r.deskShadow)));
+  if (typeof r.deskShadowOn === "boolean") out.deskShadowOn = r.deskShadowOn;
+  if (r.deskShadowStyle === "soft" || r.deskShadowStyle === "crisp") out.deskShadowStyle = r.deskShadowStyle;
   if (r.deskSnap === "off" || r.deskSnap === "edges" || r.deskSnap === "grid") out.deskSnap = r.deskSnap;
   if (typeof r.deskDim === "boolean") out.deskDim = r.deskDim;
   if (r.deskNew && typeof r.deskNew === "object") {

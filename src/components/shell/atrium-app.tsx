@@ -91,6 +91,7 @@ import { toViewId } from "@/lib/core/types";
 import { features } from "@/lib/core/features";
 import { rememberMainWindow } from "@/lib/desktop/native-session";
 import { syncNativeSnapMode } from "@/lib/desktop/native-float";
+import { cardShadow, effectiveShadowStrength } from "@/lib/desktop/desk-snap";
 import { widgetLook } from "@/lib/state/widget-prefs";
 import { captureDeskBoxes } from "@/lib/desktop/desk-capture";
 import { startRealmSync } from "@/lib/state/realm-wire";
@@ -267,9 +268,29 @@ function DeskClock() {
         })} · ${city}`,
       );
     };
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
+    let t: ReturnType<typeof setInterval> | null = null;
+    const stop = () => {
+      if (t !== null) {
+        clearInterval(t);
+        t = null;
+      }
+    };
+    const start = () => {
+      stop();
+      tick();
+      t = setInterval(tick, 1000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start();
+    };
+    if (document.visibilityState !== "hidden") start();
+    else tick();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, [profile, hour24, showTopBar]);
   if (!showTopBar) return null;
   return (
@@ -509,9 +530,21 @@ export function AtriumApp() {
   useEffect(() => onStorageQuota((message) => toast(message)), []);
   useEffect(() => onStateFileWarning((message) => toast(message)), []);
   const deskSnap = useAtrium((s) => widgetLook(s.dashPrefs).deskSnap);
+  const deskShadow = useAtrium((s) => widgetLook(s.dashPrefs).deskShadow);
+  const deskShadowOn = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowOn);
+  const deskShadowStyle = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowStyle);
   useEffect(() => {
     void syncNativeSnapMode(deskSnap);
   }, [deskSnap]);
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--glass-shadow",
+      cardShadow(effectiveShadowStrength({ deskShadow, deskShadowOn }), {
+        light: theme === "light",
+        style: deskShadowStyle,
+      }),
+    );
+  }, [deskShadow, deskShadowOn, deskShadowStyle, theme]);
 
   useEffect(() => {
     if (!features.googleCalendar) return;

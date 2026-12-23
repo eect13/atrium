@@ -61,6 +61,7 @@ pub fn set_mode(mode: &str) {
     SNAP_MODE.store(SnapMode::parse(mode) as u8, Ordering::Relaxed);
 }
 
+#[cfg(windows)]
 fn current_mode() -> SnapMode {
     SnapMode::from_u8(SNAP_MODE.load(Ordering::Relaxed))
 }
