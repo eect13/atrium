@@ -351,7 +351,7 @@ function ProfileFields({ profile, setProfile }: { profile: Profile; setProfile: 
             </option>
           ))}
         </select>
-        <p className="text-xs text-muted-foreground">Calendar and weather hours follow this clock. Changing it does not hide any market.</p>
+        <p className="text-xs text-muted-foreground">Calendar hours follow this clock. Weather follows your pinned city&apos;s local time. Changing it does not hide any market.</p>
       </div>
       <div className="space-y-1">
         <p className="text-xs uppercase tracking-[0.06em] text-muted-foreground">Tape currency</p>
@@ -935,7 +935,7 @@ export function OptionsView() {
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Drag any floating widget&apos;s top bar, resize any corner, or press Esc to dock.
+            Drag any floating widget&apos;s top bar, resize any corner, or press Esc to dock. &ldquo;Bring windows home&rdquo; resets all open floating widgets and pinned notes back onto your primary screen if any went off-screen or hidden.
           </p>
           <div className="rounded-xl bg-muted/60 px-4 py-3 text-sm">
             <span className="font-medium text-foreground">{windows.length}</span>{" "}

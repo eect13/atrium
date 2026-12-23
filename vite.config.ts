@@ -32,11 +32,14 @@ async function handleLocalProxy(req: IncomingMessage, res: ServerResponse, next:
       host = "";
     }
     const isPoliteApiHost =
-      host === "en.wikipedia.org" || host === "en.wikiquote.org" || host === "api.met.no";
+      host === "en.wikipedia.org" ||
+      host === "en.wikiquote.org" ||
+      host === "api.met.no" ||
+      host === "nominatim.openstreetmap.org";
     const upstream = await fetch(target, {
       headers: {
         "user-agent": isPoliteApiHost
-          ? "Atrium/1.4 (https://github.com/eect13/atrium)"
+          ? "Atrium/1.4 (+https://github.com/eect13/atrium)"
           : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
         accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
       },

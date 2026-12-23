@@ -90,7 +90,7 @@ import { WATCH_CATALOG, type Feed, type ModuleId, type NewsItem, type ViewId } f
 import { toViewId } from "@/lib/core/types";
 import { features } from "@/lib/core/features";
 import { rememberMainWindow } from "@/lib/desktop/native-session";
-import { syncNativeSnapMode } from "@/lib/desktop/native-float";
+import { homeNativeFloats, syncNativeSnapMode } from "@/lib/desktop/native-float";
 import { cardShadow, effectiveShadowStrength } from "@/lib/desktop/desk-snap";
 import { widgetLook } from "@/lib/state/widget-prefs";
 import { captureDeskBoxes } from "@/lib/desktop/desk-capture";
@@ -954,7 +954,12 @@ export function AtriumApp() {
           toggleTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
           homeWindows: () => {
             homeWindows();
-            toast("Brought windows home");
+            const st = useAtrium.getState();
+            void homeNativeFloats([
+              ...st.windows.map((w) => ({ kind: "widget" as const, id: w.id, x: w.x, y: w.y })),
+              ...st.notes.filter((n) => n.pinned).map((n) => ({ kind: "note" as const, id: n.id, x: n.x, y: n.y })),
+            ]);
+            toast("Brought floating windows back on-screen");
           },
           closeAllFloats: () => closeAllWindows(),
           backupProfile: () => {

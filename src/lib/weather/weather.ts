@@ -1,9 +1,9 @@
 import { groupBy } from "../core/group-by";
-import { deskZone, partsInTz } from "../core/format";
+import { partsInTz } from "../core/format";
 import { httpJson, isTauri, retryAfterSeconds } from "../core/http";
 import { parsePostal, postalCountries, type PostalHint } from "./postal";
 import { APP_VERSION } from "../core/version";
-import { aqiBand, samePlace, solarDay, sunClock, uvBand } from "./weather-meta";
+import { approxTzForLon, aqiBand, samePlace, solarDay, sunClock, uvBand } from "./weather-meta";
 
 export { parsePostal };
 export { aqiBand, samePlace, solarDay, sunClock, uvBand };
@@ -49,6 +49,8 @@ export type WeatherPayload = {
   error?: boolean;
   /** Card 228: which forecast served this (credits line). Missing on older cached payloads = Open-Meteo. */
   source?: "open-meteo" | "met";
+  /** IANA timezone (or Etc/GMT fallback) matching the returned hourly/daily wall-clock stamps. */
+  timezone?: string;
   current?: {
     temperature_2m: number;
     weather_code: number;
@@ -98,16 +100,10 @@ export async function nominatimGet(url: URL, now = () => Date.now()): Promise<un
   nominatimNext = Math.max(now(), nominatimNext) + NOMINATIM_GAP_MS;
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   let json: unknown;
-  if (isTauri()) {
-    try {
-      json = await httpJson<unknown>(key, { "User-Agent": UA, Accept: "application/json" });
-    } catch {
-      return null;
-    }
-  } else {
-    const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(4_000) });
-    if (!res.ok) return null;
-    json = (await res.json()) as unknown;
+  try {
+    json = await httpJson<unknown>(key, { "User-Agent": UA, Accept: "application/json" });
+  } catch {
+    return null;
   }
   if (nominatimCache.size >= 120) {
     const oldest = nominatimCache.keys().next().value;
@@ -118,17 +114,22 @@ export async function nominatimGet(url: URL, now = () => Date.now()): Promise<un
 }
 const CACHE_MS = 15 * 60_000;
 const STALE_MS = 6 * 60 * 60_000;
-const FETCH_MS = 5_000;
+const FETCH_MS = 9_000;
 const cache = new Map<string, { exp: number; staleExp: number; data: WeatherPayload }>();
 
+export function clearWeatherCache() {
+  cache.clear();
+}
+
 function cacheKey(lat: number, lon: number, tz: string) {
-  return `v13:${lat.toFixed(3)},${lon.toFixed(3)},${tz}`;
+  return `v14:${lat.toFixed(3)},${lon.toFixed(3)},${tz}`;
 }
 
 function zoneName(tz?: string) {
+  if (!tz || tz === "auto") return "auto";
   if (tz === "UTC" || tz === "GMT") return tz;
-  if (tz && /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz)) return tz;
-  return deskZone().tz;
+  if (/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz)) return tz;
+  return "auto";
 }
 
 function tzDay(d: Date, tz: string) {
@@ -183,14 +184,22 @@ async function getWeatherJson<T>(url: URL, ms: number, tries = 3): Promise<T | n
         await new Promise((r) => setTimeout(r, delayMs));
         continue;
       }
+      if (res.status === 400 || res.status === 404) return null;
       if (!res.ok) return null;
       return (await res.json()) as T;
     } catch {
-      if (i + 1 < tries) {
-        await new Promise((r) => setTimeout(r, 400 * (i + 1)));
-        continue;
+      try {
+        return await httpJson<T>(href, { Accept: "application/json" });
+      } catch (fallbackErr) {
+        if (fallbackErr instanceof Error && (fallbackErr.message.startsWith("HTTP 400") || fallbackErr.message.startsWith("HTTP 404"))) {
+          return null;
+        }
+        if (i + 1 < tries) {
+          await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+          continue;
+        }
+        return null;
       }
-      return null;
     }
   }
   return null;
@@ -302,22 +311,14 @@ async function fromMetNo(lat: number, lon: number, tz: string): Promise<WeatherP
   url.searchParams.set("lat", String(lat));
   url.searchParams.set("lon", String(lon));
   try {
-    const json = isTauri()
-      ? await httpJson<{ properties?: { timeseries?: MetRow[] } }>(url.toString(), {
-          Accept: "application/json",
-          "User-Agent": UA,
-        })
-      : await (async () => {
-          const res = await fetch(url, {
-            headers: { accept: "application/json", "user-agent": UA },
-            signal: AbortSignal.timeout(FETCH_MS),
-          });
-          if (!res.ok) return null;
-          return (await res.json()) as { properties?: { timeseries?: MetRow[] } };
-        })();
+    const json = await httpJson<{ properties?: { timeseries?: MetRow[] } }>(url.toString(), {
+      Accept: "application/json",
+      "User-Agent": UA,
+    });
     if (!json) return null;
-    const out = fromMetSeries(json.properties?.timeseries ?? [], tz);
-    return out ? { ...out, source: "met" } : out;
+    const metTz = tz === "auto" ? approxTzForLon(lon) : tz;
+    const out = fromMetSeries(json.properties?.timeseries ?? [], metTz);
+    return out ? { ...out, source: "met", timezone: metTz } : out;
   } catch {
     return null;
   }
@@ -332,8 +333,9 @@ async function firstWeather(lat: number, lon: number, tz: string): Promise<Weath
   if (!forecast?.current || !forecast.daily) return forecast;
   if (aqi != null) forecast.current.us_aqi = aqi;
   if (!forecast.daily.sunrise?.[0]) {
-    forecast.daily.sunrise = forecast.daily.time.map((t) => solarDay(lat, lon, new Date(`${t}T12:00:00Z`), tz).sunrise ?? "");
-    forecast.daily.sunset = forecast.daily.time.map((t) => solarDay(lat, lon, new Date(`${t}T12:00:00Z`), tz).sunset ?? "");
+    const sunTz = forecast.timezone || (tz === "auto" ? approxTzForLon(lon) : tz);
+    forecast.daily.sunrise = forecast.daily.time.map((t) => solarDay(lat, lon, new Date(`${t}T12:00:00Z`), sunTz).sunrise ?? "");
+    forecast.daily.sunset = forecast.daily.time.map((t) => solarDay(lat, lon, new Date(`${t}T12:00:00Z`), sunTz).sunset ?? "");
   }
   return forecast;
 }
@@ -341,7 +343,7 @@ async function firstWeather(lat: number, lon: number, tz: string): Promise<Weath
 export async function fetchWeather({
   data,
 }: {
-  data: { lat: number; lon: number; tz?: string };
+  data: { lat: number; lon: number; tz?: string; force?: boolean };
 }): Promise<WeatherPayload> {
   const lat = Number(data.lat);
   const lon = Number(data.lon);
@@ -349,7 +351,7 @@ export async function fetchWeather({
   const tz = zoneName(data.tz);
   const key = cacheKey(lat, lon, tz);
   const hit = cache.get(key);
-  if (hit && hit.exp > Date.now()) return hit.data;
+  if (!data.force && hit && hit.exp > Date.now()) return hit.data;
   const pending = weatherInflight.get(key);
   if (pending) return pending;
   const run = (async (): Promise<WeatherPayload> => {
@@ -381,14 +383,10 @@ async function lookupZippopotam(postal: string, countries: string[]): Promise<Pl
   const code = postal.replace(/\s+/g, "");
   for (const country of countries.slice(0, 4)) {
     try {
-      const res = await fetch(`https://api.zippopotam.us/${country}/${encodeURIComponent(code)}`, {
-        signal: AbortSignal.timeout(3_500),
-      });
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
+      const json = await httpJson<{
         "country abbreviation"?: string;
         places?: { "place name"?: string; state?: string; latitude?: string; longitude?: string }[];
-      };
+      }>(`https://api.zippopotam.us/${country}/${encodeURIComponent(code)}`, { Accept: "application/json" });
       const place = json.places?.[0];
       const lat = Number(place?.latitude);
       const lon = Number(place?.longitude);
@@ -450,9 +448,7 @@ async function lookupNames(name: string, cc: string, count: number): Promise<Pla
   url.searchParams.set("language", "en");
   url.searchParams.set("format", "json");
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(4_000) });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { results?: GeoRow[] };
+    const json = await httpJson<{ results?: GeoRow[] }>(url.toString(), { Accept: "application/json" });
     const rows = [...(json.results ?? [])];
     if (cc) rows.sort((a, b) => Number(b.country_code?.toUpperCase() === cc) - Number(a.country_code?.toUpperCase() === cc));
     return rows

@@ -240,6 +240,18 @@ export async function closeAllNativeFloatsForExit(timeoutMs = 1500) {
   }
 }
 
+/** Rejects Windows hidden/minimized sentinel coordinates (e.g. -32000,-32000) and degenerate sizes. */
+export function isValidNativeBox(box: { x: number; y: number; w: number; h: number }): boolean {
+  return (
+    Number.isFinite(box.x) &&
+    Number.isFinite(box.y) &&
+    box.x > -10_000 &&
+    box.y > -10_000 &&
+    box.w >= 100 &&
+    box.h >= 80
+  );
+}
+
 /** Card 204 (Card 203 S3c): read every open float's box from main before closing, so a pending debounce is not lost. */
 export async function captureFloatBoxes(): Promise<{ label: string; box: { x: number; y: number; w: number; h: number } }[]> {
   if (!nativeWindows()) return [];
@@ -250,10 +262,21 @@ export async function captureFloatBoxes(): Promise<{ label: string; box: { x: nu
     for (const w of await getAllWebviewWindows()) {
       if (w.label === self || w.label === "menu") continue;
       try {
+        const [visible, minimized] = await Promise.all([
+          w.isVisible().catch(() => true),
+          w.isMinimized().catch(() => false),
+        ]);
+        if (!visible || minimized) continue;
         const scale = await w.scaleFactor();
         const pos = await w.outerPosition();
         const size = await w.innerSize();
-        out.push({ label: w.label, box: { x: Math.round(pos.x / scale), y: Math.round(pos.y / scale), w: Math.round(size.width / scale), h: Math.round(size.height / scale) } });
+        const box = {
+          x: Math.round(pos.x / scale),
+          y: Math.round(pos.y / scale),
+          w: Math.round(size.width / scale),
+          h: Math.round(size.height / scale),
+        };
+        if (isValidNativeBox(box)) out.push({ label: w.label, box });
       } catch {
         /* window already gone */
       }
@@ -326,15 +349,21 @@ export function watchNativeBounds(onBox: (box: { x: number; y: number; w: number
     const save = async () => {
       if (dead) return;
       try {
+        const [visible, minimized] = await Promise.all([
+          win.isVisible().catch(() => true),
+          win.isMinimized().catch(() => false),
+        ]);
+        if (!visible || minimized) return;
         const scale = await win.scaleFactor();
         const pos = await win.outerPosition();
         const size = await win.innerSize();
-        onBox({
+        const box = {
           x: Math.round(pos.x / scale),
           y: Math.round(pos.y / scale),
           w: Math.round(size.width / scale),
           h: Math.round(size.height / scale),
-        });
+        };
+        if (isValidNativeBox(box)) onBox(box);
       } catch {
         /* window gone */
       }
@@ -415,7 +444,10 @@ export async function homeNativeFloats(items: { kind: "note" | "widget"; id: str
     await Promise.all(
       items.map(async (it) => {
         const win = await WebviewWindow.getByLabel(labelFor(it.kind, it.id));
-        if (win) await win.setPosition(new LogicalPosition(Math.round(it.x), Math.round(it.y))).catch(() => {});
+        if (!win) return;
+        await win.unminimize().catch(() => {});
+        await win.show().catch(() => {});
+        await win.setPosition(new LogicalPosition(Math.round(it.x), Math.round(it.y))).catch(() => {});
       }),
     );
   } catch {

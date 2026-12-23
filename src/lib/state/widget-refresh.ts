@@ -1,11 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { syncNow } from "@/lib/calendar/accounts";
+import { clearWeatherCache } from "@/lib/weather/weather";
 
 export const NEWS_REFRESH_SIGNAL = "atrium.news.refresh";
 
 /** Trigger a live refresh for a single widget from its hover action pill. */
 export function refreshWidgetData(id: string, queryClient: QueryClient) {
   if (id === "weather") {
+    clearWeatherCache();
     void queryClient.invalidateQueries({ queryKey: ["weather"] });
     return;
   }

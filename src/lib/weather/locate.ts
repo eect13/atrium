@@ -1,4 +1,4 @@
-import { httpJson, isTauri, withTimeout } from "../core/http";
+import { httpJson, withTimeout } from "../core/http";
 import { reversePlace, type PlaceHit } from "./weather";
 
 export type LocateResult = { hit: PlaceHit; via: "gps" | "network" };
@@ -24,27 +24,13 @@ async function gpsFix(): Promise<{ lat: number; lon: number } | null> {
 
 async function readGeojs(): Promise<PlaceHit | null> {
   try {
-    const json = isTauri()
-      ? await httpJson<{
-          city?: string;
-          region?: string;
-          country?: string;
-          latitude?: string | number;
-          longitude?: string | number;
-        }>("https://get.geojs.io/v1/ip/geo.json")
-      : await (async () => {
-          const res = await fetch("https://get.geojs.io/v1/ip/geo.json", {
-            signal: AbortSignal.timeout(5_000),
-          });
-          if (!res.ok) return null;
-          return (await res.json()) as {
-            city?: string;
-            region?: string;
-            country?: string;
-            latitude?: string | number;
-            longitude?: string | number;
-          };
-        })();
+    const json = await httpJson<{
+      city?: string;
+      region?: string;
+      country?: string;
+      latitude?: string | number;
+      longitude?: string | number;
+    }>("https://get.geojs.io/v1/ip/geo.json", { Accept: "application/json" });
     if (!json) return null;
     const lat = Number(json.latitude);
     const lon = Number(json.longitude);
@@ -58,27 +44,14 @@ async function readGeojs(): Promise<PlaceHit | null> {
 
 async function readIpwho(): Promise<PlaceHit | null> {
   try {
-    const json = isTauri()
-      ? await httpJson<{
-          success?: boolean;
-          city?: string;
-          region?: string;
-          country?: string;
-          latitude?: number;
-          longitude?: number;
-        }>("https://ipwho.is/")
-      : await (async () => {
-          const res = await fetch("https://ipwho.is/", { signal: AbortSignal.timeout(5_000) });
-          if (!res.ok) return null;
-          return (await res.json()) as {
-            success?: boolean;
-            city?: string;
-            region?: string;
-            country?: string;
-            latitude?: number;
-            longitude?: number;
-          };
-        })();
+    const json = await httpJson<{
+      success?: boolean;
+      city?: string;
+      region?: string;
+      country?: string;
+      latitude?: number;
+      longitude?: number;
+    }>("https://ipwho.is/", { Accept: "application/json" });
     if (!json || json.success === false) return null;
     const lat = Number(json.latitude);
     const lon = Number(json.longitude);

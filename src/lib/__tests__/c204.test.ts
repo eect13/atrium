@@ -8,6 +8,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { applyRealmPatch, realmRole, realmStorage, topLevelDiff, type Patch } from "../state/realm-sync.ts";
 import { normalizeDashPrefs, widgetLook, WIDGET_DEFAULTS, WIDGET_OPTION_ROWS } from "../state/widget-prefs.ts";
 import { cardAlpha, cardShadow, effectiveShadowStrength, snapBox } from "../desktop/desk-snap.ts";
+import { isValidNativeBox } from "../desktop/native-float.ts";
 import { googleStatusRow } from "../calendar/google-status.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -197,4 +198,13 @@ test("C204 no time bars: DayBand and the free/busy strip are gone; clock ladder 
   assert.match(read("src/components/clock/analog-clock.tsx"), /role="img"/);
   // Card 217 (Form 216b): the Notes-only header is gone; width rules live in the shared TitleBar.
   assert.match(read("src/lib/state/title-bar.ts"), /sm: 220, md: 300, lg: 420/);
+});
+
+
+test("isValidNativeBox rejects Windows hidden/minimized sentinels and keeps secondary monitors", () => {
+  assert.equal(isValidNativeBox({ x: 100, y: 120, w: 320, h: 240 }), true);
+  assert.equal(isValidNativeBox({ x: -1200, y: 80, w: 320, h: 240 }), true);
+  assert.equal(isValidNativeBox({ x: -32000, y: -32000, w: 320, h: 240 }), false);
+  assert.equal(isValidNativeBox({ x: 0, y: 0, w: 0, h: 0 }), false);
+  assert.equal(isValidNativeBox({ x: 10, y: 10, w: 80, h: 200 }), false);
 });

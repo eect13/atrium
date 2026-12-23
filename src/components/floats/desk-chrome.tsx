@@ -1,6 +1,7 @@
 "use client";
 
 import { AppWindow, House } from "lucide-react";
+import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { groupItems, type MenuRow } from "@/lib/core/menu-groups";
@@ -106,6 +107,7 @@ export function DeskMenu() {
                 ...st.windows.map((w) => ({ kind: "widget" as const, id: w.id, x: w.x, y: w.y })),
                 ...st.notes.filter((n) => n.pinned).map((n) => ({ kind: "note" as const, id: n.id, x: n.x, y: n.y })),
               ]);
+              toast("Brought floating windows back on-screen");
             },
           },
         ]

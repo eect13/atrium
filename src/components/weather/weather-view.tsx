@@ -72,7 +72,7 @@ export function WeatherView() {
 
       {showPinPanel ? (
         <div className="widget-glass mb-5 max-w-lg rounded-2xl p-4">
-          <WeatherPin />
+          <WeatherPin onPinned={() => setEditingPlace(false)} />
           <p className="mt-2 text-xs text-muted-foreground">
             City or ZIP. 10001 is New York even on a Philippines desk.
           </p>

@@ -4,7 +4,9 @@
 //! - tray menu: Open Atrium · Show widgets · Hide widgets | Unlock all widgets · Bring widgets to front | Quit.
 //! Unlock clears click-through from Rust directly (works even if a webview is busy), then tells
 //! main, the only writer, to clear `locked` on every window so it persists.
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
@@ -66,6 +68,7 @@ pub const UNLOCK_EVENT: &str = "atrium:unlock-all";
 pub const SHORTCUT_LABEL: &str = "Ctrl+Shift+F12";
 pub const SUMMON_SHORTCUT_LABEL: &str = "Ctrl+Shift+A";
 static SHORTCUT_OK: AtomicBool = AtomicBool::new(false);
+static HIDDEN_POS: Mutex<Option<HashMap<String, tauri::PhysicalPosition<i32>>>> = Mutex::new(None);
 
 pub fn unlock_shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::F12)
@@ -140,12 +143,28 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.on_menu_event(|app, ev| match ev.id().as_ref() {
         "open" => focus_main(app),
-        "show" => floats(app).iter().for_each(|w| {
-            let _ = w.show();
-        }),
-        "hide" => floats(app).iter().for_each(|w| {
-            let _ = w.hide();
-        }),
+        "show" => {
+            let mut saved = HIDDEN_POS.lock().ok();
+            floats(app).iter().for_each(|w| {
+                let _ = w.unminimize();
+                let _ = w.show();
+                if let Some(pos) = saved.as_mut().and_then(|m| m.as_mut()).and_then(|m| m.remove(w.label())) {
+                    let _ = w.set_position(pos);
+                }
+            });
+        }
+        "hide" => {
+            let mut saved = HIDDEN_POS.lock().ok();
+            let mut map = saved.as_mut().map(|opt| opt.get_or_insert_with(HashMap::new));
+            floats(app).iter().for_each(|w| {
+                if let (Some(m), Ok(pos)) = (map.as_deref_mut(), w.outer_position()) {
+                    if pos.x > -10_000 && pos.y > -10_000 {
+                        m.insert(w.label().to_string(), pos);
+                    }
+                }
+                let _ = w.hide();
+            });
+        }
         "unlock" => unlock_all(app),
         "front" => floats(app).iter().for_each(|w| {
             let _ = w.unminimize();

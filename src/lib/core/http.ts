@@ -116,7 +116,6 @@ const LOCAL_DIRECT_CORS_HOSTS = new Set([
   "api.zippopotam.us",
   "get.geojs.io",
   "ipwho.is",
-  "nominatim.openstreetmap.org",
 ]);
 const learnedCorsProxyHosts = new Set<string>();
 

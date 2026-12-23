@@ -70,13 +70,40 @@ function isoInTz(d: Date, tz: string) {
   return `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`;
 }
 
-function gmtEtc(lon: number) {
+export function approxTzForLon(lon: number) {
   const hours = Math.max(-12, Math.min(12, Math.round(lon / 15)));
   return hours <= 0 ? `Etc/GMT+${-hours}` : `Etc/GMT-${hours}`;
 }
 
+/** Calendar date (`YYYY-MM-DD`) and hour (0–23) in an IANA timezone, falling back to UTC on invalid zones. */
+export function nowInZone(tz?: string, at = new Date()): { dateKey: string; hour: number } {
+  const candidate = tz?.trim() || "UTC";
+  const format = (zone: string) => {
+    const map: Record<string, string> = {};
+    for (const part of new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(at)) {
+      if (part.type !== "literal") map[part.type] = part.value;
+    }
+    return {
+      dateKey: `${map.year}-${map.month}-${map.day}`,
+      hour: Number(map.hour) % 24,
+    };
+  };
+  try {
+    return format(candidate);
+  } catch {
+    return format("UTC");
+  }
+}
+
 /** NOAA-style sunrise / sunset as local ISO. Pass `tz` or we guess from longitude. */
-export function solarDay(lat: number, lon: number, at = new Date(), tz = gmtEtc(lon)) {
+export function solarDay(lat: number, lon: number, at = new Date(), tz = approxTzForLon(lon)) {
   const rad = Math.PI / 180;
   const noon = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate(), 12, 0, 0);
   const n = julianDay(noon) - 2_451_545 + 0.0008;
@@ -94,4 +121,65 @@ export function solarDay(lat: number, lon: number, at = new Date(), tz = gmtEtc(
     sunrise: isoInTz(fromJulian(jtransit - omegaDeg / 360), tz),
     sunset: isoInTz(fromJulian(jtransit + omegaDeg / 360), tz),
   };
+}
+
+export type ForecastHourlyInput = {
+  time: string[];
+  temperature_2m: number[];
+  precipitation_probability?: number[];
+  precipitation?: number[];
+  uv_index?: number[];
+};
+
+export type ForecastHourPoint = {
+  t: string;
+  temp: number;
+  rain?: number;
+  mm?: number;
+  uv?: number;
+};
+
+/** Slice upcoming hours starting at or after `nowKey`T`nowHour`:00, falling back to the tail on stale caches. */
+export function sliceForecastHours(
+  hourly: ForecastHourlyInput | undefined,
+  count: number,
+  nowKey: string,
+  nowHour: number,
+): ForecastHourPoint[] {
+  if (!hourly?.time?.length || count <= 0) return [];
+  const nowStamp = `${nowKey}T${String(nowHour).padStart(2, "0")}:00`;
+  const idx = hourly.time.findIndex((t) => t >= nowStamp);
+  const start = idx >= 0 ? idx : Math.max(0, hourly.time.length - count);
+  const out: ForecastHourPoint[] = [];
+  const end = Math.min(hourly.time.length, start + count);
+  for (let i = start; i < end; i += 1) {
+    const t = hourly.time[i];
+    const temp = hourly.temperature_2m[i];
+    if (!t || typeof temp !== "number" || !Number.isFinite(temp)) continue;
+    out.push({
+      t,
+      temp,
+      rain: hourly.precipitation_probability?.[i],
+      mm: hourly.precipitation?.[i],
+      uv: hourly.uv_index?.[i],
+    });
+  }
+  return out;
+}
+
+/** True when a weather payload contains usable current + daily forecast data (never `{ error: true }`). */
+export function isValidWeatherData(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false;
+  const d = data as {
+    error?: unknown;
+    current?: { temperature_2m?: unknown };
+    daily?: { time?: unknown; temperature_2m_max?: unknown };
+  };
+  if (d.error) return false;
+  if (!d.current || typeof d.current.temperature_2m !== "number" || !Number.isFinite(d.current.temperature_2m)) {
+    return false;
+  }
+  if (!d.daily || !Array.isArray(d.daily.time) || d.daily.time.length === 0) return false;
+  if (!Array.isArray(d.daily.temperature_2m_max) || d.daily.temperature_2m_max.length === 0) return false;
+  return true;
 }

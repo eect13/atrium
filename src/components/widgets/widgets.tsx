@@ -63,7 +63,8 @@ import { FEED_ALL, feedDigest, feedSummary, interestStock, withHub, withoutHub, 
 import { picksFor, whyLine, withDismissed, withoutDismissed } from "@/lib/feed/topic-finder";
 import { WATCH_CATALOG, type CalendarEvent, type NewsItem, type QuoteCcy, type WatchItem, type WidgetKind } from "@/lib/core/types";
 import { cn } from "@/lib/core/utils";
-import { WeatherGlance } from "@/components/weather/weather-panel";
+import { WeatherGlance, useWeather } from "@/components/weather/weather-panel";
+import { hasWeatherPin } from "@/lib/weather/weather";
 import { useMarkets } from "@/components/finance/use-markets";
 import { LOCAL_QUOTES, loadDeskQuotes, quoteFromStorageEvent, readQuoteSeed, readQuoteSession, writeQuoteSession } from "@/lib/quotes/quotes";
 import { storyAge, storyDesk, tagStory } from "@/lib/feed/headline";
@@ -88,44 +89,59 @@ export function WeatherBody() {
     return () => clearInterval(t);
   }, []);
   const z = deskZone();
+  const weather = useWeather();
+  const pinned = hasWeatherPin(profile);
   const centered = opts.align === "center";
   const autoCenter = opts.align === "auto";
-  const cityLabel = profile.city.trim() || (profile.tz || z.tz).split("/").pop()?.replace(/_/g, " ") || "";
+  const headerTz = weather.data?.timezone || profile.tz?.trim() || z.tz;
+  const cityLabel = profile.city.trim() || headerTz.split("/").pop()?.replace(/_/g, " ") || "";
   const shortCity = cityLabel.split(",")[0]?.trim() || cityLabel;
-  const dateLabel = now.toLocaleDateString(z.locale, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    timeZone: z.tz,
-  });
+  let dateLabel: string;
+  try {
+    dateLabel = now.toLocaleDateString(z.locale, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: headerTz,
+    });
+  } catch {
+    dateLabel = now.toLocaleDateString(z.locale, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: z.tz,
+    });
+  }
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="my-auto flex flex-col @[220px]:my-0">
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground",
-            compact ? "mb-1.5" : "mb-2.5",
-            centered && "justify-center text-center",
-            autoCenter && "justify-center text-center @[220px]:justify-start @[220px]:text-left",
-            !centered && !autoCenter && "justify-start",
-          )}
-        >
-          {profile.city.trim() ? (
-            <button
-              type="button"
-              data-no-drag
-              title={cityLabel}
-              className="truncate font-medium text-foreground/90 transition-colors hover:text-foreground hover:underline"
-              onClick={() => void openInAtrium("weather", setView)}
-            >
-              {shortCity}
-            </button>
-          ) : (
-            <span title={cityLabel} className="truncate font-medium text-foreground/90">{shortCity}</span>
-          )}
-          <span aria-hidden className="opacity-45">·</span>
-          <span className="shrink-0">{dateLabel}</span>
-        </div>
+        {pinned ? (
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground",
+              compact ? "mb-1.5" : "mb-2.5",
+              centered && "justify-center text-center",
+              autoCenter && "justify-center text-center @[220px]:justify-start @[220px]:text-left",
+              !centered && !autoCenter && "justify-start",
+            )}
+          >
+            {profile.city.trim() ? (
+              <button
+                type="button"
+                data-no-drag
+                title={cityLabel}
+                className="truncate font-medium text-foreground/90 transition-colors hover:text-foreground hover:underline"
+                onClick={() => void openInAtrium("weather", setView)}
+              >
+                {shortCity}
+              </button>
+            ) : (
+              <span title={cityLabel} className="truncate font-medium text-foreground/90">{shortCity}</span>
+            )}
+            <span aria-hidden className="opacity-45">·</span>
+            <span className="shrink-0">{dateLabel}</span>
+          </div>
+        ) : null}
         <WeatherGlance
           hours={compact ? 4 : 6}
           days={compact ? 4 : 7}

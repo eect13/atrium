@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parsePostal, postalCountries } from "./postal.ts";
-import { aqiBand, samePlace, solarDay, sunClock, uvBand } from "./weather-meta.ts";
+import { approxTzForLon, aqiBand, isValidWeatherData, nowInZone, samePlace, sliceForecastHours, solarDay, sunClock, uvBand } from "./weather-meta.ts";
 
 test("parsePostal reads PH / US / ZIP+4 digits", () => {
   assert.deepEqual(parsePostal("1740"), { postal: "1740", hint: "ph" });
@@ -70,4 +70,67 @@ test("solarDay returns a NY sunrise before noon local", () => {
   const setH = Number(sun.sunset.slice(11, 13));
   assert.ok(riseH >= 4 && riseH <= 8, sun.sunrise);
   assert.ok(setH >= 16 && setH <= 20, sun.sunset);
+});
+
+test("sliceForecastHours handles same-day, midnight rollover, stale cache, and non-finite values", () => {
+  const hourly = {
+    time: ["2026-12-24T02:00", "2026-12-24T03:00", "2026-12-24T04:00", "2026-12-24T05:00"],
+    temperature_2m: [26, Number.NaN, 28, 29],
+    precipitation_probability: [10, 20, 30, 40],
+    precipitation: [0, 0.2, 0.5, 1.0],
+    uv_index: [0, 0, 1, 2],
+  };
+
+  // Same-day normal slice filters non-finite temperature
+  const sameDay = sliceForecastHours(hourly, 4, "2026-12-24", 2);
+  assert.deepEqual(
+    sameDay.map((h) => h.t),
+    ["2026-12-24T02:00", "2026-12-24T04:00", "2026-12-24T05:00"],
+  );
+  assert.equal(sameDay[1]?.mm, 0.5);
+  assert.equal(sameDay[1]?.uv, 1);
+
+  // Midnight rollover (all timestamps are tomorrow >= nowStamp)
+  const rollover = sliceForecastHours(hourly, 2, "2026-12-23", 23);
+  assert.deepEqual(
+    rollover.map((h) => h.t),
+    ["2026-12-24T02:00"],
+  );
+
+  // Stale cached forecast (all timestamps are earlier than nowStamp) falls back to tail
+  const stale = sliceForecastHours(hourly, 2, "2026-12-25", 10);
+  assert.deepEqual(
+    stale.map((h) => h.t),
+    ["2026-12-24T04:00", "2026-12-24T05:00"],
+  );
+
+  // Empty / undefined hourly
+  assert.deepEqual(sliceForecastHours(undefined, 6, "2026-12-24", 2), []);
+  assert.deepEqual(sliceForecastHours({ time: [], temperature_2m: [] }, 6, "2026-12-24", 2), []);
+});
+
+test("isValidWeatherData rejects error and malformed payloads", () => {
+  assert.equal(isValidWeatherData(null), false);
+  assert.equal(isValidWeatherData({ error: true }), false);
+  assert.equal(isValidWeatherData({ current: { temperature_2m: 25 }, daily: { time: [], temperature_2m_max: [] } }), false);
+  assert.equal(
+    isValidWeatherData({ current: { temperature_2m: Number.NaN }, daily: { time: ["2026-12-24"], temperature_2m_max: [30] } }),
+    false,
+  );
+  assert.equal(
+    isValidWeatherData({ current: { temperature_2m: 26 }, daily: { time: ["2026-12-24"], temperature_2m_max: [31] } }),
+    true,
+  );
+});
+
+test("approxTzForLon and nowInZone resolve city-local dates and hours safely", () => {
+  assert.equal(approxTzForLon(-74), "Etc/GMT+5");
+  assert.equal(approxTzForLon(121), "Etc/GMT-8");
+  assert.equal(approxTzForLon(0), "Etc/GMT+0");
+
+  // 2026-12-23T18:00:00Z -> Manila is Dec 24 02:00, New York (EST) is Dec 23 13:00
+  const at = new Date("2026-12-23T18:00:00Z");
+  assert.deepEqual(nowInZone("Asia/Manila", at), { dateKey: "2026-12-24", hour: 2 });
+  assert.deepEqual(nowInZone("America/New_York", at), { dateKey: "2026-12-23", hour: 13 });
+  assert.deepEqual(nowInZone("Not/A_Zone", at), { dateKey: "2026-12-23", hour: 18 });
 });

@@ -28,6 +28,8 @@ export function PlaceField({
   const [hits, setHits] = useState<PlaceHit[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [noMatch, setNoMatch] = useState(false);
   const [active, setActive] = useState(-1);
   const picked = useRef(false);
   const seq = useRef(0);
@@ -46,8 +48,13 @@ export function PlaceField({
     const query = q.trim();
     setHits([]);
     setActive(-1);
+    setNoMatch(false);
     hitFor.current = "";
-    if (query.length < 2) return;
+    if (query.length < 2) {
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
     const t = window.setTimeout(() => {
       const n = ++seq.current;
       void lookupPlaces({ data: { name: query, country } })
@@ -55,8 +62,10 @@ export function PlaceField({
         .then((rows) => {
           if (n !== seq.current) return;
           hitFor.current = query;
+          setSearching(false);
           setHits(rows);
-          setOpen(rows.length > 0 && !picked.current);
+          setNoMatch(rows.length === 0);
+          setOpen(!picked.current);
         });
     }, 350);
     return () => window.clearTimeout(t);
@@ -67,21 +76,28 @@ export function PlaceField({
     if (!query) {
       onClear?.();
       setHits([]);
+      setNoMatch(false);
       hitFor.current = "";
       setQ("");
       return;
     }
     setBusy(true);
+    setSearching(true);
     try {
       const rows =
         hitFor.current === query && hits.length
           ? hits
           : await lookupPlaces({ data: { name: query, country, explicit: true } }).catch(() => [] as PlaceHit[]);
       const hit = rows[0];
-      if (!hit) return;
+      if (!hit) {
+        setNoMatch(true);
+        setOpen(true);
+        return;
+      }
       pick(hit);
     } finally {
       setBusy(false);
+      setSearching(false);
     }
   }
 
@@ -89,6 +105,8 @@ export function PlaceField({
     picked.current = true;
     setQ("");
     setHits([]);
+    setNoMatch(false);
+    setSearching(false);
     setOpen(false);
     onPick(hit);
     if (pickTimer.current !== null) window.clearTimeout(pickTimer.current);
@@ -138,29 +156,35 @@ export function PlaceField({
         }}
         className="flex h-hit w-full rounded-md border border-input bg-muted px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
-      {open && hits.length > 0 ? (
+      {open && (hits.length > 0 || (q.trim().length >= 2 && (searching || noMatch))) ? (
         <ul
           id={listId}
           role="listbox"
           aria-label={ariaLabel}
           className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-md border border-border bg-card p-1 text-card-foreground shadow-[var(--shadow-float)]"
         >
-          {hits.map((hit, i) => (
-            <li
-              key={`${hit.lat},${hit.lon},${i}`}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              className={cn(
-                "flex min-h-hit w-full items-center rounded-sm px-2 text-left text-sm",
-                i === active ? "bg-muted" : "hover:bg-muted",
-              )}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => pick(hit)}
-            >
-              {hit.detail || hit.city}
+          {hits.length > 0 ? (
+            hits.map((hit, i) => (
+              <li
+                key={`${hit.lat},${hit.lon},${i}`}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className={cn(
+                  "flex min-h-hit w-full items-center rounded-sm px-2 text-left text-sm",
+                  i === active ? "bg-muted" : "hover:bg-muted",
+                )}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(hit)}
+              >
+                {hit.detail || hit.city}
+              </li>
+            ))
+          ) : (
+            <li role="status" className="flex min-h-hit items-center px-2 text-sm text-muted-foreground">
+              {searching ? "Searching…" : "No matching city or ZIP"}
             </li>
-          ))}
+          )}
         </ul>
       ) : null}
       {busy ? <span className="sr-only">Looking up place</span> : null}

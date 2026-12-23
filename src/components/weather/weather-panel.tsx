@@ -21,16 +21,29 @@ import {
 import { toast } from "sonner";
 import { PlaceField } from "@/components/weather/place-field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deskZone, hourInTZ, isoDate, manilaAt } from "@/lib/core/format";
+import { deskZone, manilaAt } from "@/lib/core/format";
 import { locateMe, locationBlockedCopy } from "@/lib/weather/locate";
 import { rainSoon } from "@/lib/weather/rain";
 import { regionOf } from "@/lib/core/region";
 import { writeLocal } from "@/lib/state/quota";
 import { useAtrium } from "@/lib/state/store";
-import { fetchWeather, hasWeatherPin, wmo, aqiBand, solarDay, sunClock, uvBand, type WeatherPayload, type WmoKind } from "@/lib/weather/weather";
+import {
+  clearWeatherCache,
+  fetchWeather,
+  hasWeatherPin,
+  wmo,
+  aqiBand,
+  solarDay,
+  sunClock,
+  uvBand,
+  type WeatherPayload,
+  type WmoKind,
+} from "@/lib/weather/weather";
+import { approxTzForLon, isValidWeatherData, nowInZone, sliceForecastHours } from "@/lib/weather/weather-meta";
 import { cn } from "@/lib/core/utils";
 import { widgetOpts } from "@/lib/state/widget-prefs";
 import { onExternalAnchorClick } from "@/lib/core/http";
+import { openInAtrium } from "@/lib/desktop/open-in-atrium";
 
 const WMO_ICON: Record<WmoKind, typeof Sun> = {
   sun: Sun,
@@ -136,7 +149,7 @@ function TempRangeBar({
   );
 }
 
-const WEATHER_SNAP = "atrium.weather.snap.12";
+const WEATHER_SNAP = "atrium.weather.snap.13";
 
 function hourLabel(hour: number) {
   const ap = hour >= 12 ? "pm" : "am";
@@ -161,34 +174,38 @@ function writeSnap(key: string, value: unknown) {
   writeLocal(key, JSON.stringify(value));
 }
 
+function readMatchingSnap(lat: number, lon: number): WeatherPayload | undefined {
+  const snap = readSnap<{ lat: number; lon: number; data: WeatherPayload }>(WEATHER_SNAP);
+  if (!snap || !isValidWeatherData(snap.data)) return undefined;
+  if (Math.abs(snap.lat - lat) > 0.05 || Math.abs(snap.lon - lon) > 0.05) return undefined;
+  return snap.data;
+}
+
 export function useWeather() {
   const profile = useAtrium((s) => s.profile);
   const pinned = hasWeatherPin(profile);
   const lat = pinned ? Number(profile.lat) : Number.NaN;
   const lon = pinned ? Number(profile.lon) : Number.NaN;
-  const zone = deskZone().tz;
   return useQuery({
-    queryKey: ["weather", lat, lon, zone],
+    queryKey: ["weather", lat, lon, "auto"],
     queryFn: async () => {
-      const data = await fetchWeather({ data: { lat, lon, tz: zone } });
+      const data = await fetchWeather({ data: { lat, lon, tz: "auto" } });
+      if (!isValidWeatherData(data)) {
+        throw new Error("Weather unavailable");
+      }
       writeSnap(WEATHER_SNAP, { lat, lon, data });
       return data;
     },
     staleTime: 30 * 60_000,
     gcTime: 60 * 60_000,
     retry: 1,
-    placeholderData: (prev) => {
-      if (prev) return prev;
-      const snap = readSnap<{ lat: number; lon: number; data: WeatherPayload }>(WEATHER_SNAP);
-      if (!snap?.data?.current) return undefined;
-      if (Math.abs(snap.lat - lat) > 0.05 || Math.abs(snap.lon - lon) > 0.05) return undefined;
-      return snap.data;
-    },
+    initialData: () => (pinned ? readMatchingSnap(lat, lon) : undefined),
+    initialDataUpdatedAt: 0,
     enabled: pinned,
   });
 }
 
-export function WeatherPin() {
+export function WeatherPin({ onPinned }: { onPinned?: () => void } = {}) {
   const profile = useAtrium((s) => s.profile);
   const setProfile = useAtrium((s) => s.setProfile);
   const [locating, setLocating] = useState(false);
@@ -196,6 +213,7 @@ export function WeatherPin() {
   function applyPin(hit: { city: string; lat: number; lon: number }) {
     setProfile({ city: hit.city, lat: hit.lat, lon: hit.lon });
     toast(`Weather pin: ${hit.city}`);
+    onPinned?.();
   }
 
   async function pinMyLocation() {
@@ -215,6 +233,7 @@ export function WeatherPin() {
             : `Weather pin: ${city} (network)`
           : "Weather pin updated",
       );
+      onPinned?.();
     } finally {
       setLocating(false);
     }
@@ -314,11 +333,18 @@ function DaysStrip({
   unit?: "c" | "f";
   accent?: boolean;
 }) {
-  const days = daily.time.slice(0, count).map((t, i) => {
-    const hi = convertTemp(daily.temperature_2m_max[i]!, unit);
-    const lo = convertTemp(daily.temperature_2m_min?.[i] ?? daily.temperature_2m_max[i]!, unit);
-    return { t, i, hi, lo };
-  });
+  const days = daily.time
+    .slice(0, count)
+    .map((t, i) => {
+      const rawHi = daily.temperature_2m_max[i];
+      if (typeof rawHi !== "number" || !Number.isFinite(rawHi)) return null;
+      const rawLo = daily.temperature_2m_min?.[i];
+      const hi = convertTemp(rawHi, unit);
+      const lo = convertTemp(typeof rawLo === "number" && Number.isFinite(rawLo) ? rawLo : rawHi, unit);
+      return { t, i, hi, lo };
+    })
+    .filter((d): d is { t: string; i: number; hi: number; lo: number } => d !== null);
+  if (!days.length) return null;
   const minLo = Math.min(...days.map((d) => d.lo));
   const maxHi = Math.max(...days.map((d) => d.hi));
 
@@ -375,22 +401,59 @@ export function WeatherGlance({
   compact?: boolean;
 }) {
   const profile = useAtrium((s) => s.profile);
+  const setProfile = useAtrium((s) => s.setProfile);
   const setView = useAtrium((s) => s.setView);
+  const [locating, setLocating] = useState(false);
   const weather = useWeather();
   const hasPin = hasWeatherPin(profile);
+
+  async function pinMyLocation() {
+    setLocating(true);
+    try {
+      const found = await locateMe();
+      if (!found) {
+        toast(locationBlockedCopy());
+        return;
+      }
+      const city = found.hit.city || profile.city;
+      setProfile({ lat: found.hit.lat, lon: found.hit.lon, city });
+      toast(
+        city
+          ? found.via === "gps"
+            ? `Weather pin: ${city}`
+            : `Weather pin: ${city} (network)`
+          : "Weather pin updated",
+      );
+    } finally {
+      setLocating(false);
+    }
+  }
 
   if (!hasPin) {
     if (!prompt) return null;
     return (
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">No place pinned yet.</p>
-        <button
-          type="button"
-          className="min-h-11 text-sm text-foreground underline-offset-2 hover:underline"
-          onClick={() => setView("weather")}
-        >
-          Pin a city or ZIP
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <button
+            type="button"
+            data-no-drag
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm text-foreground underline-offset-2 hover:underline disabled:opacity-60"
+            onClick={() => void pinMyLocation()}
+            disabled={locating}
+          >
+            <LocateFixed className="size-3.5" aria-hidden />
+            {locating ? "Locating…" : "Use my location"}
+          </button>
+          <button
+            type="button"
+            data-no-drag
+            className="min-h-11 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            onClick={() => void openInAtrium("weather", setView)}
+          >
+            Pin a city or ZIP
+          </button>
+        </div>
       </div>
     );
   }
@@ -415,19 +478,26 @@ export function WeatherGlance({
   }
 
   const payload = weather.data;
-  const hasCachedData = Boolean(payload?.current && payload.daily && !payload.error);
-  if ((weather.isError && !hasCachedData) || payload?.error || !payload?.current || !payload.daily) {
+  const hasCachedData = isValidWeatherData(payload);
+  if (!hasCachedData || !payload?.current || !payload.daily) {
     return (
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">Weather unavailable.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="min-h-11 text-sm underline" onClick={() => void weather.refetch()}>
+          <button
+            type="button"
+            className="min-h-11 text-sm underline"
+            onClick={() => {
+              clearWeatherCache();
+              void weather.refetch();
+            }}
+          >
             Retry
           </button>
           <button
             type="button"
             className="min-h-11 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-            onClick={() => setView("weather")}
+            onClick={() => void openInAtrium("weather", setView)}
           >
             Change pin
           </button>
@@ -440,21 +510,9 @@ export function WeatherGlance({
   const current = payload.current;
   const sky = wmo(current.weather_code);
   const Icon = WMO_ICON[sky.kind];
-  const nowKey = isoDate();
-  const nowHour = hourInTZ();
-  const hourly = payload.hourly;
-  const start = hourly
-    ? hourly.time.findIndex((t) => t.startsWith(nowKey) && Number(t.slice(11, 13)) >= nowHour)
-    : -1;
-  const hours =
-    hourly && start >= 0
-      ? hourly.time.slice(start, start + hourCount).map((t, i) => ({
-          t,
-          temp: hourly.temperature_2m[start + i]!,
-          rain: hourly.precipitation_probability?.[start + i],
-          mm: hourly.precipitation?.[start + i],
-        }))
-      : [];
+  const weatherTz = payload.timezone || (typeof profile.lon === "number" ? approxTzForLon(profile.lon) : deskZone().tz);
+  const { dateKey: nowKey, hour: nowHour } = nowInZone(weatherTz);
+  const hours = sliceForecastHours(payload.hourly, hourCount, nowKey, nowHour);
   const rainLine = rainSoon(hours);
   const todayHi = daily.temperature_2m_max?.[0] != null ? convertTemp(daily.temperature_2m_max[0], unit) : null;
   const todayLo = daily.temperature_2m_min?.[0] != null ? convertTemp(daily.temperature_2m_min[0], unit) : null;
@@ -462,7 +520,7 @@ export function WeatherGlance({
 
   const centered = align === "center";
   const autoCenter = align === "auto";
-  const cachedOffline = weather.isError || (weather.isPlaceholderData && !weather.isFetching);
+  const cachedOffline = weather.isError && hasCachedData;
 
   return (
     <div className={cn("@container flex flex-col", compact ? "gap-2" : "gap-3.5")}>
@@ -637,12 +695,19 @@ export function WeatherBoard() {
   }
 
   const payload = weather.data;
-  const hasCachedData = Boolean(payload?.current && payload.daily && !payload.error);
-  if ((weather.isError && !hasCachedData) || payload?.error || !payload?.current || !payload.daily) {
+  const hasCachedData = isValidWeatherData(payload);
+  if (!hasCachedData || !payload?.current || !payload.daily) {
     return (
       <div className="widget-glass space-y-2 rounded-2xl p-5">
         <p className="text-sm text-muted-foreground">Weather unavailable.</p>
-        <button type="button" className="min-h-11 text-sm underline" onClick={() => void weather.refetch()}>
+        <button
+          type="button"
+          className="min-h-11 text-sm underline"
+          onClick={() => {
+            clearWeatherCache();
+            void weather.refetch();
+          }}
+        >
           Retry
         </button>
       </div>
@@ -653,21 +718,10 @@ export function WeatherBoard() {
   const current = payload.current;
   const sky = wmo(current.weather_code);
   const Icon = WMO_ICON[sky.kind];
-  const nowKey = isoDate();
-  const nowHour = hourInTZ();
-  const hourly = payload.hourly;
-  const start = hourly
-    ? hourly.time.findIndex((t) => t.startsWith(nowKey) && Number(t.slice(11, 13)) >= nowHour)
-    : -1;
-  const hours =
-    hourly && start >= 0
-      ? hourly.time.slice(start, start + 12).map((t, i) => ({
-          t,
-          temp: hourly.temperature_2m[start + i]!,
-          rain: hourly.precipitation_probability?.[start + i],
-          uv: hourly.uv_index?.[start + i],
-        }))
-      : [];
+  const z = deskZone();
+  const weatherTz = payload.timezone || (typeof profile.lon === "number" ? approxTzForLon(profile.lon) : z.tz);
+  const { dateKey: nowKey, hour: nowHour } = nowInZone(weatherTz);
+  const hours = sliceForecastHours(payload.hourly, 12, nowKey, nowHour);
   const rainLine = rainSoon(hours);
   const uvNow = hours[0]?.uv ?? current.uv_index ?? daily.uv_index_max?.[0];
   const uv = uvNow != null ? uvBand(uvNow) : null;
@@ -676,24 +730,42 @@ export function WeatherBoard() {
   const todayHi = convertTemp(daily.temperature_2m_max[0] ?? current.temperature_2m, unit);
   const todayLo = convertTemp(daily.temperature_2m_min[0] ?? current.temperature_2m, unit);
   const sun =
-    typeof profile.lat === "number" && typeof profile.lon === "number"
-      ? solarDay(profile.lat, profile.lon)
-      : { sunrise: daily.sunrise?.[0], sunset: daily.sunset?.[0] };
+    daily.sunrise?.[0] && daily.sunset?.[0]
+      ? { sunrise: daily.sunrise[0], sunset: daily.sunset[0] }
+      : typeof profile.lat === "number" && typeof profile.lon === "number"
+        ? solarDay(profile.lat, profile.lon, new Date(), weatherTz)
+        : { sunrise: daily.sunrise?.[0], sunset: daily.sunset?.[0] };
 
-  const days7 = daily.time.slice(0, 7).map((t, i) => {
-    const hi = convertTemp(daily.temperature_2m_max[i]!, unit);
-    const lo = convertTemp(daily.temperature_2m_min?.[i] ?? daily.temperature_2m_max[i]!, unit);
-    return { t, i, hi, lo };
-  });
-  const weekMin = Math.min(...days7.map((d) => d.lo));
-  const weekMax = Math.max(...days7.map((d) => d.hi));
-  const z = deskZone();
-  const todayLabel = new Date().toLocaleDateString(z.locale, {
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-    timeZone: z.tz,
-  });
+  const days7 = daily.time
+    .slice(0, 7)
+    .map((t, i) => {
+      const rawHi = daily.temperature_2m_max[i];
+      if (typeof rawHi !== "number" || !Number.isFinite(rawHi)) return null;
+      const rawLo = daily.temperature_2m_min?.[i];
+      const hi = convertTemp(rawHi, unit);
+      const lo = convertTemp(typeof rawLo === "number" && Number.isFinite(rawLo) ? rawLo : rawHi, unit);
+      return { t, i, hi, lo };
+    })
+    .filter((d): d is { t: string; i: number; hi: number; lo: number } => d !== null);
+  const weekMin = days7.length ? Math.min(...days7.map((d) => d.lo)) : todayLo;
+  const weekMax = days7.length ? Math.max(...days7.map((d) => d.hi)) : todayHi;
+  const cachedOffline = weather.isError && hasCachedData;
+  let todayLabel: string;
+  try {
+    todayLabel = new Date().toLocaleDateString(z.locale, {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      timeZone: weatherTz,
+    });
+  } catch {
+    todayLabel = new Date().toLocaleDateString(z.locale, {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      timeZone: z.tz,
+    });
+  }
 
   const uvBarClass = !accent
     ? "bg-foreground/60"
@@ -717,6 +789,24 @@ export function WeatherBoard() {
 
   return (
     <div className="space-y-4">
+      {cachedOffline ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-foreground">
+          <span className="flex items-center gap-2">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-amber-400" />
+            Offline — showing cached forecast
+          </span>
+          <button
+            type="button"
+            className="font-medium underline underline-offset-2 hover:opacity-80"
+            onClick={() => {
+              clearWeatherCache();
+              void weather.refetch();
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
       {/* Priority 1: Atmospheric Hero Glass Card */}
       <section className="widget-glass relative overflow-hidden rounded-2xl p-6">
         {accent ? (
@@ -783,6 +873,10 @@ export function WeatherBoard() {
                 {h.rain != null && h.rain > 0 ? (
                   <span className={cn("mt-1 block font-mono text-[10px] tabular-nums", accent ? "text-sky-500 dark:text-sky-300" : "text-muted-foreground")}>
                     {Math.round(h.rain)}%
+                  </span>
+                ) : h.mm != null && h.mm > 0 ? (
+                  <span className={cn("mt-1 block font-mono text-[10px] tabular-nums", accent ? "text-sky-500 dark:text-sky-300" : "text-muted-foreground")}>
+                    {h.mm.toFixed(1)}mm
                   </span>
                 ) : (
                   <span className="mt-1 block font-mono text-[10px] text-muted-foreground">—</span>
