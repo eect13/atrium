@@ -466,27 +466,40 @@ function decode(s: string) {
   return stripHtmlText(s);
 }
 
-function tag(block: string, name: string) {
-  const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i"));
-  return m ? decode(m[1]) : "";
+const TAG_RE: Record<string, RegExp> = {
+  title: /<title[^>]*>([\s\S]*?)<\/title>/i,
+  link: /<link[^>]*>([\s\S]*?)<\/link>/i,
+  description: /<description[^>]*>([\s\S]*?)<\/description>/i,
+  summary: /<summary[^>]*>([\s\S]*?)<\/summary>/i,
+  pubDate: /<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i,
+  updated: /<updated[^>]*>([\s\S]*?)<\/updated>/i,
+  published: /<published[^>]*>([\s\S]*?)<\/published>/i,
+  source: /<source[^>]*>([\s\S]*?)<\/source>/i,
+};
+
+const ALT_LINK_RE_1 = /<link[^>]+rel=["']alternate["'][^>]+href=["']([^"']+)/i;
+const ALT_LINK_RE_2 = /<link[^>]+href=["']([^"']+)["'][^>]+rel=["']alternate["']/i;
+const HREF_RE = /<link[^>]+href=["']([^"']+)/i;
+
+function tag(block: string, name: string, maxRaw = 0) {
+  const re = TAG_RE[name] ?? new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i");
+  const m = block.match(re);
+  if (!m) return "";
+  const raw = maxRaw > 0 && m[1].length > maxRaw ? m[1].slice(0, maxRaw) : m[1];
+  return decode(raw);
 }
 
 export function parseRss(xml: string): ParsedStory[] {
   const chunks = xml.split(/<item[\s>]/i).slice(1);
-  const alt = xml.split(/<entry[\s>]/i).slice(1);
-  const parts = chunks.length ? chunks : alt;
+  const parts = chunks.length ? chunks : xml.split(/<entry[\s>]/i).slice(1);
   return parts.slice(0, 32).map((raw) => {
     const block = raw.split(/<\/item>|<\/entry>/i)[0];
-    const altLink =
-      (block.match(/<link[^>]+rel=["']alternate["'][^>]+href=["']([^"']+)/i) ||
-        block.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']alternate["']/i) ||
-        [])[1] || "";
-    const linkHref =
-      tag(block, "link") || altLink || (block.match(/<link[^>]+href=["']([^"']+)/i) || [])[1] || "";
+    const altLink = (block.match(ALT_LINK_RE_1) || block.match(ALT_LINK_RE_2) || [])[1] || "";
+    const linkHref = tag(block, "link") || altLink || (block.match(HREF_RE) || [])[1] || "";
     return {
       title: tag(block, "title") || "Untitled",
       link: decodeEntities(linkHref),
-      desc: (tag(block, "description") || tag(block, "summary")).slice(0, 180),
+      desc: (tag(block, "description", 4_000) || tag(block, "summary", 4_000)).slice(0, 180),
       date: tag(block, "pubDate") || tag(block, "updated") || tag(block, "published"),
       source: tag(block, "source"),
     };
@@ -591,6 +604,16 @@ async function pull(url: string) {
   return { ok: true, status: 200, type: "", body, finalUrl: url };
 }
 
+const FEED_CACHE_TTL_MS = 5 * 60_000;
+const FEED_CACHE_CAP = 120;
+type FeedStoryRow = ParsedStory & { src: string; category: string; region?: string };
+const feedCache = new Map<string, { exp: number; rows: FeedStoryRow[] }>();
+const feedInflight = new Map<string, Promise<FeedStoryRow[]>>();
+
+export function clearFeedCache() {
+  feedCache.clear();
+}
+
 export async function fetchFeed({
   data,
 }: {
@@ -599,17 +622,33 @@ export async function fetchFeed({
   const url = publicHttpUrl(data.url);
   if (!url) throw new Error("That address is not allowed");
   const place = (data.region ?? "").trim();
-  const xml = await httpText(url, feedHeaders(url));
-  return parseRss(xml)
-    .map((s) => ({
-      ...s,
-      src: data.name,
-      category: data.category,
-      ...(place ? { region: place } : {}),
-    }))
-    .filter(keepStory)
-    .map((s) => ({ ...s, title: cleanHeadline(s.title) || s.title }))
-    .slice(0, 16);
+  const key = `${url}\n${data.name}\n${data.category}\n${place}`;
+  const now = Date.now();
+  const hit = feedCache.get(key);
+  if (hit && hit.exp > now) return hit.rows;
+  const pending = feedInflight.get(key);
+  if (pending) return pending;
+  const run = (async (): Promise<FeedStoryRow[]> => {
+    const xml = await httpText(url, feedHeaders(url));
+    const rows = parseRss(xml)
+      .map((s) => ({
+        ...s,
+        src: data.name,
+        category: data.category,
+        ...(place ? { region: place } : {}),
+      }))
+      .filter(keepStory)
+      .map((s) => ({ ...s, title: cleanHeadline(s.title) || s.title }))
+      .slice(0, 16);
+    if (feedCache.size >= FEED_CACHE_CAP) {
+      const oldest = feedCache.keys().next().value;
+      if (oldest !== undefined) feedCache.delete(oldest);
+    }
+    feedCache.set(key, { exp: Date.now() + FEED_CACHE_TTL_MS, rows });
+    return rows;
+  })().finally(() => feedInflight.delete(key));
+  feedInflight.set(key, run);
+  return run;
 }
 
 export async function probeFeed({ data }: { data: { input: string } }): Promise<FeedProbe> {

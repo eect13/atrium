@@ -96,8 +96,37 @@ export function CalendarTiles() {
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const stop = () => {
+      if (timeout !== null) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const start = () => {
+      stop();
+      setNow(new Date());
+      const msToNextMin = 60_000 - (Date.now() % 60_000) + 25;
+      timeout = setTimeout(() => {
+        setNow(new Date());
+        interval = setInterval(() => setNow(new Date()), 60_000);
+      }, msToNextMin);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start();
+    };
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
   const today = isoDate(now);
   const [selectedDay, setSelectedDay] = useState<string>(today);

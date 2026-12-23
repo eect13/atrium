@@ -29,6 +29,7 @@ import { WIDGET_LABEL } from "@/lib/core/types";
 import { stripHtmlText } from "@/lib/feed/headline";
 
 const NEWS_SNAP = "atrium.news.snap";
+const EMPTY_NEWS_SNAP: { items: NewsItem[]; all: NewsItem[]; missed: string[] } = { items: [], all: [], missed: [] };
 
 const NATIVE_RESIZE_HANDLES: { dir: NativeResizeDir; box: string; cursor: string; corner?: boolean }[] = [
   { dir: "North", box: "left-6 right-6 top-0 h-3", cursor: "cursor-n-resize" },
@@ -113,7 +114,10 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   const queryClient = useQueryClient();
   const [focused, setFocused] = useState(() => (typeof document === "undefined" ? true : document.hasFocus()));
   const pinnedTop = useAtrium((s) => (kind === "note" ? s.notes.find((n) => n.id === id)?.onTop : s.windows.find((w) => w.id === id)?.onTop) === true);
-  const [newsSnap, setNewsSnap] = useState(readNewsSnapshot);
+  const note = notes.find((n) => n.id === id);
+  const win = windows.find((w) => w.id === id);
+  const isNewsFloat = kind === "widget" && win?.kind === "news";
+  const [newsSnap, setNewsSnap] = useState(() => (isNewsFloat ? readNewsSnapshot() : EMPTY_NEWS_SNAP));
   const inkRedo = useInkRedo();
   const compact = useAtrium((s) => widgetLook(s.dashPrefs).compact);
   const deskOpacity = useAtrium((s) => widgetLook(s.dashPrefs).deskOpacity);
@@ -161,12 +165,14 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
   }, []);
 
   useEffect(() => {
+    if (!isNewsFloat) return;
+    setNewsSnap(readNewsSnapshot());
     const onStorage = (e: StorageEvent) => {
       if (e.key === NEWS_SNAP || e.key === null) setNewsSnap(readNewsSnapshot());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [isNewsFloat]);
 
   useEffect(() => {
     if (kind === "note") void setNativeAlwaysOnTop(pinnedTop);
@@ -187,8 +193,6 @@ export function FloatShell({ kind, id }: { kind: "note" | "widget"; id: string }
       cancelAnimationFrame(f1);
     };
   }, []);
-  const note = notes.find((n) => n.id === id);
-  const win = windows.find((w) => w.id === id);
   const gone = (kind === "note" && !note) || (kind === "widget" && !win);
 
   useEffect(() => startRealmSync(useAtrium), []);

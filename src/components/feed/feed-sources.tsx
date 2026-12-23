@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { confirmStep, type ConfirmAct } from "@/lib/core/confirm";
 import { uid } from "@/lib/core/format";
-import { FEED_PRESETS, compareRegion, packIsOn, probeFeed, sortedFeedPacks, sourceRegion } from "@/lib/feed/feeds";
+import { FEED_PRESETS, compareRegion, probeFeed, sortedFeedPacks, sourceRegion } from "@/lib/feed/feeds";
 import { NEWS_TAGS, asNewsTag } from "@/lib/feed/headline";
 import { DEFAULT_FEEDS, useAtrium } from "@/lib/state/store";
 import { Chip, FIELD_SELECT } from "../ui/chip";
@@ -20,7 +20,7 @@ import { Chip, FIELD_SELECT } from "../ui/chip";
 export function FeedSources({
   open,
   setOpen,
-  onRefresh,
+  onRefresh: _onRefresh,
 }: {
   open: boolean;
   setOpen: (v: boolean) => void;
@@ -39,7 +39,10 @@ export function FeedSources({
   const [cat, setCat] = useState<string>("World");
   const [probing, setProbing] = useState(false);
   const [catalogQ, setCatalogQ] = useState("");
-  const onCount = feeds.filter((f) => f.enabled).length;
+  const packs = useMemo(() => sortedFeedPacks(), []);
+  const enabledIds = useMemo(() => new Set(feeds.filter((f) => f.enabled).map((f) => f.id)), [feeds]);
+  const enabledUrls = useMemo(() => new Set(feeds.filter((f) => f.enabled).map((f) => f.url)), [feeds]);
+  const onCount = enabledIds.size;
   const catalog = useMemo(() => {
     const groups = new Map<string, typeof FEED_PRESETS>();
     for (const p of FEED_PRESETS) {
@@ -51,14 +54,15 @@ export function FeedSources({
     return [...groups.keys()].sort(compareRegion).map((tag) => ({ tag, items: groups.get(tag)! }));
   }, []);
   const listed = useMemo(() => {
+    if (!open) return [];
     const needle = catalogQ.trim().toLowerCase();
-    return [...feeds]
+    return feeds
       .filter((f) => {
         if (needle) return `${f.name} ${f.category} ${f.url}`.toLowerCase().includes(needle);
         return f.enabled;
       })
       .sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name));
-  }, [feeds, catalogQ]);
+  }, [feeds, catalogQ, open]);
   const listedShown = catalogQ.trim() ? listed.slice(0, 24) : listed;
 
   async function addFromInput(raw: string, category = cat) {
@@ -127,8 +131,8 @@ export function FeedSources({
             <div>
               <p className="mb-2 text-xs uppercase tracking-[0.06em] text-muted-foreground">Packs</p>
               <div className="flex flex-wrap gap-2">
-                {sortedFeedPacks().map((p) => {
-                  const on = packIsOn(feeds, p.id);
+                {packs.map((p) => {
+                  const on = p.ids.every((id) => enabledIds.has(id));
                   return (
                     <Chip
                       key={p.id}
@@ -195,7 +199,7 @@ export function FeedSources({
                 {catalog.map((g) => (
                   <optgroup key={g.tag} label={g.tag}>
                     {g.items.map((p) => (
-                      <option key={p.url} value={p.url} disabled={feeds.some((f) => f.url === p.url && f.enabled)}>
+                      <option key={p.url} value={p.url} disabled={enabledUrls.has(p.url)}>
                         {p.name}
                       </option>
                     ))}
@@ -263,7 +267,6 @@ export function FeedSources({
               <Button
                 onClick={() => {
                   close(false);
-                  if (onCount) onRefresh?.();
                 }}
               >
                 Done

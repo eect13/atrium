@@ -315,3 +315,26 @@ test("parseRss and stripHtmlText strip entity-encoded and truncated HTML tags", 
   assert.equal(cleanHeadline('<b>Breaking</b> headline - Reuters'), "Breaking headline");
 });
 
+test("mixStories handles 960 unique headlines quickly without O(N^2) stalls", () => {
+  const now = Date.parse("2026-12-24T00:00:00Z");
+  const stories = [];
+  for (let s = 0; s < 60; s++) {
+    for (let k = 0; k < 16; k++) {
+      const idx = s * 16 + k;
+      stories.push({
+        title: `Region${s} ministry announces policy${idx} shift on trade${idx} and energy${s}k${k} summit`,
+        link: `https://outlet${s}.example.com/2026/12/article-${idx}?ref=rss`,
+        desc: `Full report covering ministry policy${idx} and market outlook across sector${s}.`,
+        src: `Outlet ${s + 1}`,
+        category: s % 3 === 0 ? "World" : s % 3 === 1 ? "Business" : "Tech",
+        date: new Date(now - k * 3600_000).toISOString(),
+      });
+    }
+  }
+  const t0 = performance.now();
+  const out = mixStories(stories, 40, now);
+  const elapsed = performance.now() - t0;
+  assert.equal(out.length, 40);
+  assert.ok(elapsed < 1000, `mixStories(960) took ${elapsed.toFixed(1)}ms (expected < 1000ms)`);
+});
+

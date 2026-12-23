@@ -1,7 +1,7 @@
 "use client";
 
 import { requestFeedHook, SHELL_ACTIONS } from "@/lib/state/widget-menu";
-import { useEffect, useMemo, useState, type ComponentPropsWithoutRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
@@ -85,8 +85,33 @@ export function WeatherBody() {
   const compact = widgetLook(dashPrefs).compact;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(t);
+    const dayOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    let t: ReturnType<typeof setInterval> | null = null;
+    const sync = () => {
+      const next = new Date();
+      setNow((prev) => (dayOf(prev) === dayOf(next) ? prev : next));
+    };
+    const stop = () => {
+      if (t !== null) {
+        clearInterval(t);
+        t = null;
+      }
+    };
+    const start = () => {
+      stop();
+      sync();
+      t = setInterval(sync, 5 * 60_000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start();
+    };
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
   const z = deskZone();
   const weather = useWeather();
@@ -213,6 +238,16 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
     networkMode: "always",
   });
   const text = q.data?.text;
+  const textRef = useRef(text);
+  textRef.current = text;
+  const shufflingRef = useRef(false);
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
   // Widget ↔ float mirror (Form 152 N9): Random in another window updates this one.
   useEffect(() => {
     const on = (e: StorageEvent) => {
@@ -224,12 +259,18 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
   }, [queryClient]);
 
   async function shuffle() {
-    const current = queryClient.getQueryData<{ text?: string }>(["quotes", "session"])?.text ?? text;
-    const data = await loadDeskQuotes({ mode: "random", limit: 8, seed: `${Date.now()}` }).catch(() => ({ quotes: LOCAL_QUOTES }));
-    const next = data.quotes.find((row) => row.text !== current) ?? data.quotes[0] ?? LOCAL_QUOTES[0];
-    if (!next) return;
-    writeQuoteSession(next);
-    queryClient.setQueryData(["quotes", "session"], next);
+    if (shufflingRef.current) return;
+    shufflingRef.current = true;
+    try {
+      const current = queryClient.getQueryData<{ text?: string }>(["quotes", "session"])?.text ?? textRef.current;
+      const data = await loadDeskQuotes({ mode: "random", limit: 8, seed: `${Date.now()}` }).catch(() => ({ quotes: LOCAL_QUOTES }));
+      const next = data.quotes.find((row) => row.text !== current) ?? data.quotes[0] ?? LOCAL_QUOTES[0];
+      if (!next) return;
+      writeQuoteSession(next);
+      queryClient.setQueryData(["quotes", "session"], next);
+    } finally {
+      shufflingRef.current = false;
+    }
   }
 
   useEffect(() => {
@@ -237,7 +278,7 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
     window.addEventListener("atrium:quote-shuffle", onShuffle);
     return () => window.removeEventListener("atrium:quote-shuffle", onShuffle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, queryClient]);
+  }, [queryClient]);
 
   if (q.isPending && !text) {
     return (
@@ -281,7 +322,8 @@ export function QuoteBody({ variant = "widget" }: { variant?: "widget" | "float"
               void navigator.clipboard?.writeText(`"${text}"${attr}`).then(() => {
                 setCopied(true);
                 toast("Quote copied");
-                window.setTimeout(() => setCopied(false), 1400);
+                if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+                copyTimerRef.current = window.setTimeout(() => setCopied(false), 1400);
               });
             }}
           >
@@ -486,26 +528,26 @@ export function FinancePeek() {
   const home = books.currency ?? "PHP";
   const markets = useMarkets();
   const fx = markets.data?.fx;
-  const spent = txs
-    .filter((t) => t.date.startsWith(prefix) && liquidEffect(t) < 0)
-    .reduce((s, t) => {
-      const acc = accounts.find((a) => a.id === t.accountId);
-      const n = toHomeCcy(Math.abs(liquidEffect(t)), acc?.currency ?? home, home, fx);
-      return s + (n ?? 0);
-    }, 0);
-  const income = txs
-    .filter((t) => t.date.startsWith(prefix) && liquidEffect(t) > 0)
-    .reduce((s, t) => {
-      const acc = accounts.find((a) => a.id === t.accountId);
-      const n = toHomeCcy(liquidEffect(t), acc?.currency ?? home, home, fx);
-      return s + (n ?? 0);
-    }, 0);
-  const net = income - spent;
-  const liquid = sumToHome(
-    accounts.map((a) => ({ amount: a.balance, currency: a.currency ?? home })),
-    home,
-    fx,
-  ).total;
+  const { spent, net, liquid } = useMemo(() => {
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    let s = 0;
+    let inc = 0;
+    for (const t of txs) {
+      if (!t.date.startsWith(prefix)) continue;
+      const eff = liquidEffect(t);
+      if (eff === 0) continue;
+      const acc = t.accountId ? byId.get(t.accountId) : undefined;
+      const n = toHomeCcy(Math.abs(eff), acc?.currency ?? home, home, fx) ?? 0;
+      if (eff < 0) s += n;
+      else inc += n;
+    }
+    const liq = sumToHome(
+      accounts.map((a) => ({ amount: a.balance, currency: a.currency ?? home })),
+      home,
+      fx,
+    ).total;
+    return { spent: s, net: inc - s, liquid: liq };
+  }, [txs, accounts, prefix, home, fx]);
   const quotes = markets.data?.quotes ?? {};
   const quotesPending = markets.isPending && !markets.data;
   const marketsOn = marketPrefs.showMarkets !== false;
@@ -726,35 +768,25 @@ export function QuoteRow({
   );
 }
 
-/** Card 216 N4/N5: tactile mini sticky-paper tiles; tap opens note; inline "+ Quick note" capture. */
-export function NotesPeek() {
-  const notes = useAtrium((s) => s.notes);
-  const dashPrefs = useAtrium((s) => s.dashPrefs);
+function QuickNoteForm() {
   const addNote = useAtrium((s) => s.addNote);
-  const updateNote = useAtrium((s) => s.updateNote);
-  const notesOpts = widgetOpts(dashPrefs, "notes");
-  const compact = widgetLook(dashPrefs).compact;
-  const showSnippets = notesOpts.snippets && !compact;
-  const maxChecks = compact ? 2 : 3;
-  const notesCentered = notesOpts.align === "center";
+  const notesLen = useAtrium((s) => s.notes.length);
   const [draft, setDraft] = useState("");
   const [colorIdx, setColorIdx] = useState<number | null>(null);
-  const ordered = useMemo(() => [...notes].sort((a, b) => a.y - b.y || a.x - b.x), [notes]);
-  const shown = ordered.slice(0, 4);
-  const more = ordered.length - shown.length;
 
   function submitQuickNote(e: React.FormEvent) {
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    const color = NOTE_COLORS[(colorIdx ?? notes.length) % NOTE_COLORS.length]!;
+    const live = useAtrium.getState().notes;
+    const color = NOTE_COLORS[(colorIdx ?? live.length) % NOTE_COLORS.length]!;
     addNote({
       id: uid(),
       text,
       color,
       x: 0,
-      y: notes.reduce((m, n) => Math.min(m, n.y), 0) - 10,
-      z: notes.reduce((m, n) => Math.max(m, n.z), 1) + 1,
+      y: live.reduce((m, n) => Math.min(m, n.y), 0) - 10,
+      z: live.reduce((m, n) => Math.max(m, n.z), 1) + 1,
       w: 280,
       h: 240,
       pinned: false,
@@ -762,6 +794,63 @@ export function NotesPeek() {
     setDraft("");
     toast("Note added");
   }
+
+  return (
+    <form onSubmit={submitQuickNote} data-no-drag className="flex shrink-0 items-center gap-1.5 border-t border-border/40 pt-1.5">
+      <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <input
+        type="text"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder="Quick note…"
+        aria-label="Quick add note"
+        className="h-7 min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+      />
+      <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/w:opacity-100 [@media(hover:none)]:opacity-100" role="radiogroup" aria-label="Note paper color">
+        {NOTE_COLORS.slice(0, 5).map((hex, i) => {
+          const active = (colorIdx ?? notesLen % NOTE_COLORS.length) === i;
+          return (
+            <button
+              key={hex}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={`Color ${i + 1}`}
+              className={cn(
+                "size-3.5 rounded-full transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                active && "ring-1 ring-foreground ring-offset-1 ring-offset-card",
+              )}
+              style={{ background: hex }}
+              onClick={() => setColorIdx(i)}
+            />
+          );
+        })}
+      </div>
+      {draft.trim() ? (
+        <button
+          type="submit"
+          className="rounded px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-foreground hover:bg-muted"
+        >
+          Add
+        </button>
+      ) : null}
+    </form>
+  );
+}
+
+/** Card 216 N4/N5: tactile mini sticky-paper tiles; tap opens note; inline "+ Quick note" capture. */
+export function NotesPeek() {
+  const notes = useAtrium((s) => s.notes);
+  const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const updateNote = useAtrium((s) => s.updateNote);
+  const notesOpts = widgetOpts(dashPrefs, "notes");
+  const compact = widgetLook(dashPrefs).compact;
+  const showSnippets = notesOpts.snippets && !compact;
+  const maxChecks = compact ? 2 : 3;
+  const notesCentered = notesOpts.align === "center";
+  const ordered = useMemo(() => [...notes].sort((a, b) => a.y - b.y || a.x - b.x), [notes]);
+  const shown = ordered.slice(0, 4);
+  const more = ordered.length - shown.length;
 
   return (
     <div className={cn("@container flex h-full min-h-0 flex-col justify-between", compact ? "gap-1.5" : "gap-2")}>
@@ -923,45 +1012,7 @@ export function NotesPeek() {
           </button>
         ) : null}
       </div>
-      <form onSubmit={submitQuickNote} data-no-drag className="flex shrink-0 items-center gap-1.5 border-t border-border/40 pt-1.5">
-        <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Quick note…"
-          aria-label="Quick add note"
-          className="h-7 min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
-        />
-        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/w:opacity-100 [@media(hover:none)]:opacity-100" role="radiogroup" aria-label="Note paper color">
-          {NOTE_COLORS.slice(0, 5).map((hex, i) => {
-            const active = (colorIdx ?? notes.length % NOTE_COLORS.length) === i;
-            return (
-              <button
-                key={hex}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                aria-label={`Color ${i + 1}`}
-                className={cn(
-                  "size-3.5 rounded-full transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  active && "ring-1 ring-foreground ring-offset-1 ring-offset-card",
-                )}
-                style={{ background: hex }}
-                onClick={() => setColorIdx(i)}
-              />
-            );
-          })}
-        </div>
-        {draft.trim() ? (
-          <button
-            type="submit"
-            className="rounded px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-foreground hover:bg-muted"
-          >
-            Add
-          </button>
-        ) : null}
-      </form>
+      <QuickNoteForm />
     </div>
   );
 }
@@ -1054,6 +1105,15 @@ export function NewsPeek({
   const stockOf = useMemo(() => (label: string) => interestStock(label, catalog), [catalog]);
   const savedUrls = useMemo(() => new Set(feedPrefs.hub.map((h) => h.url)), [feedPrefs.hub]);
   const pinnedUrls = useMemo(() => new Set(feedPrefs.pinned), [feedPrefs.pinned]);
+  const activeTopic = topicSel && feedPrefs.interests.includes(topicSel) ? topicSel : (feedPrefs.interests[0] ?? "");
+  const topicRes = useMemo(
+    () => (mode === "topics" && activeTopic ? picksFor(activeTopic, pool, feedPrefs, { stockOf, hideDismissed: feedPrefs.hideDismissed }) : null),
+    [mode, activeTopic, pool, feedPrefs, stockOf],
+  );
+  const digestData = useMemo(
+    () => (mode === "digest" ? { lines: feedDigest(pool, feedPrefs, 4, stockOf), summary: feedSummary(pool, FEED_ALL) } : null),
+    [mode, pool, feedPrefs, stockOf],
+  );
   const newsCentered = opts.align === "center";
   const showActions = opts.showActions !== false;
 
@@ -1253,8 +1313,8 @@ export function NewsPeek({
   }
 
   if (mode === "digest") {
-    const lines = feedDigest(pool, feedPrefs, 4, stockOf);
-    const summary = feedSummary(pool, FEED_ALL);
+    const lines = digestData?.lines ?? [];
+    const summary = digestData?.summary ?? { count: 0, sources: 0, top: [], line: "" };
     return (
       <div className={cn("@container flex h-full min-h-0 flex-col", newsCentered && "text-center")}>
         <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
@@ -1370,9 +1430,7 @@ export function NewsPeek({
         </div>
       );
     }
-    const activeTopic = topicSel && interests.includes(topicSel) ? topicSel : interests[0]!;
-    const res = picksFor(activeTopic, pool, feedPrefs, { stockOf, hideDismissed: feedPrefs.hideDismissed });
-    const picks = res.picks.slice(0, 6);
+    const picks = topicRes ? topicRes.picks.slice(0, 6) : [];
     return (
       <div className={cn("@container flex h-full min-h-0 flex-col", newsCentered && "text-center")}>
         <div className={cn("scroll-auto mb-2 flex flex-nowrap gap-1 overflow-x-auto pb-0.5", newsCentered && "justify-center")} data-no-drag>
@@ -1608,20 +1666,41 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
   const seconds = opts.seconds && !preview;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    if (seconds) {
-      const t = setInterval(() => setNow(new Date()), 1000);
-      return () => clearInterval(t);
-    }
-    // Align to the exact minute boundary so the clock flips at :00 in lockstep with DeskClock.
+    let timeout: ReturnType<typeof setTimeout> | null = null;
     let interval: ReturnType<typeof setInterval> | null = null;
-    const msToNextMin = 60_000 - (Date.now() % 60_000) + 25;
-    const timeout = setTimeout(() => {
+    const stop = () => {
+      if (timeout !== null) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+    const start = () => {
+      stop();
       setNow(new Date());
-      interval = setInterval(() => setNow(new Date()), 60_000);
-    }, msToNextMin);
+      if (seconds) {
+        interval = setInterval(() => setNow(new Date()), 1000);
+        return;
+      }
+      // Align to the exact minute boundary so the clock flips at :00 in lockstep with DeskClock.
+      const msToNextMin = 60_000 - (Date.now() % 60_000) + 25;
+      timeout = setTimeout(() => {
+        setNow(new Date());
+        interval = setInterval(() => setNow(new Date()), 60_000);
+      }, msToNextMin);
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") stop();
+      else start();
+    };
+    if (document.visibilityState !== "hidden") start();
+    document.addEventListener("visibilitychange", onVis);
     return () => {
-      clearTimeout(timeout);
-      if (interval) clearInterval(interval);
+      stop();
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [seconds]);
   const primary = profile.tz?.trim() || regionOf(profile.region).tz;

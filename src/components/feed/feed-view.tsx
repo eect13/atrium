@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
@@ -106,7 +106,12 @@ export function FeedView({
       .map((r) => ({ title: r.title, link: r.link, desc: r.desc, date: r.date, src: r.src, category: "markets" }));
     return [...items, ...extra].sort((a, b) => (Date.parse(b.date || "") || 0) - (Date.parse(a.date || "") || 0));
   }, [items, stock, stockNews.data]);
-  const shown = useMemo(() => storiesFor(pool, prefs, newsQuery, stockOf), [pool, prefs, newsQuery, stockOf]);
+  const deferredQuery = useDeferredValue(newsQuery);
+  const [visibleCount, setVisibleCount] = useState(36);
+  useEffect(() => {
+    setVisibleCount(36);
+  }, [interest, deferredQuery]);
+  const shown = useMemo(() => storiesFor(pool, prefs, deferredQuery, stockOf), [pool, prefs, deferredQuery, stockOf]);
   const inInterest = useMemo(() => storiesFor(pool, prefs, "", stockOf), [pool, prefs, stockOf]);
   const digest = useMemo(() => feedDigest(pool, prefs, 3, stockOf), [pool, prefs, stockOf]);
   const summary = useMemo(() => feedSummary(inInterest, interest), [inInterest, interest]);
@@ -441,8 +446,9 @@ export function FeedView({
               </div>
             ) : null}
             {rest.length > 4 ? (
-              <div className={`mt-4 grid sm:grid-cols-2 xl:grid-cols-3 ${restGap}`}>
-                {rest.slice(4).map((n, i) => (
+              <>
+                <div className={`mt-4 grid sm:grid-cols-2 xl:grid-cols-3 ${restGap}`}>
+                  {rest.slice(4, 4 + visibleCount).map((n, i) => (
                   <article
                     key={storyKey(n, i + 4)}
                     className={`flex flex-col rounded-lg bg-card shadow-[var(--shadow-border)] ${cardMin} ${cardPad}`}
@@ -490,7 +496,15 @@ export function FeedView({
                     </div>
                   </article>
                 ))}
-              </div>
+                </div>
+                {rest.length > 4 + visibleCount ? (
+                  <div className="mt-4 flex justify-center">
+                    <Button variant="outline" className="min-h-11" onClick={() => setVisibleCount((c) => c + 36)}>
+                      Show more stories ({rest.length - 4 - visibleCount} left)
+                    </Button>
+                  </div>
+                ) : null}
+              </>
             ) : null}
           </section>
         </div>

@@ -32,29 +32,48 @@ export function titleWords(title: string): string[] {
   ];
 }
 
-function overlap(a: string[], b: string[]) {
-  if (!a.length || !b.length) return 0;
-  const B = new Set(b);
-  const hit = a.filter((w) => B.has(w)).length;
-  return hit / Math.min(a.length, b.length);
-}
-
 const srcOf = (s: TopicStory) => (s.src?.trim() || hostOf(s.link)).trim();
 const timeOf = (s: TopicStory) => Date.parse(s.date ?? "") || 0;
 
 /** Group near-duplicate headlines (≥60% shared keywords, at least 3 words) into one story. */
 export function clusterStories<S extends TopicStory>(items: readonly S[]): Cluster<S>[] {
-  const out: (Cluster<S> & { words: string[] })[] = [];
+  const out: (Cluster<S> & { words: string[]; wordSet: Set<string> })[] = [];
   const seen = new Set<string>();
+  const byWord = new Map<string, number[]>();
+  const counts = new Uint16Array(items.length);
+  const touched: number[] = [];
   for (const s of [...items].sort((a, b) => timeOf(b) - timeOf(a))) {
     if (!s.link || seen.has(s.link)) continue;
     seen.add(s.link);
     const words = titleWords(s.title);
-    const hit = out.find((c) => {
-      const shared = words.filter((w) => c.words.includes(w)).length;
-      return shared >= 3 && overlap(words, c.words) >= 0.6;
-    });
-    if (hit) {
+    const wordSet = new Set(words);
+    let hitIdx = -1;
+    if (words.length >= 3) {
+      touched.length = 0;
+      for (const w of wordSet) {
+        const list = byWord.get(w);
+        if (!list) continue;
+        for (let j = 0; j < list.length; j += 1) {
+          const cIdx = list[j]!;
+          const c = counts[cIdx]!;
+          if (c === 0) touched.push(cIdx);
+          counts[cIdx] = c + 1;
+        }
+      }
+      for (let j = 0; j < touched.length; j += 1) {
+        const cIdx = touched[j]!;
+        const shared = counts[cIdx]!;
+        counts[cIdx] = 0;
+        if (shared < 3) continue;
+        if (hitIdx >= 0 && cIdx >= hitIdx) continue;
+        const cLen = out[cIdx]!.words.length;
+        if (shared / Math.min(words.length, cLen) >= 0.6) {
+          hitIdx = cIdx;
+        }
+      }
+    }
+    if (hitIdx >= 0) {
+      const hit = out[hitIdx]!;
       hit.items.push(s);
       const src = srcOf(s);
       if (src && !hit.sources.includes(src)) hit.sources.push(src);
@@ -62,9 +81,20 @@ export function clusterStories<S extends TopicStory>(items: readonly S[]): Clust
       if ((s.desc?.length ?? 0) > (hit.lead.desc?.length ?? 0) + 80) hit.lead = s;
       continue;
     }
-    out.push({ id: s.link, lead: s, items: [s], sources: srcOf(s) ? [srcOf(s)] : [], newest: timeOf(s), words });
+    const cIdx = out.length;
+    out.push({ id: s.link, lead: s, items: [s], sources: srcOf(s) ? [srcOf(s)] : [], newest: timeOf(s), words, wordSet });
+    if (words.length >= 3) {
+      for (const w of wordSet) {
+        let list = byWord.get(w);
+        if (!list) {
+          list = [];
+          byWord.set(w, list);
+        }
+        list.push(cIdx);
+      }
+    }
   }
-  return out.map(({ words: _w, ...c }) => c);
+  return out.map(({ words: _w, wordSet: _ws, ...c }) => c);
 }
 
 export type ScoreCtx = {
@@ -74,6 +104,9 @@ export type ScoreCtx = {
   lessLike?: readonly string[];
   now?: number;
   stockOf?: StockOf;
+  /** Optional precomputed lookup tables when scoring many clusters in one pass. */
+  savedCounts?: Map<string, number>;
+  lessSet?: Set<string>;
 };
 
 /** Matched term + field, title hits first across the cluster (Form 185 B9). */
@@ -101,11 +134,14 @@ export function scorePick(c: Cluster, ctx: ScoreCtx): { score: number; reasons: 
     score += Math.min(4, (n - 1) * 1.25);
     reasons.push(`${n} sources covered it`);
   }
-  const keep = new Map<string, number>();
-  for (const h of ctx.saved) {
-    const k = (h.src?.trim() || hostOf(h.url)).toLowerCase();
-    keep.set(k, (keep.get(k) ?? 0) + 1);
-  }
+  const keep = ctx.savedCounts ?? (() => {
+    const m = new Map<string, number>();
+    for (const h of ctx.saved) {
+      const k = (h.src?.trim() || hostOf(h.url)).toLowerCase();
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  })();
   const kept = c.sources.find((s) => (keep.get(s.toLowerCase()) ?? 0) >= 2);
   if (kept) {
     score += 1;
@@ -114,10 +150,10 @@ export function scorePick(c: Cluster, ctx: ScoreCtx): { score: number; reasons: 
   const ageH = c.newest ? (now - c.newest) / 3_600_000 : 999;
   score += 2 * Math.exp(-Math.max(0, ageH) / 48);
   if (ageH < 24 && !hit) reasons.push("In the last 24 h");
-  const less = ctx.lessLike ?? [];
-  if (less.length) {
+  const less = ctx.lessSet ?? (ctx.lessLike?.length ? new Set(ctx.lessLike) : null);
+  if (less && less.size) {
     const words = titleWords(c.lead.title);
-    if (words.filter((w) => less.includes(w)).length >= 2) score -= 3;
+    if (words.filter((w) => less.has(w)).length >= 2) score -= 3;
   }
   return { score: Math.round(score * 100) / 100, reasons, hit };
 }
@@ -176,9 +212,15 @@ export function picksFor<S extends TopicStory>(topic: string, items: readonly S[
   const about = week.filter((s) => matchTopic(s, topic, opts.stockOf) !== null);
   // Options › "Hide stories I dismissed" (default on). Off: dismissed picks rank as normal.
   const gone = new Set(opts.hideDismissed === false ? [] : pruneDismissed(prefs.dismissed, now).map((d) => d.id));
+  const savedCounts = new Map<string, number>();
+  for (const h of prefs.hub) {
+    const k = (h.src?.trim() || hostOf(h.url)).toLowerCase();
+    savedCounts.set(k, (savedCounts.get(k) ?? 0) + 1);
+  }
+  const lessSet = prefs.lessLike.length ? new Set(prefs.lessLike) : undefined;
   const picks: TopicPick<S>[] = clusterStories(about)
     .filter((c) => !gone.has(c.id) && !c.items.some((s) => gone.has(s.link)))
-    .map((c) => ({ ...c, ...scorePick(c, { topic, saved: prefs.hub, lessLike: prefs.lessLike, now, stockOf: opts.stockOf }) }))
+    .map((c) => ({ ...c, ...scorePick(c, { topic, saved: prefs.hub, lessLike: prefs.lessLike, savedCounts, lessSet, now, stockOf: opts.stockOf }) }))
     .sort((a, b) => b.score - a.score || b.newest - a.newest);
   return { picks, stories: about.length, pool: week.length };
 }

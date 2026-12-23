@@ -1,5 +1,6 @@
 "use client";
 
+import { useDeferredValue } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMarkets, VS_PARAM, type MarketSnapshot } from "@/lib/finance/prices";
 import { rememberTape } from "@/lib/finance/sparks";
@@ -28,6 +29,14 @@ function writeSnap(key: string, value: unknown) {
   writeLocal(key, JSON.stringify(value));
 }
 
+function readValidMarketSnap(quoteCcy: QuoteCcy): MarketSnapshot | undefined {
+  const snap = readSnap<{ ids: string[]; quoteCcy: QuoteCcy; data: MarketSnapshot }>(MARKET_SNAP);
+  if (!snap?.data || snap.data.failed || !snap.data.quotes) return undefined;
+  if (!Object.keys(snap.data.quotes).length) return undefined;
+  if (snap.quoteCcy !== quoteCcy) return undefined;
+  return snap.data;
+}
+
 export function useMarkets() {
   const watch = useAtrium((s) => s.watch);
   const quoteCcy = useAtrium((s) => s.quoteCcy);
@@ -40,7 +49,8 @@ export function useMarkets() {
   const compareIndex = useAtrium((s) => s.marketPrefs.compareIndex);
   const baseIndex = useAtrium((s) => s.marketPrefs.baseIndex);
   const boardQuery = useAtrium((s) => s.boardQuery);
-  const searching = boardQuery.trim().length > 0;
+  const deferredQuery = useDeferredValue(boardQuery);
+  const searching = deferredQuery.trim().length >= 2;
   const ids = watch
     .filter((w) => w.kind === "crypto" && !/-USD[T]?$/i.test(w.symbol))
     .map((w) => w.symbol);
@@ -117,7 +127,13 @@ export function useMarkets() {
       const data = await fetchMarkets({
         data: { ids, vs: VS_PARAM[quoteCcy], yahoo, fxPairs, wantPse, wantCrypto, wantHome, screener, yahooRegion, desk: deskId, desks: foreignIds.length ? foreignIds : [deskId] },
       });
-      writeSnap(MARKET_SNAP, { ids, quoteCcy, data });
+      const hasQuotes = Boolean(data.quotes && Object.keys(data.quotes).length > 0);
+      if (data.failed && !hasQuotes) {
+        throw new Error("Markets unavailable");
+      }
+      if (!data.failed && hasQuotes) {
+        writeSnap(MARKET_SNAP, { ids, quoteCcy, data });
+      }
       if (data.quotes) rememberTape(data.quotes);
       return data;
     },
@@ -127,12 +143,7 @@ export function useMarkets() {
     refetchOnWindowFocus: false,
     retry: 1,
     enabled: financeOn && (marketsOn || booksOn),
-    placeholderData: (prev) => {
-      if (prev) return prev;
-      const snap = readSnap<{ ids: string[]; quoteCcy: QuoteCcy; data: MarketSnapshot }>(MARKET_SNAP);
-      if (!snap?.data?.quotes) return undefined;
-      if (snap.quoteCcy !== quoteCcy) return undefined;
-      return snap.data;
-    },
+    initialData: () => readValidMarketSnap(quoteCcy),
+    initialDataUpdatedAt: 0,
   });
 }

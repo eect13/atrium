@@ -1,7 +1,7 @@
 "use client";
 
 import { OverflowMenu } from "@/components/ui/overflow-menu";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmRow, ConfirmTrigger } from "@/components/ui/confirm-row";
@@ -520,9 +520,12 @@ export function CurateDialog({
   update: Update;
   stories: NewsItem[];
 }) {
-  const sources = [...new Set(stories.map((s) => s.src).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const pinned = new Set(prefs.pinned);
-  const inHub = new Set(prefs.hub.map((h) => h.url));
+  const sources = useMemo(
+    () => (open ? [...new Set(stories.map((s) => s.src).filter(Boolean))].sort((a, b) => a.localeCompare(b)) : []),
+    [open, stories],
+  );
+  const pinned = useMemo(() => (open ? new Set(prefs.pinned) : new Set<string>()), [open, prefs.pinned]);
+  const inHub = useMemo(() => (open ? new Set(prefs.hub.map((h) => h.url)) : new Set<string>()), [open, prefs.hub]);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>

@@ -226,13 +226,8 @@ export function mixStories<T extends { title?: string; src?: string; category?: 
     for (let i = 0; i < clustered.length; i += 1) {
       if (used.has(i)) continue;
       const row = clustered[i]!;
-      const src = row.item.src || "_";
-      const tag = tagStory({
-        title: row.item.title ?? "",
-        desc: row.item.desc,
-        src: row.item.src,
-        category: row.item.category,
-      });
+      const src = row.src;
+      const tag = row.tag;
       const seenSrc = srcCount.get(src) ?? 0;
       const seenTag = tagCount.get(tag) ?? 0;
       let n = row.score;
@@ -251,36 +246,118 @@ export function mixStories<T extends { title?: string; src?: string; category?: 
     const pick = clustered[best]!;
     used.add(best);
     out.push(pick.item);
-    lastSrc = pick.item.src || "_";
-    lastTag = tagStory({
-      title: pick.item.title ?? "",
-      desc: pick.item.desc,
-      src: pick.item.src,
-      category: pick.item.category,
-    });
+    lastSrc = pick.src;
+    lastTag = pick.tag;
     srcCount.set(lastSrc, (srcCount.get(lastSrc) ?? 0) + 1);
     tagCount.set(lastTag, (tagCount.get(lastTag) ?? 0) + 1);
   }
   return out;
 }
 
+type IndexedStory<T> = {
+  item: T;
+  score: number;
+  idx: number;
+  src: string;
+  tag: string;
+  tokens: string[];
+  tokenSet: Set<string>;
+  linkKey: string;
+  fp: string;
+  prefix4: string;
+};
+
 function clusterStories<T extends { title?: string; src?: string; category?: string; date?: string; link?: string; desc?: string }>(
   items: T[],
   now: number,
-) {
-  const scored = items
-    .map((item, idx) => {
-      const title = item.title ?? "";
-      if (!title || isJunk(title, item.src ?? "", item.link ?? "")) return null;
-      return { item, score: storyScore(item, now), idx, tokens: storyTokens(title) };
-    })
-    .filter((row): row is { item: T; score: number; idx: number; tokens: string[] } => Boolean(row))
-    .sort((a, b) => b.score - a.score || a.idx - b.idx);
+): IndexedStory<T>[] {
+  const scored: IndexedStory<T>[] = [];
+  for (let idx = 0; idx < items.length; idx += 1) {
+    const item = items[idx]!;
+    const title = item.title ?? "";
+    if (!title || isJunk(title, item.src ?? "", item.link ?? "")) continue;
+    const tokens = storyTokens(title);
+    const tokenSet = new Set(tokens);
+    const fp = (tokens.slice(0, 7).join(" ") || title.toLowerCase().slice(0, 48)).trim();
+    const prefix4 = tokens.length >= 3 ? tokens.slice(0, 4).join(" ") : "";
+    const tag = tagStory({
+      title,
+      desc: item.desc,
+      src: item.src,
+      category: item.category,
+    });
+    scored.push({
+      item,
+      score: storyScore(item, now),
+      idx,
+      src: item.src || "_",
+      tag,
+      tokens,
+      tokenSet,
+      linkKey: canonicalLink(item.link),
+      fp,
+      prefix4,
+    });
+  }
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
 
-  const kept: typeof scored = [];
+  const kept: IndexedStory<T>[] = [];
+  const seenLinks = new Set<string>();
+  const seenFps = new Set<string>();
+  const seenPrefix4 = new Set<string>();
+  const byToken = new Map<string, number[]>();
+  // Reusable zero-GC scratch arrays for exact Jaccard candidate counting.
+  const counts = new Uint16Array(scored.length);
+  const touched: number[] = [];
+
   for (const row of scored) {
-    if (kept.some((hit) => nearDuplicate(hit, row))) continue;
+    if (row.linkKey && seenLinks.has(row.linkKey)) continue;
+    if (row.fp && seenFps.has(row.fp)) continue;
+    if (row.prefix4 && seenPrefix4.has(row.prefix4)) continue;
+
+    let isDup = false;
+    if (row.tokens.length >= 4) {
+      touched.length = 0;
+      for (const tok of row.tokenSet) {
+        const list = byToken.get(tok);
+        if (!list) continue;
+        for (let j = 0; j < list.length; j += 1) {
+          const kIdx = list[j]!;
+          const c = counts[kIdx]!;
+          if (c === 0) touched.push(kIdx);
+          counts[kIdx] = c + 1;
+        }
+      }
+      const mySize = row.tokenSet.size;
+      for (let j = 0; j < touched.length; j += 1) {
+        const kIdx = touched[j]!;
+        const shared = counts[kIdx]!;
+        counts[kIdx] = 0;
+        if (!isDup) {
+          const candSize = kept[kIdx]!.tokenSet.size;
+          if (candSize >= 4 && shared / (mySize + candSize - shared) >= 0.62) {
+            isDup = true;
+          }
+        }
+      }
+    }
+    if (isDup) continue;
+
+    const kIdx = kept.length;
     kept.push(row);
+    if (row.linkKey) seenLinks.add(row.linkKey);
+    if (row.fp) seenFps.add(row.fp);
+    if (row.prefix4) seenPrefix4.add(row.prefix4);
+    if (row.tokenSet.size >= 4) {
+      for (const tok of row.tokenSet) {
+        let list = byToken.get(tok);
+        if (!list) {
+          list = [];
+          byToken.set(tok, list);
+        }
+        list.push(kIdx);
+      }
+    }
   }
   return kept;
 }
@@ -301,16 +378,6 @@ export function storyFingerprint(title: string) {
   return (words.slice(0, 7).join(" ") || title.toLowerCase().slice(0, 48)).trim();
 }
 
-function jaccard(a: string[], b: string[]) {
-  if (!a.length || !b.length) return 0;
-  const other = new Set(b);
-  let inter = 0;
-  const union = new Set(a);
-  for (const w of a) if (other.has(w)) inter += 1;
-  for (const w of b) union.add(w);
-  return inter / union.size;
-}
-
 function canonicalLink(link?: string) {
   if (!link) return "";
   try {
@@ -322,27 +389,6 @@ function canonicalLink(link?: string) {
   } catch {
     return link.replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
   }
-}
-
-function nearDuplicate(
-  a: { item: { title?: string; link?: string }; tokens: string[] },
-  b: { item: { title?: string; link?: string }; tokens: string[] },
-) {
-  const la = canonicalLink(a.item.link);
-  const lb = canonicalLink(b.item.link);
-  if (la && lb && la === lb) return true;
-  const fa = storyFingerprint(a.item.title ?? "");
-  const fb = storyFingerprint(b.item.title ?? "");
-  if (fa && fa === fb) return true;
-  if (a.tokens.length >= 4 && b.tokens.length >= 4 && jaccard(a.tokens, b.tokens) >= 0.62) return true;
-  if (
-    a.tokens.length >= 3 &&
-    b.tokens.length >= 3 &&
-    a.tokens.slice(0, 4).join(" ") === b.tokens.slice(0, 4).join(" ")
-  ) {
-    return true;
-  }
-  return false;
 }
 
 function storyScore(

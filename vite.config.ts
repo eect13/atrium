@@ -36,11 +36,14 @@ async function handleLocalProxy(req: IncomingMessage, res: ServerResponse, next:
       host === "en.wikiquote.org" ||
       host === "api.met.no" ||
       host === "nominatim.openstreetmap.org";
+    const isAtriumDeskRssHost = host === "www.theguardian.com" || host === "feeds.bbci.co.uk";
     const upstream = await fetch(target, {
       headers: {
-        "user-agent": isPoliteApiHost
-          ? "Atrium/1.4 (+https://github.com/eect13/atrium)"
-          : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
+        "user-agent": isAtriumDeskRssHost
+          ? "AtriumDesk/1.4.0 (https://github.com/eect13/atrium/issues) Node.js/22 undici"
+          : isPoliteApiHost
+            ? "Atrium/1.4 (+https://github.com/eect13/atrium)"
+            : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
         accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
       },
       signal: AbortSignal.timeout(12_000),

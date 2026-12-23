@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { syncNow } from "@/lib/calendar/accounts";
+import { clearFeedCache } from "@/lib/feed/feeds";
 import { clearWeatherCache } from "@/lib/weather/weather";
 
 export const NEWS_REFRESH_SIGNAL = "atrium.news.refresh";
@@ -29,6 +30,7 @@ export function refreshWidgetData(id: string, queryClient: QueryClient) {
     return;
   }
   if (id === "news") {
+    clearFeedCache();
     void queryClient.invalidateQueries({ queryKey: ["feeds"] });
     // Also notify the main window when triggered from a detached native Feed float.
     try {

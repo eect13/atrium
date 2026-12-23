@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp, ChevronUp, Layers, LayoutGrid, LayoutList, Palette, PinOff, Plus, Search, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { AddColorWheel } from "@/components/notes/note-color";
@@ -56,20 +56,24 @@ export function NotesView() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // Card 192: the mobile app has no floats, so pinned notes stay on the board and the pin is hidden.
   const floats = useFloatsAllowed();
-  const boardNotes = floats ? notes.filter((n) => !n.pinned) : notes;
-  const pinned = floats ? notes.filter((n) => n.pinned) : [];
-  const usedColors = Array.from(new Set(boardNotes.map((n) => n.color.toLowerCase())));
+  const boardNotes = useMemo(() => (floats ? notes.filter((n) => !n.pinned) : notes), [floats, notes]);
+  const pinned = useMemo(() => (floats ? notes.filter((n) => n.pinned) : []), [floats, notes]);
+  const usedColors = useMemo(() => Array.from(new Set(boardNotes.map((n) => n.color.toLowerCase()))), [boardNotes]);
   const layout = notesLayout === "list" ? "list" : "board";
-  const ordered = [...boardNotes].sort((a, b) => a.y - b.y || a.x - b.x);
+  const ordered = useMemo(() => [...boardNotes].sort((a, b) => a.y - b.y || a.x - b.x), [boardNotes]);
   const q = query.trim().toLowerCase();
-  const filtered = ordered.filter((n) => {
-    if (colorFilter && n.color.toLowerCase() !== colorFilter) return false;
-    if (q) {
-      const hay = `${n.title ?? ""} ${n.text ?? ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
+  const filtered = useMemo(
+    () =>
+      ordered.filter((n) => {
+        if (colorFilter && n.color.toLowerCase() !== colorFilter) return false;
+        if (q) {
+          const hay = `${n.title ?? ""} ${n.text ?? ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }),
+    [ordered, colorFilter, q],
+  );
   let shown = filtered;
   if (drag && drag.from !== drag.to) {
     const ids = ordered.map((n) => n.id);
@@ -79,7 +83,8 @@ export function NotesView() {
       ids.splice(from, 1);
       ids.splice(to, 0, drag.from);
       const byId = new Map(ordered.map((n) => [n.id, n]));
-      shown = ids.map((id) => byId.get(id)!).filter((n) => filtered.some((f) => f.id === n.id));
+      const filteredIds = new Set(filtered.map((f) => f.id));
+      shown = ids.map((id) => byId.get(id)!).filter((n) => filteredIds.has(n.id));
     }
   }
   const colorName = (c: string) => {

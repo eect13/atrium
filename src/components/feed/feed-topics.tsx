@@ -134,11 +134,15 @@ export function FeedTopics({ items, sourcesOn, onAddSources }: { items: NewsItem
   const { prefs, updateFeed, watch } = useAtrium(useShallow((s) => ({ prefs: s.feedPrefs, updateFeed: s.updateFeed, watch: s.watch })));
   const [sel, setSel] = useState<string | null>(null);
   const [follow, setFollow] = useState(false);
+  const [visiblePicks, setVisiblePicks] = useState(24);
   const catalog = useMemo<StockRef[]>(() => [...watch, ...WATCH_CATALOG], [watch]);
   const stockOf = useCallback((i: string) => interestStock(i, catalog), [catalog]);
   const topic = sel && prefs.interests.includes(sel) ? sel : (prefs.interests[0] ?? null);
+  useEffect(() => {
+    setVisiblePicks(24);
+  }, [topic]);
   const result = useMemo(() => (topic ? picksFor(topic, items, prefs, { stockOf, hideDismissed: prefs.hideDismissed }) : { picks: [], stories: 0, pool: 0 }), [topic, items, prefs, stockOf]);
-  const savedUrls = new Set(prefs.hub.map((h) => h.url));
+  const savedUrls = useMemo(() => new Set(prefs.hub.map((h) => h.url)), [prefs.hub]);
   const suggestions = useMemo(() => interestSuggestions(items, prefs.interests), [items, prefs.interests]);
   // Form 194 G1: only words that would return picks, over the same uncapped pool, ≤2.
   const shorter = useMemo(() => (topic && result.picks.length === 0 ? suggestFor(topic, items, prefs, { stockOf, hideDismissed: prefs.hideDismissed }) : []), [topic, result.picks.length, items, prefs, stockOf]);
@@ -206,10 +210,17 @@ export function FeedTopics({ items, sourcesOn, onAddSources }: { items: NewsItem
         <>
           <PickRow lead pick={result.picks[0]!} saved={savedUrls.has(result.picks[0]!.lead.link)} why={prefs.showWhy} onSave={() => save(result.picks[0]!)} onDismiss={() => dismiss(result.picks[0]!)} />
           <div className="mt-2">
-            {result.picks.slice(1).map((p) => (
+            {result.picks.slice(1, visiblePicks).map((p) => (
               <PickRow key={p.id} pick={p} saved={savedUrls.has(p.lead.link)} why={prefs.showWhy} onSave={() => save(p)} onDismiss={() => dismiss(p)} />
             ))}
           </div>
+          {result.picks.length > visiblePicks ? (
+            <div className="mt-4 flex justify-center">
+              <Button variant="outline" className="min-h-11" onClick={() => setVisiblePicks((c) => c + 24)}>
+                Show more picks ({result.picks.length - visiblePicks} left)
+              </Button>
+            </div>
+          ) : null}
         </>
       )}
     </section>

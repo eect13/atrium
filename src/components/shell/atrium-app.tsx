@@ -18,7 +18,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { markQuoteLaunch } from "@/lib/quotes/quotes";
 import { browserKV, dropOldQuoteCaches } from "@/lib/quotes/quote-cache";
 import { toast } from "sonner";
@@ -68,7 +68,7 @@ const WarmQueries = lazy(() =>
 );
 import { DeskMenu } from "@/components/floats/desk-chrome";
 import { getQuickActions, resolveCommand, suggestCommands, type CommandHit } from "@/lib/state/desk-search";
-import { fetchFeed } from "@/lib/feed/feeds";
+import { clearFeedCache, fetchFeed } from "@/lib/feed/feeds";
 import { FEED_ALL, storiesFor } from "@/lib/feed/feed";
 import { mixStories, stripHtmlText } from "@/lib/feed/headline";
 import { NOTE_COLORS, deskZone, isoDate, uid } from "@/lib/core/format";
@@ -378,27 +378,16 @@ function RailFoot({
   );
 }
 
-export function AtriumApp() {
-  const floats = useFloatsAllowed();
-  const mobileApp = isMobileApp();
-  // Main window only (floats render FloatShell): new launch → new session quote, shared with floats.
-  useState(() => {
-    markQuoteLaunch();
-    dropOldQuoteCaches(browserKV() as Storage | undefined);
-  });
+function CommandBar({ floats, go }: { floats: boolean; go: (raw: ViewId | "topics") => void }) {
   const {
-    view,
-    setView,
-    setFeedPane,
+    notes,
+    events,
+    hub,
     modules,
     toggleModule,
     addEvent,
     addNote,
     addTx,
-    feeds,
-    feedPrefs,
-    railCollapsed,
-    setRailCollapsed,
     setMarketPrefs,
     setBoardQuery,
     setBoardFocus,
@@ -406,37 +395,18 @@ export function AtriumApp() {
     profile,
     theme,
     setTheme,
-    dashOrder,
-    dashHidden,
-    showAllDashCards,
-    dashLocked,
-    setDashLocked,
-    resetDash,
-    notesLayout,
-    setNotesLayout,
-    hour24,
-    updateClock,
-    windows,
-    openWindow,
-    closeWindow,
-    closeAllWindows,
-    homeWindows,
-    notes,
-    events,
+    setView,
+    setFeedPane,
   } = useAtrium(
     useShallow((s) => ({
-      view: s.view,
-      setView: s.setView,
-      setFeedPane: s.setFeedPane,
+      notes: s.notes,
+      events: s.events,
+      hub: s.feedPrefs.hub,
       modules: s.modules,
       toggleModule: s.toggleModule,
       addEvent: s.addEvent,
       addNote: s.addNote,
       addTx: s.addTx,
-      feeds: s.feeds,
-      feedPrefs: s.feedPrefs,
-      railCollapsed: s.railCollapsed,
-      setRailCollapsed: s.setRailCollapsed,
       setMarketPrefs: s.setMarketPrefs,
       setBoardQuery: s.setBoardQuery,
       setBoardFocus: s.setBoardFocus,
@@ -444,144 +414,27 @@ export function AtriumApp() {
       profile: s.profile,
       theme: s.theme,
       setTheme: s.setTheme,
-      dashOrder: s.dashOrder,
-      dashHidden: s.dashHidden,
-      showAllDashCards: s.showAllDashCards,
-      dashLocked: s.dashLocked,
-      setDashLocked: s.setDashLocked,
-      resetDash: s.resetDash,
-      notesLayout: s.notesLayout,
-      setNotesLayout: s.setNotesLayout,
-      hour24: s.clockPrefs.hour24,
-      updateClock: s.updateClock,
-      windows: s.windows,
-      openWindow: s.openWindow,
-      closeWindow: s.closeWindow,
-      closeAllWindows: s.closeAllWindows,
-      homeWindows: s.homeWindows,
-      notes: s.notes,
-      events: s.events,
+      setView: s.setView,
+      setFeedPane: s.setFeedPane,
     })),
   );
   const [cmd, setCmd] = useState("");
-  const [appCtx, setAppCtx] = useState<{ point: ContextPoint; navTarget: ViewId | null } | null>(null);
-  // FORM-WCAG #2 (2.4.11): while keyboard focus is in main, the float layer drops under it.
-  const [floatsUnder, setFloatsUnder] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  // Card 199: Android hardware/gesture Back (MainActivity → window.__atriumBack): drawer, then sheet,
-  // then dialog; false = nothing open, so the native side falls back to the default exit.
-  const menuOpenRef = useRef(menuOpen);
-  menuOpenRef.current = menuOpen;
-  useEffect(() => {
-    if (floats || typeof window === "undefined") return;
-    const w = window as Window & { __atriumBack?: () => boolean };
-    w.__atriumBack = () => androidBack(menuOpenRef.current, () => setMenuOpen(false));
-    return () => {
-      delete w.__atriumBack;
-    };
-  }, [floats]);
   const [hit, setHit] = useState(-1);
   const [omniOpen, setOmniOpen] = useState(false);
   const omniWrap = useRef<HTMLDivElement>(null);
-  const queryClient = useQueryClient();
   const modHint = useModHint();
   const isQuery = cmd.trim().length > 0;
   const activeHits = useMemo(
     () =>
       isQuery
-        ? suggestCommands(cmd, WATCH_CATALOG, { notes, events, saved: feedPrefs.hub, floats })
+        ? suggestCommands(cmd, WATCH_CATALOG, { notes, events, saved: hub, floats })
         : getQuickActions(floats),
-    [isQuery, cmd, notes, events, feedPrefs.hub, floats],
+    [isQuery, cmd, notes, events, hub, floats],
   );
 
   useEffect(() => {
     setHit(-1);
   }, [cmd]);
-
-  useEffect(() => rememberMainWindow(captureDeskBoxes), []);
-  useEffect(() => startRealmSync(useAtrium), []);
-  useEffect(() => listenUnlockAll(() => useAtrium.getState().unlockAllWindows()), []);
-  // Card 216 §6: a float's "Open in Atrium" lands on its feature with the heading focused.
-  useEffect(() => listenOpenView((v) => (useAtrium.getState().setView(v), focusViewHeading())), []);
-  // Card 228 B3: Google web sign-in returns to `/?view=calendar&accounts=1` (the only route is "/").
-  useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    if (features.googleCalendar && q.get("accounts") === "1" && window.opener && window.name === "atrium-google") {
-      window.close();
-      return;
-    }
-    const v = q.get("view");
-    if (!v) return;
-    useAtrium.getState().setView(toViewId(v, useAtrium.getState().view));
-    q.delete("view");
-    window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
-  }, []);
-  useEffect(() => {
-    // Card 212: another app owns the shortcut → say so once; tray and Options still unlock.
-    if (!nativeWindows()) return;
-    const t = window.setTimeout(() => {
-      void unlockShortcutOk().then((ok) => {
-        if (!ok) toast(`${UNLOCK_SHORTCUT} is in use by another app. Unlock widgets from the tray or Options › Widgets.`);
-      });
-    }, 1500);
-    return () => window.clearTimeout(t);
-  }, []);
-
-  useEffect(() => onStorageQuota((message) => toast(message)), []);
-  useEffect(() => onStateFileWarning((message) => toast(message)), []);
-  const deskSnap = useAtrium((s) => widgetLook(s.dashPrefs).deskSnap);
-  const deskShadow = useAtrium((s) => widgetLook(s.dashPrefs).deskShadow);
-  const deskShadowOn = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowOn);
-  const deskShadowStyle = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowStyle);
-  useEffect(() => {
-    void syncNativeSnapMode(deskSnap);
-  }, [deskSnap]);
-  useEffect(() => {
-    document.documentElement.style.setProperty(
-      "--glass-shadow",
-      cardShadow(effectiveShadowStrength({ deskShadow, deskShadowOn }), {
-        light: theme === "light",
-        style: deskShadowStyle,
-      }),
-    );
-  }, [deskShadow, deskShadowOn, deskShadowStyle, theme]);
-
-  useEffect(() => {
-    if (!features.googleCalendar) return;
-    let lastAttempt = 0;
-    const kick = (force = false) => {
-      const now = Date.now();
-      if (!force && now - lastAttempt < 60_000) return;
-      lastAttempt = now;
-      void refreshStatus().then((st) => {
-        if (st.state === "connected") void syncNow();
-      });
-    };
-    kick(true);
-    const onFocus = () => kick();
-    const onOnline = () => kick(true);
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("online", onOnline);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      window.removeEventListener("online", onOnline);
-    };
-  }, []);
-
-  useEffect(() => {
-    const dash = window.setTimeout(() => {
-      void import("@/components/shell/dashboard-view");
-    }, 50);
-    const rest = window.setTimeout(() => {
-      const m = useAtrium.getState().modules;
-      if (m.finance) void import("@/components/finance/finance-view");
-      if (m.weather !== false) void import("@/components/weather/weather-view");
-    }, 400);
-    return () => {
-      window.clearTimeout(dash);
-      window.clearTimeout(rest);
-    };
-  }, []);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -612,56 +465,6 @@ export function AtriumApp() {
     );
     return () => ac.abort();
   }, []);
-
-  const enabledIds = feeds.filter((f) => f.enabled).map((f) => f.id);
-  const newsOn = modules.news && enabledIds.length > 0;
-  const news = useQuery<Briefing>({
-    queryKey: ["feeds", enabledIds],
-    enabled: newsOn,
-    queryFn: async () => {
-      const enabled = feeds.filter((f) => f.enabled);
-      if (!enabled.length) return { items: [], missed: [] } satisfies Briefing;
-      const items: NewsItem[] = [];
-      const missed: string[] = [];
-      const size = 4;
-      for (let i = 0; i < enabled.length; i += size) {
-        const batch = await pullFeeds(enabled.slice(i, i + size));
-        items.push(...batch.items);
-        missed.push(...batch.missed);
-        if (i + size < enabled.length) {
-          if (items.length) {
-            const mixed = mixStories(items, 40);
-            queryClient.setQueryData<Briefing>(["feeds", enabledIds], { items: mixed, missed: [...missed], all: [...items] });
-          }
-          await new Promise((resolve) => setTimeout(resolve, 40));
-        }
-      }
-      if (!items.length && missed.length) {
-        const label = missed.length === 1 ? missed[0] : `${missed.length} sources`;
-        throw new Error(`${label} didn’t answer.`);
-      }
-      const mixed = mixStories(items, 40);
-      return { items: mixed, missed, all: items } satisfies Briefing;
-    },
-    staleTime: 15 * 60_000,
-    gcTime: 60 * 60_000,
-    placeholderData: (prev) => {
-      if (!newsOn) return { items: [], missed: [] };
-      if (prev) return prev;
-      const snap = readNewsSnap(enabledIds);
-      return snap ? { items: snap.items, missed: snap.missed, all: snap.all } : undefined;
-    },
-  });
-
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === NEWS_REFRESH_SIGNAL) {
-        void queryClient.invalidateQueries({ queryKey: ["feeds"] });
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [queryClient]);
 
   function runHit(item: CommandHit) {
     setCmd("");
@@ -753,15 +556,15 @@ export function AtriumApp() {
     setCmd("");
     setHit(-1);
     setOmniOpen(false);
-    const cmd = resolveCommand(s);
-    if (cmd.type === "note") {
-      if (!cmd.text) {
+    const parsed = resolveCommand(s);
+    if (parsed.type === "note") {
+      if (!parsed.text) {
         toast("Write something after note:");
         return;
       }
       addNote({
         id: uid(),
-        text: cmd.text,
+        text: parsed.text,
         color: NOTE_COLORS[0],
         x: 40,
         y: 40,
@@ -775,14 +578,14 @@ export function AtriumApp() {
       toast("Note added");
       return;
     }
-    if (cmd.type === "spend") {
+    if (parsed.type === "spend") {
       const accts = useAtrium.getState().accounts;
       const acct = accts.find((a) => !a.hidden && a.kind === "cash") ?? accts.find((a) => !a.hidden) ?? accts[0];
       addTx({
         id: uid(),
         date: isoDate(),
-        payee: cmd.payee,
-        amount: cmd.amount,
+        payee: parsed.payee,
+        amount: parsed.amount,
         cat: "other",
         kind: "expense",
         status: "cleared",
@@ -794,38 +597,38 @@ export function AtriumApp() {
       toast(acct ? `Logged expense from ${acct.name}` : "Logged expense");
       return;
     }
-    if (cmd.type === "view") {
-      go(cmd.view);
+    if (parsed.type === "view") {
+      go(parsed.view);
       return;
     }
-    if (cmd.type === "ticker") {
+    if (parsed.type === "ticker") {
       if (!modules.finance) toggleModule("finance");
       setMarketPrefs({
         ...tabSortPatch(
-          cmd.tab,
+          parsed.tab,
           { tab: marketPrefs.tab, sort: marketPrefs.sort },
           { pse: normalizeMarkets(profile.markets, profile.region).includes("PH") },
         ),
         home: "markets",
         showMarkets: true,
       });
-      setBoardQuery(cmd.item.label);
-      setBoardFocus(cmd.item.symbol);
+      setBoardQuery(parsed.item.label);
+      setBoardFocus(parsed.item.symbol);
       setView("finance");
-      toast(cmd.item.label);
+      toast(parsed.item.label);
       return;
     }
-    if (cmd.type === "search") {
+    if (parsed.type === "search") {
       if (!modules.finance) toggleModule("finance");
       setMarketPrefs({ home: "markets", showMarkets: true });
-      setBoardQuery(cmd.query);
+      setBoardQuery(parsed.query);
       setBoardFocus(null);
       setView("finance");
-      toast(`Search “${cmd.query}”`);
+      toast(`Search “${parsed.query}”`);
       return;
     }
-    if (cmd.type === "event") {
-      const ev = parseWhen(cmd.text);
+    if (parsed.type === "event") {
+      const ev = parseWhen(parsed.text);
       const target = defaultEventTarget(writableGoogleCalendars());
       const created =
         target !== "local"
@@ -840,15 +643,366 @@ export function AtriumApp() {
     toast("Nothing matched — try BDO, finance, or Lunch Friday 1pm");
   }
 
+  return (
+    <div className="relative min-w-0 flex-1" ref={omniWrap}>
+      <Search className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Input
+        id="omni"
+        value={cmd}
+        onFocus={() => setOmniOpen(true)}
+        onChange={(e) => {
+          setCmd(e.target.value);
+          setOmniOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" && activeHits.length) {
+            e.preventDefault();
+            setOmniOpen(true);
+            setHit((i) => (i + 1) % activeHits.length);
+            return;
+          }
+          if (e.key === "ArrowUp" && activeHits.length) {
+            e.preventDefault();
+            setOmniOpen(true);
+            setHit((i) => (i <= 0 ? activeHits.length - 1 : i - 1));
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setOmniOpen(false);
+            setCmd("");
+            setHit(-1);
+            return;
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const pick = hit >= 0 ? activeHits[hit] : undefined;
+            if (pick) runHit(pick);
+            else if (isQuery) runCommand(cmd);
+          }
+        }}
+        placeholder="Search notes, events, views, tickers, or type a command…"
+        autoComplete="off"
+        spellCheck={false}
+        className="h-10! rounded-md border border-border/80 bg-muted/65 pl-9 pr-10 text-base transition-colors placeholder:text-muted-foreground/85 hover:border-border focus-visible:border-ring/50 focus-visible:bg-card md:pr-16 md:text-sm"
+        role="combobox"
+        aria-label="Command bar"
+        aria-autocomplete="list"
+        aria-expanded={Boolean(omniOpen && activeHits.length)}
+        aria-controls="omni-hits"
+        aria-activedescendant={omniOpen && hit >= 0 && hit < activeHits.length ? `omni-hit-${hit}` : undefined}
+      />
+      {cmd.length > 0 ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => {
+            setCmd("");
+            setHit(-1);
+            setOmniOpen(false);
+            document.getElementById("omni")?.focus();
+          }}
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      ) : (
+        <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded-sm border border-border bg-background px-1.5 font-mono text-[0.65rem] leading-5 text-muted-foreground md:pointer-fine:inline">
+          {modHint}
+        </kbd>
+      )}
+      {omniOpen && activeHits.length ? (
+        <div className="absolute left-0 right-0 top-full z-[80] mt-1.5 overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-float)]">
+          {!isQuery ? (
+            <div className="border-b border-border/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+              Quick actions
+            </div>
+          ) : null}
+          <ul
+            id="omni-hits"
+            role="listbox"
+            className="max-h-72 overflow-auto py-1"
+          >
+            {activeHits.map((h, i) => (
+              <li
+                key={h.id}
+                id={`omni-hit-${i}`}
+                role="option"
+                aria-selected={i === hit}
+                className={cn(
+                  "flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 px-3 text-left text-sm transition-colors",
+                  i === hit ? "bg-muted text-foreground" : "hover:bg-muted/70",
+                )}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                }}
+                onClick={() => runHit(h)}
+              >
+                <span className="truncate">{h.label}</span>
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{h.hint}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center justify-between border-t border-border/60 px-3 py-1.5 font-mono text-[10px] text-muted-foreground">
+            <span>↑↓ navigate · Enter run · Esc close</span>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function AtriumApp() {
+  const floats = useFloatsAllowed();
+  const mobileApp = isMobileApp();
+  // Main window only (floats render FloatShell): new launch → new session quote, shared with floats.
+  useState(() => {
+    markQuoteLaunch();
+    dropOldQuoteCaches(browserKV() as Storage | undefined);
+  });
+  const {
+    view,
+    setView,
+    setFeedPane,
+    modules,
+    toggleModule,
+    addNote,
+    feeds,
+    feedPrefs,
+    railCollapsed,
+    setRailCollapsed,
+    setMarketPrefs,
+    marketPrefs,
+    profile,
+    theme,
+    setTheme,
+    dashOrder,
+    dashHidden,
+    showAllDashCards,
+    dashLocked,
+    setDashLocked,
+    resetDash,
+    notesLayout,
+    setNotesLayout,
+    hour24,
+    updateClock,
+    windows,
+    openWindow,
+    closeWindow,
+    closeAllWindows,
+    homeWindows,
+    notes,
+  } = useAtrium(
+    useShallow((s) => ({
+      view: s.view,
+      setView: s.setView,
+      setFeedPane: s.setFeedPane,
+      modules: s.modules,
+      toggleModule: s.toggleModule,
+      addNote: s.addNote,
+      feeds: s.feeds,
+      feedPrefs: s.feedPrefs,
+      railCollapsed: s.railCollapsed,
+      setRailCollapsed: s.setRailCollapsed,
+      setMarketPrefs: s.setMarketPrefs,
+      marketPrefs: s.marketPrefs,
+      profile: s.profile,
+      theme: s.theme,
+      setTheme: s.setTheme,
+      dashOrder: s.dashOrder,
+      dashHidden: s.dashHidden,
+      showAllDashCards: s.showAllDashCards,
+      dashLocked: s.dashLocked,
+      setDashLocked: s.setDashLocked,
+      resetDash: s.resetDash,
+      notesLayout: s.notesLayout,
+      setNotesLayout: s.setNotesLayout,
+      hour24: s.clockPrefs.hour24,
+      updateClock: s.updateClock,
+      windows: s.windows,
+      openWindow: s.openWindow,
+      closeWindow: s.closeWindow,
+      closeAllWindows: s.closeAllWindows,
+      homeWindows: s.homeWindows,
+      notes: s.notes,
+    })),
+  );
+  const [appCtx, setAppCtx] = useState<{ point: ContextPoint; navTarget: ViewId | null } | null>(null);
+  // FORM-WCAG #2 (2.4.11): while keyboard focus is in main, the float layer drops under it.
+  const [floatsUnder, setFloatsUnder] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Card 199: Android hardware/gesture Back (MainActivity → window.__atriumBack): drawer, then sheet,
+  // then dialog; false = nothing open, so the native side falls back to the default exit.
+  const menuOpenRef = useRef(menuOpen);
+  menuOpenRef.current = menuOpen;
+  useEffect(() => {
+    if (floats || typeof window === "undefined") return;
+    const w = window as Window & { __atriumBack?: () => boolean };
+    w.__atriumBack = () => androidBack(menuOpenRef.current, () => setMenuOpen(false));
+    return () => {
+      delete w.__atriumBack;
+    };
+  }, [floats]);
+  const queryClient = useQueryClient();
+
+  useEffect(() => rememberMainWindow(captureDeskBoxes), []);
+  useEffect(() => startRealmSync(useAtrium), []);
+  useEffect(() => listenUnlockAll(() => useAtrium.getState().unlockAllWindows()), []);
+  // Card 216 §6: a float's "Open in Atrium" lands on its feature with the heading focused.
+  useEffect(() => listenOpenView((v) => (useAtrium.getState().setView(v), focusViewHeading())), []);
+  // Card 228 B3: Google web sign-in returns to `/?view=calendar&accounts=1` (the only route is "/").
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (features.googleCalendar && q.get("accounts") === "1" && window.opener && window.name === "atrium-google") {
+      window.close();
+      return;
+    }
+    const v = q.get("view");
+    if (!v) return;
+    useAtrium.getState().setView(toViewId(v, useAtrium.getState().view));
+    q.delete("view");
+    window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
+  }, []);
+  useEffect(() => {
+    // Card 212: another app owns the shortcut → say so once; tray and Options still unlock.
+    if (!nativeWindows()) return;
+    const t = window.setTimeout(() => {
+      void unlockShortcutOk().then((ok) => {
+        if (!ok) toast(`${UNLOCK_SHORTCUT} is in use by another app. Unlock widgets from the tray or Options › Widgets.`);
+      });
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => onStorageQuota((message) => toast(message)), []);
+  useEffect(() => onStateFileWarning((message) => toast(message)), []);
+  const deskSnap = useAtrium((s) => widgetLook(s.dashPrefs).deskSnap);
+  const deskShadow = useAtrium((s) => widgetLook(s.dashPrefs).deskShadow);
+  const deskShadowOn = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowOn);
+  const deskShadowStyle = useAtrium((s) => widgetLook(s.dashPrefs).deskShadowStyle);
+  useEffect(() => {
+    void syncNativeSnapMode(deskSnap);
+  }, [deskSnap]);
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--glass-shadow",
+      cardShadow(effectiveShadowStrength({ deskShadow, deskShadowOn }), {
+        light: theme === "light",
+        style: deskShadowStyle,
+      }),
+    );
+  }, [deskShadow, deskShadowOn, deskShadowStyle, theme]);
+
+  useEffect(() => {
+    if (!features.googleCalendar) return;
+    let lastAttempt = 0;
+    const kick = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastAttempt < 60_000) return;
+      lastAttempt = now;
+      void refreshStatus().then((st) => {
+        if (st.state === "connected") void syncNow();
+      });
+    };
+    kick(true);
+    const onFocus = () => kick();
+    const onOnline = () => kick(true);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    const dash = window.setTimeout(() => {
+      void import("@/components/shell/dashboard-view");
+    }, 50);
+    const rest = window.setTimeout(() => {
+      const m = useAtrium.getState().modules;
+      if (m.finance) void import("@/components/finance/finance-view");
+      if (m.weather !== false) void import("@/components/weather/weather-view");
+    }, 400);
+    return () => {
+      window.clearTimeout(dash);
+      window.clearTimeout(rest);
+    };
+  }, []);
+
   /** `topics` is the old Topic Finder link: it opens Feed › Topics (Form 185). */
-  function go(raw: ViewId | "topics") {
-    const id: ViewId = raw === "topics" ? "news" : raw;
-    if (raw === "topics") setFeedPane("topics");
-    const item = NAV.find((n) => n.id === id);
-    if (item?.module && !modules[item.module]) toggleModule(item.module);
-    setView(id);
-    setMenuOpen(false);
-  }
+  const go = useCallback(
+    (raw: ViewId | "topics") => {
+      const id: ViewId = raw === "topics" ? "news" : raw;
+      if (raw === "topics") setFeedPane("topics");
+      const item = NAV.find((n) => n.id === id);
+      if (item?.module && !modules[item.module]) toggleModule(item.module);
+      setView(id);
+      setMenuOpen(false);
+    },
+    [modules, setFeedPane, setView, toggleModule],
+  );
+
+  const enabledFeeds = useMemo(() => feeds.filter((f) => f.enabled), [feeds]);
+  const enabledKey = useMemo(() => enabledFeeds.map((f) => f.id).join(","), [enabledFeeds]);
+  const newsOn = modules.news && enabledFeeds.length > 0;
+  const news = useQuery<Briefing>({
+    queryKey: ["feeds", enabledKey],
+    enabled: newsOn,
+    queryFn: async ({ signal }) => {
+      const enabled = enabledFeeds;
+      if (!enabled.length) return { items: [], missed: [] } satisfies Briefing;
+      const items: NewsItem[] = [];
+      const missed: string[] = [];
+      const size = 8;
+      let lastPublishedCount = 0;
+      let lastPublishAt = 0;
+      for (let i = 0; i < enabled.length; i += size) {
+        if (signal.aborted) break;
+        const batch = await pullFeeds(enabled.slice(i, i + size));
+        if (signal.aborted) break;
+        items.push(...batch.items);
+        missed.push(...batch.missed);
+        if (i + size < enabled.length) {
+          const now = Date.now();
+          if (items.length > lastPublishedCount && now - lastPublishAt >= 700) {
+            const mixed = mixStories(items, 40);
+            if (!signal.aborted) {
+              queryClient.setQueryData<Briefing>(["feeds", enabledKey], { items: mixed, missed: [...missed], all: [...items] });
+            }
+            lastPublishedCount = items.length;
+            lastPublishAt = now;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+      }
+      if (!items.length && missed.length) {
+        const label = missed.length === 1 ? missed[0] : `${missed.length} sources`;
+        throw new Error(`${label} didn’t answer.`);
+      }
+      const mixed = mixStories(items, 40);
+      return { items: mixed, missed, all: items } satisfies Briefing;
+    },
+    staleTime: 15 * 60_000,
+    gcTime: 60 * 60_000,
+    placeholderData: (prev) => {
+      if (!newsOn) return { items: [], missed: [] };
+      if (prev) return prev;
+      const ids = enabledKey ? enabledKey.split(",") : [];
+      const snap = readNewsSnap(ids);
+      return snap ? { items: snap.items, missed: snap.missed, all: snap.all } : undefined;
+    },
+  });
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === NEWS_REFRESH_SIGNAL) {
+        void queryClient.invalidateQueries({ queryKey: ["feeds"] });
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [queryClient]);
 
   const title = view === "options" ? "Options" : (NAV.find((n) => n.id === view)?.label ?? "Atrium");
   const rawHeadlines = useMemo(() => (newsOn ? (news.data?.items ?? []) : []), [newsOn, news.data?.items]);
@@ -859,11 +1013,14 @@ export function AtriumApp() {
     () => storiesFor(rawHeadlines, { ...feedPrefs, interest: FEED_ALL }, ""),
     [rawHeadlines, feedPrefs],
   );
-  const enabledKey = enabledIds.join(",");
   useEffect(() => {
-    const ids = enabledKey ? enabledKey.split(",") : [];
-    writeNewsSnap(ids, widgetHeadlines, newsMissed, allStories);
-  }, [enabledKey, widgetHeadlines, newsMissed, allStories]);
+    if (news.isFetching) return;
+    const t = window.setTimeout(() => {
+      const ids = enabledKey ? enabledKey.split(",") : [];
+      writeNewsSnap(ids, widgetHeadlines, newsMissed, allStories);
+    }, 600);
+    return () => window.clearTimeout(t);
+  }, [enabledKey, widgetHeadlines, newsMissed, allStories, news.isFetching]);
   const newsLoading = newsOn && news.isLoading && !rawHeadlines.length;
   const newsErrorMessage = news.error instanceof Error ? news.error.message : undefined;
 
@@ -1122,111 +1279,7 @@ export function AtriumApp() {
               <TooltipContent>Menu</TooltipContent>
             </Tooltip>
             <p className="sr-only">{title}</p>
-            <div className="relative min-w-0 flex-1" ref={omniWrap}>
-              <Search className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input
-                id="omni"
-                value={cmd}
-                onFocus={() => setOmniOpen(true)}
-                onChange={(e) => {
-                  setCmd(e.target.value);
-                  setOmniOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown" && activeHits.length) {
-                    e.preventDefault();
-                    setOmniOpen(true);
-                    setHit((i) => (i + 1) % activeHits.length);
-                    return;
-                  }
-                  if (e.key === "ArrowUp" && activeHits.length) {
-                    e.preventDefault();
-                    setOmniOpen(true);
-                    setHit((i) => (i <= 0 ? activeHits.length - 1 : i - 1));
-                    return;
-                  }
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setOmniOpen(false);
-                    setCmd("");
-                    setHit(-1);
-                    return;
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    const pick = hit >= 0 ? activeHits[hit] : undefined;
-                    if (pick) runHit(pick);
-                    else if (isQuery) runCommand(cmd);
-                  }
-                }}
-                placeholder="Search notes, events, views, tickers, or type a command…"
-                autoComplete="off"
-                spellCheck={false}
-                className="h-10! rounded-md border border-border/80 bg-muted/65 pl-9 pr-10 text-base transition-colors placeholder:text-muted-foreground/85 hover:border-border focus-visible:border-ring/50 focus-visible:bg-card md:pr-16 md:text-sm"
-                role="combobox"
-                aria-label="Command bar"
-                aria-autocomplete="list"
-                aria-expanded={Boolean(omniOpen && activeHits.length)}
-                aria-controls="omni-hits"
-                aria-activedescendant={omniOpen && hit >= 0 && hit < activeHits.length ? `omni-hit-${hit}` : undefined}
-              />
-              {cmd.length > 0 ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => {
-                    setCmd("");
-                    setHit(-1);
-                    setOmniOpen(false);
-                    document.getElementById("omni")?.focus();
-                  }}
-                >
-                  <X className="size-3.5" aria-hidden />
-                </button>
-              ) : (
-                <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded-sm border border-border bg-background px-1.5 font-mono text-[0.65rem] leading-5 text-muted-foreground md:pointer-fine:inline">
-                  {modHint}
-                </kbd>
-              )}
-              {omniOpen && activeHits.length ? (
-                <div className="absolute left-0 right-0 top-full z-[80] mt-1.5 overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-float)]">
-                  {!isQuery ? (
-                    <div className="border-b border-border/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                      Quick actions
-                    </div>
-                  ) : null}
-                  <ul
-                    id="omni-hits"
-                    role="listbox"
-                    className="max-h-72 overflow-auto py-1"
-                  >
-                    {activeHits.map((h, i) => (
-                      <li
-                        key={h.id}
-                        id={`omni-hit-${i}`}
-                        role="option"
-                        aria-selected={i === hit}
-                        className={cn(
-                          "flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 px-3 text-left text-sm transition-colors",
-                          i === hit ? "bg-muted text-foreground" : "hover:bg-muted/70",
-                        )}
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                        }}
-                        onClick={() => runHit(h)}
-                      >
-                        <span className="truncate">{h.label}</span>
-                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{h.hint}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="flex items-center justify-between border-t border-border/60 px-3 py-1.5 font-mono text-[10px] text-muted-foreground">
-                    <span>↑↓ navigate · Enter run · Esc close</span>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+            <CommandBar floats={floats} go={go} />
             <DeskClock />
             {floats ? <span aria-hidden className="hidden h-5 w-px bg-border/60 lg:block" /> : null}
             <DeskMenu />
@@ -1310,7 +1363,10 @@ export function AtriumApp() {
               error={news.isError}
               errorMessage={newsErrorMessage}
               missed={newsMissed}
-              onRefresh={() => void news.refetch()}
+              onRefresh={() => {
+                clearFeedCache();
+                void queryClient.invalidateQueries({ queryKey: ["feeds"] });
+              }}
             />
             </Suspense>
           )}
