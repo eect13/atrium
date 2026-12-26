@@ -74,6 +74,13 @@ fn is_blocked_v6(ip: Ipv6Addr) -> bool {
     (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80
 }
 
+fn is_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_blocked_v4(v4),
+        IpAddr::V6(v6) => is_blocked_v6(v6),
+    }
+}
+
 pub fn blocked_url(url: &str) -> bool {
     let Ok(parsed) = reqwest::Url::parse(url) else {
         return true;
@@ -98,10 +105,42 @@ pub fn blocked_url(url: &str) -> bool {
         return true;
     }
     if let Ok(ip) = h.parse::<IpAddr>() {
-        return match ip {
-            IpAddr::V4(v4) => is_blocked_v4(v4),
-            IpAddr::V6(v6) => is_blocked_v6(v6),
-        };
+        return is_blocked_ip(ip);
+    }
+    false
+}
+
+/// DNS-rebinding guard: resolves hostnames and rejects any answer pointing at private/loopback/link-local space.
+async fn resolve_is_blocked(url: &str) -> bool {
+    if blocked_url(url) {
+        return true;
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return true;
+    };
+    let Some(host) = parsed.host_str() else {
+        return true;
+    };
+    let h = host
+        .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.');
+    if let Ok(ip) = h.parse::<IpAddr>() {
+        return is_blocked_ip(ip);
+    }
+    let port = parsed.port_or_known_default().unwrap_or(80);
+    if let Ok(addrs) = tauri::async_runtime::spawn_blocking({
+        let target = format!("{h}:{port}");
+        move || std::net::ToSocketAddrs::to_socket_addrs(&target).ok()
+    })
+    .await
+    {
+        if let Some(iter) = addrs {
+            for addr in iter {
+                if is_blocked_ip(addr.ip()) {
+                    return true;
+                }
+            }
+        }
     }
     false
 }
@@ -148,7 +187,7 @@ pub async fn fetch_text(
     headers: Option<HashMap<String, String>>,
     max_bytes: Option<usize>,
 ) -> Result<String, String> {
-    if blocked_url(&url) {
+    if resolve_is_blocked(&url).await {
         return Err("That address is not allowed".into());
     }
     let client = shared_client()?;
@@ -350,5 +389,19 @@ mod tests {
         assert!(blocked_url("javascript:alert(1)"));
         assert!(!blocked_url("https://example.com/news?a=1&b=2"));
         assert!(!blocked_url("https://accounts.google.com/o/oauth2/v2/auth?a=1&b=2"));
+    }
+
+    #[test]
+    fn is_blocked_ip_checks_v4_and_v6_ranges() {
+        assert!(is_blocked_ip("127.0.0.1".parse().unwrap()));
+        assert!(is_blocked_ip("10.0.0.5".parse().unwrap()));
+        assert!(is_blocked_ip("169.254.169.254".parse().unwrap()));
+        assert!(is_blocked_ip("192.168.1.1".parse().unwrap()));
+        assert!(is_blocked_ip("::1".parse().unwrap()));
+        assert!(is_blocked_ip("::ffff:127.0.0.1".parse().unwrap()));
+        assert!(is_blocked_ip("fc00::1".parse().unwrap()));
+        assert!(is_blocked_ip("fe80::1".parse().unwrap()));
+        assert!(!is_blocked_ip("1.1.1.1".parse().unwrap()));
+        assert!(!is_blocked_ip("2606:4700:4700::1111".parse().unwrap()));
     }
 }

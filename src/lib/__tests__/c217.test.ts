@@ -104,7 +104,7 @@ test("C217 floats: Open in Atrium + Close in ⋯; Ctrl+W/Esc; AppWindow pop-out 
 });
 
 test("C217 notes: no stickies copy; peek opens the tapped note and shows +N", () => {
-  const w = read("src/components/widgets/widgets.tsx");
+  const w = read("src/components/widgets/notes-widget.tsx");
   assert.doesNotMatch(w, /No stickies/);
   assert.match(w, /No notes yet\./);
   assert.match(w, /onClick=\{\(\) => openNote\(n\.id\)\}/);

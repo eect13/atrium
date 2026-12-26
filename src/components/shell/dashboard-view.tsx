@@ -258,7 +258,9 @@ export function DashboardView({
         </div>
       ) : (
       <div ref={gridRef} data-compact={compact ? "" : undefined} className={cn("dash-grid grid grid-cols-1 lg:grid-cols-12", compact ? "gap-2 md:gap-2.5" : "gap-3 md:gap-4")}>
-        {visible.map((id) => (
+        {visible.map((id) => {
+          const effectiveRows: 1 | 2 = dashRow[id] ?? (compact ? 1 : DASH_ROWS_N[id]);
+          return (
           <DashShell
             key={id}
             id={id}
@@ -266,13 +268,13 @@ export function DashboardView({
             compact={compact}
             className={cn(
               dashSpanClass(id, dashSpan[id]),
-              dashRowClass(id, dashRow[id] ?? (compact ? 1 : undefined)),
+              dashRowClass(id, effectiveRows),
               draggingId === id && "scale-[0.985] opacity-55",
               draggingId && draggingId !== id && overId === id && "ring-2 ring-primary/80",
             )}
             onGrab={(e) => grab(e, id)}
             curSpan={dashSpan[id] ?? DASH_SPAN_N[id]}
-            curRows={dashRow[id] ?? DASH_ROWS_N[id]}
+            curRows={effectiveRows}
             onPickSize={(span, rows) => {
               setDashSpan(id, span);
               setDashRow(id, rows);
@@ -296,7 +298,8 @@ export function DashboardView({
           >
             {body(id)}
           </DashShell>
-        ))}
+          );
+        })}
       </div>
       )}
     </div>

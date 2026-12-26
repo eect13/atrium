@@ -215,7 +215,7 @@ export function WidgetsOptionsCard() {
         <CardTitle>Widgets</CardTitle>
       </CardHeader>
       <CardContent className="divide-y divide-border">
-        <OptionsSwitchRow title="Compact widgets" hint="Each widget shows one size smaller.">
+        <OptionsSwitchRow title="Compact widgets" hint="Tighter widget padding, compact typography, and shorter dashboard rows.">
           <Switch aria-label="Compact widgets" checked={look.compact} onCheckedChange={(compact) => setLook({ compact })} />
         </OptionsSwitchRow>
         <OptionsSwitchRow title="Widget shadow" hint="Soft elevation behind Dashboard cards and floating widgets.">

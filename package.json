@@ -1,6 +1,6 @@
 {
   "name": "atrium",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Atrium — local-first personal command center for Windows and Android (atrium.v1).",
   "private": true,
   "sideEffects": false,
@@ -17,6 +17,7 @@
     "test:src": "node scripts/run-tests.mjs src",
     "test:scripts": "node scripts/run-tests.mjs scripts",
     "test": "node scripts/run-tests.mjs all",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
     "health:sources": "node --experimental-strip-types scripts/source-health.ts",
     "lint": "eslint .",
     "format": "prettier --write .",

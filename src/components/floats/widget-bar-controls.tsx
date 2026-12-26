@@ -37,7 +37,7 @@ export function WidgetBarControls({ kind }: { kind: string }) {
     return (
       <div
         data-no-drag
-        className="flex shrink-0 items-center gap-0.5 rounded-full bg-muted/75 px-1 py-0.5"
+        className="hidden shrink-0 items-center gap-0.5 rounded-full bg-muted/75 px-1 py-0.5 @[240px]:flex"
       >
         <div role="group" aria-label="Calendar view" className="flex items-center gap-0.5 border-r border-border/50 pr-1">
           {(

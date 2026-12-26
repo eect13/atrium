@@ -190,7 +190,7 @@ test("C204 Google status row + widget is Reconnect-only", () => {
 });
 
 test("C204 no time bars: DayBand and the free/busy strip are gone; clock ladder + analog", () => {
-  const w = read("src/components/widgets/widgets.tsx");
+  const w = read("src/components/widgets/widgets.tsx") + "\n" + read("src/components/widgets/clock-widget.tsx");
   assert.doesNotMatch(w, /DayBand|freeBusy|CalendarPeek/);
   assert.match(w, /@\[220px\]:text-\[52px\]/);
   assert.match(w, /@\[420px\]:text-\[76px\]/);

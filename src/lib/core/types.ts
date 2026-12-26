@@ -75,7 +75,7 @@ export const DEFAULT_MARKET_PREFS: MarketPrefs = {
   showVol: true,
   showTape: true,
   showMarkets: true,
-  showBooks: true,
+  showBooks: false,
   cmdtyPhp: false,
   stockTape: "auto",
   screen: "day_gainers",

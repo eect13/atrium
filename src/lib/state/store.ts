@@ -14,7 +14,7 @@ import {
   withoutCvc,
   writeBooksSnap,
 } from "../finance/books";
-import { arrangeNoteBox, isNarrow, normalizeWinBox, packNoteSeat, placeWindow, restoreBox, type DeskBox } from "../desktop/desk";
+import { arrangeNoteBox, cascadeBox, isNarrow, normalizeWinBox, packNoteSeat, placeWindow, restoreBox, type DeskBox } from "../desktop/desk";
 import { defaultWidgetSize, widgetSizePresets } from "../desktop/desk-snap";
 import { deskZone, fromManila, isAllDayEvent, manilaParts, NOTE_COLORS, setDeskZone, staleTagline, uid } from "../core/format";
 import { isBirthdayCal, preferGoogleRules } from "../calendar/google-cal";
@@ -759,7 +759,7 @@ export const useAtrium = create<State>()(
                 id: uid(),
                 kind,
                 z: nextZ(s),
-                ...restoreBox(boxesNow(s)[kind], baseSize, n),
+                ...cascadeBox(restoreBox(boxesNow(s)[kind], baseSize, n), s.windows),
                 ...newDeskFlags(widgetLook(s.dashPrefs).deskNew),
               },
             ],
@@ -1468,7 +1468,7 @@ export const useAtrium = create<State>()(
               ? (sparkRaw as MarketPrefs["sparkRange"])
               : "3m",
             showMarkets: prefs?.showMarkets !== false,
-            showBooks: prefs?.showBooks !== false,
+            showBooks: prefs?.showBooks === true,
             cmdtyPhp: prefs?.cmdtyPhp === true,
             stockTape: normalizeStockTape((prefs as { stockTape?: string } | undefined)?.stockTape),
             screen: normalizeScreen((prefs as { screen?: string } | undefined)?.screen),

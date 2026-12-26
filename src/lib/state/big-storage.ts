@@ -187,15 +187,31 @@ export function readBigItem(key: string): string | null {
  */
 export function writeBigItem(key: string, value: string, opts?: { mirrorIdb?: boolean }): boolean {
   const mirrorIdb = Boolean(opts?.mirrorIdb);
+  const bumpRev = mirrorIdb && key === STATE_KEY;
+  const revStr = bumpRev ? String(Math.max(Number(readBigItem(REV_KEY) ?? "0") || 0, 0) + 1) : null;
   memBlobs.set(key, value);
+  if (revStr !== null) memBlobs.set(REV_KEY, revStr);
   if (typeof localStorage === "undefined") {
-    if (mirrorIdb) scheduleIdbPut(key, value, true);
+    if (mirrorIdb) {
+      scheduleIdbPut(key, value, true);
+      if (revStr !== null) scheduleIdbPut(REV_KEY, revStr, false);
+    }
     return true;
   }
   try {
     localStorage.setItem(key, value);
+    if (revStr !== null) {
+      try {
+        localStorage.setItem(REV_KEY, revStr);
+      } catch {
+        /* rev stays in memBlobs + IDB */
+      }
+    }
     overflowKeys.delete(key);
-    if (mirrorIdb) scheduleIdbPut(key, value, false);
+    if (mirrorIdb) {
+      scheduleIdbPut(key, value, false);
+      if (revStr !== null) scheduleIdbPut(REV_KEY, revStr, false);
+    }
     return true;
   } catch (err) {
     if (!isQuotaError(err)) throw err;
@@ -209,6 +225,9 @@ export function writeBigItem(key: string, value: string, opts?: { mirrorIdb?: bo
       void idbPut(key, value).catch((idbErr) => {
         if (isQuotaError(idbErr)) reportStorageQuota();
       });
+      if (revStr !== null) {
+        void idbPut(REV_KEY, revStr).catch(() => {});
+      }
     }
     return false;
   }

@@ -786,12 +786,10 @@ export function AtriumApp() {
     setNotesLayout,
     hour24,
     updateClock,
-    windows,
     openWindow,
     closeWindow,
     closeAllWindows,
     homeWindows,
-    notes,
   } = useAtrium(
     useShallow((s) => ({
       view: s.view,
@@ -819,12 +817,10 @@ export function AtriumApp() {
       setNotesLayout: s.setNotesLayout,
       hour24: s.clockPrefs.hour24,
       updateClock: s.updateClock,
-      windows: s.windows,
       openWindow: s.openWindow,
       closeWindow: s.closeWindow,
       closeAllWindows: s.closeAllWindows,
       homeWindows: s.homeWindows,
-      notes: s.notes,
     })),
   );
   const [appCtx, setAppCtx] = useState<{ point: ContextPoint; navTarget: ViewId | null } | null>(null);
@@ -1024,134 +1020,133 @@ export function AtriumApp() {
   const newsLoading = newsOn && news.isLoading && !rawHeadlines.length;
   const newsErrorMessage = news.error instanceof Error ? news.error.message : undefined;
 
-  const appCtxItems = useMemo(
-    () =>
-      buildAppContextItems({
-        view,
-        navTarget: appCtx?.navTarget ?? null,
-        floatsAllowed: floats,
-        theme,
-        railCollapsed,
-        dashLocked,
-        notesLayout,
-        hour24,
-        marketHome: marketPrefs.home,
-        hiddenDashCount: DASH_CARDS.length - dashVisible(dashOrder, modules, dashHidden).length,
-        modules,
-        openFloatKinds: windows.map((w) => w.kind),
-        hasAnyFloats: windows.length > 0 || notes.some((n) => n.pinned),
-        actions: {
-          go,
-          toggleModule,
-          openFloat: (kind) => openWindow(kind),
-          closeFloatKind: (kind) => {
-            for (const w of windows) if (w.kind === kind) closeWindow(w.id);
-          },
-          focusSearch: () => {
-            const el = document.getElementById("omni") as HTMLInputElement | null;
-            el?.focus();
-            el?.select();
-          },
-          newNote: () => {
-            const topY = notes.filter((n) => !n.pinned).reduce((m, n) => Math.min(m, n.y), 0) - 10;
-            addNote({
-              id: uid(),
-              text: "",
-              color: NOTE_COLORS[0],
-              x: 0,
-              y: topY,
-              z: notes.reduce((m, n) => Math.max(m, n.z), 1) + 1,
-              w: 280,
-              h: 240,
-              pinned: false,
-            });
-            if (!modules.notes) toggleModule("notes");
-            go("notes");
-            toast("New note added");
-          },
-          newEvent: () => {
-            requestQuickAdd(`${isoDate()}T09:00`);
-            go("calendar");
-          },
-          openCalAccounts: () => {
-            requestOpenCalAccounts();
-            go("calendar");
-          },
-          toggleDashLocked: () => setDashLocked(!dashLocked),
-          resetDash: () => {
-            resetDash();
-            toast("Dashboard layout reset");
-          },
-          showAllDashCards: () => {
-            showAllDashCards();
-            toast("All widgets shown");
-          },
-          toggleNotesLayout: () => setNotesLayout(notesLayout === "board" ? "list" : "board"),
-          toggleHour24: () => updateClock((p) => ({ ...p, hour24: !p.hour24 })),
-          toggleMarketHome: () =>
-            setMarketPrefs({ home: marketPrefs.home === "markets" ? "books" : "markets" }),
-          openFeedPane: (pane) => {
-            setFeedPane(pane);
-            go("news");
-          },
-          openFeedCurate: () => {
-            requestFeedHook("curate");
-            go("news");
-          },
-          refreshView: () => {
-            if (view === "weather") refreshWidgetData("weather", queryClient);
-            else if (view === "finance") refreshWidgetData("finance", queryClient);
-            else if (view === "news") refreshWidgetData("news", queryClient);
-            else if (view === "quotes") refreshWidgetData("quote", queryClient);
-            else if (view === "system") refreshWidgetData("system", queryClient);
-            else void queryClient.invalidateQueries();
-            toast("Refreshing…");
-          },
-          toggleRail: () => setRailCollapsed(!railCollapsed),
-          toggleTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
-          homeWindows: () => {
-            homeWindows();
-            const st = useAtrium.getState();
-            void homeNativeFloats([
-              ...st.windows.map((w) => ({ kind: "widget" as const, id: w.id, x: w.x, y: w.y })),
-              ...st.notes.filter((n) => n.pinned).map((n) => ({ kind: "note" as const, id: n.id, x: n.x, y: n.y })),
-            ]);
-            toast("Brought floating windows back on-screen");
-          },
-          closeAllFloats: () => closeAllWindows(),
-          backupProfile: () => {
-            void saveProfileBackup({ dir: profile.backupDir, prompt: profile.backupPrompt })
-              .then((res) => {
-                if (res.saved) toast(res.path ? `Saved to ${res.path}` : "Profile file downloaded");
-              })
-              .catch((err) => {
-                toast(err instanceof Error ? err.message : "Could not save backup file.");
-              });
-          },
-        },
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
+  const appCtxItems = useMemo(() => {
+    if (!appCtx) return [];
+    const live = useAtrium.getState();
+    return buildAppContextItems({
       view,
-      appCtx?.navTarget,
-      floats,
+      navTarget: appCtx.navTarget,
+      floatsAllowed: floats,
       theme,
       railCollapsed,
-      dashOrder,
+      dashLocked,
+      notesLayout,
+      hour24,
+      marketHome: marketPrefs.home,
+      hiddenDashCount: DASH_CARDS.length - dashVisible(dashOrder, modules, dashHidden).length,
+      modules,
+      openFloatKinds: live.windows.map((w) => w.kind),
+      hasAnyFloats: live.windows.length > 0 || live.notes.some((n) => n.pinned),
+      actions: {
+        go,
+        toggleModule,
+        openFloat: (kind) => openWindow(kind),
+        closeFloatKind: (kind) => {
+          for (const w of useAtrium.getState().windows) if (w.kind === kind) closeWindow(w.id);
+        },
+        focusSearch: () => {
+          const el = document.getElementById("omni") as HTMLInputElement | null;
+          el?.focus();
+          el?.select();
+        },
+        newNote: () => {
+          const curNotes = useAtrium.getState().notes;
+          const topY = curNotes.filter((n) => !n.pinned).reduce((m, n) => Math.min(m, n.y), 0) - 10;
+          addNote({
+            id: uid(),
+            text: "",
+            color: NOTE_COLORS[0],
+            x: 0,
+            y: topY,
+            z: curNotes.reduce((m, n) => Math.max(m, n.z), 1) + 1,
+            w: 280,
+            h: 240,
+            pinned: false,
+          });
+          if (!modules.notes) toggleModule("notes");
+          go("notes");
+          toast("New note added");
+        },
+        newEvent: () => {
+          requestQuickAdd(`${isoDate()}T09:00`);
+          go("calendar");
+        },
+        openCalAccounts: () => {
+          requestOpenCalAccounts();
+          go("calendar");
+        },
+        toggleDashLocked: () => setDashLocked(!dashLocked),
+        resetDash: () => {
+          resetDash();
+          toast("Dashboard layout reset");
+        },
+        showAllDashCards: () => {
+          showAllDashCards();
+          toast("All widgets shown");
+        },
+        toggleNotesLayout: () => setNotesLayout(notesLayout === "board" ? "list" : "board"),
+        toggleHour24: () => updateClock((p) => ({ ...p, hour24: !p.hour24 })),
+        toggleMarketHome: () =>
+          setMarketPrefs({ home: marketPrefs.home === "markets" ? "books" : "markets" }),
+        openFeedPane: (pane) => {
+          setFeedPane(pane);
+          go("news");
+        },
+        openFeedCurate: () => {
+          requestFeedHook("curate");
+          go("news");
+        },
+        refreshView: () => {
+          if (view === "weather") refreshWidgetData("weather", queryClient);
+          else if (view === "finance") refreshWidgetData("finance", queryClient);
+          else if (view === "news") refreshWidgetData("news", queryClient);
+          else if (view === "quotes") refreshWidgetData("quote", queryClient);
+          else if (view === "system") refreshWidgetData("system", queryClient);
+          else void queryClient.invalidateQueries();
+          toast("Refreshing…");
+        },
+        toggleRail: () => setRailCollapsed(!railCollapsed),
+        toggleTheme: () => setTheme(theme === "dark" ? "light" : "dark"),
+        homeWindows: () => {
+          homeWindows();
+          const st = useAtrium.getState();
+          void homeNativeFloats([
+            ...st.windows.map((w) => ({ kind: "widget" as const, id: w.id, x: w.x, y: w.y })),
+            ...st.notes.filter((n) => n.pinned).map((n) => ({ kind: "note" as const, id: n.id, x: n.x, y: n.y })),
+          ]);
+          toast("Brought floating windows back on-screen");
+        },
+        closeAllFloats: () => closeAllWindows(),
+        backupProfile: () => {
+          void saveProfileBackup({ dir: profile.backupDir, prompt: profile.backupPrompt })
+            .then((res) => {
+              if (res.saved) toast(res.path ? `Saved to ${res.path}` : "Profile file downloaded");
+            })
+            .catch((err) => {
+              toast(err instanceof Error ? err.message : "Could not save backup file.");
+            });
+        },
+      },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    appCtx,
+    view,
+    floats,
+    theme,
+    railCollapsed,
+    dashOrder,
     dashHidden,
     showAllDashCards,
     dashLocked,
-      notesLayout,
-      hour24,
-      marketPrefs.home,
-      modules,
-      windows,
-      notes,
-      profile.backupDir,
-      profile.backupPrompt,
-      queryClient,
-    ],
-  );
+    notesLayout,
+    hour24,
+    marketPrefs.home,
+    modules,
+    profile.backupDir,
+    profile.backupPrompt,
+    queryClient,
+  ]);
 
   const navButtons = NAV.map((n) => {
     const off = Boolean(n.module && modules[n.module] === false);

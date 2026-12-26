@@ -2,6 +2,27 @@
 
 All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/core/version.ts`.
 
+## 1.4.1 — 2026-12-26
+
+Security, offline typography, storage safety, widget modularization, compact/Gestalt parity, multi-source Feed performance, and real-browser E2E smoke testing.
+
+### Security, Offline & Storage Reliability
+- **True offline typography**: removed live Google Fonts `<link>` tags from `index.html` and cleaned `tauri.conf.json` CSP/devCsp; switched `@theme` font tokens to crisp local system stacks (`Segoe UI Variable` / `Georgia` / `Cascadia Mono`).
+- **DNS-rebinding SSRF hardening (`src-tauri/src/net.rs`)**: `fetch_text` now resolves hostnames and rejects private, loopback, link-local, ULA, and IPv4-mapped loopback targets before making requests.
+- **Vite proxy redirect guard (`vite.config.ts`)**: replaced `redirect: "follow"` with a manual 6-hop loop validating every `Location` target via `publicHttpUrl()`.
+- **Rolling `.bak` recovery (`src-tauri/src/state_file.rs`)**: keeps the previous valid `atrium.v1.json.bak` on every atomic write and falls back automatically if primary state is missing or truncated.
+- **Web IndexedDB revision tracking (`big-storage.ts`)**: tracks monotonic `atrium.v1.rev` on web writes so IndexedDB overflow recovery always picks the newest revision.
+
+### Performance, Architecture & Polish
+- **Modularized widgets**: split `widgets.tsx` (`2,280` lines) into 7 focused per-widget modules (`weather-widget.tsx`, `quote-widget.tsx`, `finance-widget.tsx`, `notes-widget.tsx`, `news-widget.tsx`, `clock-widget.tsx`, `system-widget.tsx`) behind a 75-line barrel coordinator.
+- **Isolated root shell (`atrium-app.tsx`)**: removed `windows` and `notes` subscriptions from the root shell so typing in notes and dragging floats no longer re-render the entire app frame.
+- **Multi-source Feed performance**: 135× faster `mixStories`, inverted token index, per-URL parsed feed cache, `AbortSignal` cancellation, throttled progressive rendering, and debounced snapshot writes.
+- **Compact mode & Gestalt UI/UX parity**: fixed Tailwind v4 `@custom-variant dark` for `<html class="light">`, fixed `SourceFavicon` light-mode contrast, fixed Weather unpinned vertical centering, stopped global Compact from disabling explicit per-widget toggles, fixed stale Dashboard Size radio checkmarks, added `Shadow` toggle to web floats, hid narrow Calendar pill below `240px`, normalized legacy `"agenda"` float menus, and added `cascadeBox` so sequential floats don't stack identically.
+- **Real-browser E2E smoke suite (`npm run test:e2e`)**: zero-dependency headless Chrome/Edge CDP script verifying zero external font requests, zero runtime errors, Dark Normal/Compact toggles, real Light-mode computed contrast, float cascade, and narrow plaque fit.
+
+### Release Hygiene
+- **Build traceability (`scripts/deploy.mjs`)**: logs the git short SHA and warns when packaging from a dirty working tree.
+
 ## 1.4.0 — 2026-12-21
 
 UX, contrast, widget parity, Google Calendar onboarding, Finance clarity, FX & Crypto expansion, Feed modes & HTML fixes, System Resource Monitor (with GPU & Android JNI), Dashboard `+ Widgets` picker, zero-latency Win32 snapping, app-wide context menu, Windows startup, unlimited storage, and GitHub Pages deployment.

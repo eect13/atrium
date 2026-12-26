@@ -134,13 +134,14 @@ export function useViewRows(id: string): MenuRow[] {
   const showMarkets = useAtrium((s) => s.marketPrefs.showMarkets !== false);
   const setMarketPrefs = useAtrium((s) => s.setMarketPrefs);
 
-  if (!hasWidgetOptions(id)) return [];
-  const opts = widgetOpts(prefs, id) as Record<string, unknown>;
-  const rows = WIDGET_OPTION_ROWS[id] as { key: string; label: string }[];
+  const kind = id === "agenda" ? "calendar" : id;
+  if (!hasWidgetOptions(kind)) return [];
+  const opts = widgetOpts(prefs, kind) as Record<string, unknown>;
+  const rows = WIDGET_OPTION_ROWS[kind] as { key: string; label: string }[];
   const boolRows: MenuRow[] = rows.map((r) => ({
     label: r.label,
     checked: opts[r.key] === true,
-    onSelect: () => setOpt(id, r.key as never, (!opts[r.key]) as never),
+    onSelect: () => setOpt(kind, r.key as never, (!opts[r.key]) as never),
   }));
   const curAlign = ((opts.align as WidgetAlign) || "auto") as WidgetAlign;
   const alignRows: MenuRow[] = (
@@ -153,9 +154,9 @@ export function useViewRows(id: string): MenuRow[] {
     label,
     checked: curAlign === align,
     radio: true,
-    onSelect: () => setOpt(id, "align" as never, align as never),
+    onSelect: () => setOpt(kind, "align" as never, align as never),
   }));
-  if (id === "calendar") {
+  if (kind === "calendar") {
     const cur = (opts.mode as string) || "auto";
     const modeRows: MenuRow[] = (
       [
@@ -172,7 +173,7 @@ export function useViewRows(id: string): MenuRow[] {
     }));
     return [...modeRows, ...boolRows, ...alignRows];
   }
-  if (id === "clock") {
+  if (kind === "clock") {
     const analog = widgetLook(prefs).clockStyle === "analog";
     return [
       {
@@ -189,7 +190,7 @@ export function useViewRows(id: string): MenuRow[] {
       ...alignRows,
     ];
   }
-  if (id === "weather") {
+  if (kind === "weather") {
     const isF = opts.tempUnit === "f";
     return [
       {
@@ -201,7 +202,7 @@ export function useViewRows(id: string): MenuRow[] {
       ...alignRows,
     ];
   }
-  if (id === "system") {
+  if (kind === "system") {
     const curMode = ((opts.mode as SystemWidgetMode) || "overview") as SystemWidgetMode;
     const modeRows: MenuRow[] = (
       [
@@ -217,7 +218,7 @@ export function useViewRows(id: string): MenuRow[] {
     }));
     return [...modeRows, ...boolRows, ...alignRows];
   }
-  if (id === "finance") {
+  if (kind === "finance") {
     const curMode = ((opts.mode as FinanceWidgetMode) || (opts.watchNews ? "both" : "overview")) as FinanceWidgetMode;
     const modeRows: MenuRow[] = (
       [
@@ -242,7 +243,7 @@ export function useViewRows(id: string): MenuRow[] {
       ...alignRows,
     ];
   }
-  if (id === "news") {
+  if (kind === "news") {
     const curMode = ((opts.mode as NewsWidgetMode) || "latest") as NewsWidgetMode;
     const modeRows: MenuRow[] = (
       [

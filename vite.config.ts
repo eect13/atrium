@@ -25,30 +25,57 @@ async function handleLocalProxy(req: IncomingMessage, res: ServerResponse, next:
     return;
   }
   try {
-    let host = "";
-    try {
-      host = new URL(target).hostname.toLowerCase();
-    } catch {
-      host = "";
+    let current = target;
+    let upstream: Response | null = null;
+    for (let hop = 0; hop < 6; hop += 1) {
+      let host = "";
+      try {
+        host = new URL(current).hostname.toLowerCase();
+      } catch {
+        host = "";
+      }
+      const isPoliteApiHost =
+        host === "en.wikipedia.org" ||
+        host === "en.wikiquote.org" ||
+        host === "api.met.no" ||
+        host === "nominatim.openstreetmap.org";
+      const isAtriumDeskRssHost = host === "www.theguardian.com" || host === "feeds.bbci.co.uk";
+      upstream = await fetch(current, {
+        headers: {
+          "user-agent": isAtriumDeskRssHost
+            ? "AtriumDesk/1.4.1 (https://github.com/eect13/atrium/issues) Node.js/22 undici"
+            : isPoliteApiHost
+              ? "Atrium/1.4.1 (+https://github.com/eect13/atrium)"
+              : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4.1",
+          accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
+        },
+        signal: AbortSignal.timeout(12_000),
+        redirect: "manual",
+      });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get("location");
+        if (!loc) break;
+        const resolved = publicHttpUrl(new URL(loc, current).href);
+        if (!resolved) {
+          res.statusCode = 400;
+          res.end("Redirect to disallowed URL");
+          return;
+        }
+        current = resolved;
+        continue;
+      }
+      break;
     }
-    const isPoliteApiHost =
-      host === "en.wikipedia.org" ||
-      host === "en.wikiquote.org" ||
-      host === "api.met.no" ||
-      host === "nominatim.openstreetmap.org";
-    const isAtriumDeskRssHost = host === "www.theguardian.com" || host === "feeds.bbci.co.uk";
-    const upstream = await fetch(target, {
-      headers: {
-        "user-agent": isAtriumDeskRssHost
-          ? "AtriumDesk/1.4.0 (https://github.com/eect13/atrium/issues) Node.js/22 undici"
-          : isPoliteApiHost
-            ? "Atrium/1.4 (+https://github.com/eect13/atrium)"
-            : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4",
-        accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
-      },
-      signal: AbortSignal.timeout(12_000),
-      redirect: "follow",
-    });
+    if (!upstream) {
+      res.statusCode = 502;
+      res.end("Too many redirects");
+      return;
+    }
+    if (upstream.status >= 300 && upstream.status < 400 && upstream.headers.get("location")) {
+      res.statusCode = 502;
+      res.end("Too many redirects");
+      return;
+    }
     const text = await upstream.text();
     if (text.length > PROXY_CAP) {
       res.statusCode = 502;

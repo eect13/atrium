@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const FILE: &str = "atrium.v1.json";
+pub const BAK_FILE: &str = "atrium.v1.json.bak";
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// Card 211: the newest text handed to Rust and not yet on disk (drained by `write_pending`,
 /// and synchronously by the Windows WM_ENDSESSION hook).
@@ -58,6 +59,10 @@ pub fn path_in(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }
 
+pub fn bak_path_in(dir: &Path) -> PathBuf {
+    dir.join(BAK_FILE)
+}
+
 /// Atomically replace `dir/atrium.v1.json` with `text`.
 pub fn write_atomic(dir: &Path, text: &str) -> Result<(), String> {
     let _g = WRITE_LOCK.lock().map_err(|_| "state lock poisoned".to_string())?;
@@ -73,6 +78,12 @@ fn write_locked(dir: &Path, text: &str) -> Result<(), String> {
         f.sync_all().map_err(|e| e.to_string())?;
     }
     let dest = path_in(dir);
+    // Keep one rolling previous good generation so a corrupt or truncated write can still recover.
+    if let Ok(prev) = fs::read_to_string(&dest) {
+        if prev.trim_start().starts_with('{') {
+            let _ = fs::copy(&dest, bak_path_in(dir));
+        }
+    }
     retry_busy(|| fs::rename(&tmp, &dest), |ms| std::thread::sleep(std::time::Duration::from_millis(ms)))?;
     // Persist the rename itself (directory entry). Not possible/needed on Windows.
     #[cfg(unix)]
@@ -83,7 +94,12 @@ fn write_locked(dir: &Path, text: &str) -> Result<(), String> {
 }
 
 pub fn read(dir: &Path) -> Option<String> {
-    fs::read_to_string(path_in(dir)).ok()
+    let valid = |p: PathBuf| {
+        fs::read_to_string(p)
+            .ok()
+            .filter(|s| s.trim_start().starts_with('{'))
+    };
+    valid(path_in(dir)).or_else(|| valid(bak_path_in(dir)))
 }
 
 #[cfg(test)]
@@ -128,6 +144,23 @@ mod tests {
         write_atomic(&d, "{\"rev\":2}").unwrap();
         assert_eq!(read(&d).as_deref(), Some("{\"rev\":2}"));
         assert!(!d.join(format!("{FILE}.tmp")).exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn corrupt_or_missing_primary_falls_back_to_bak() {
+        let d = std::env::temp_dir().join(format!("atrium-bak-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        write_atomic(&d, "{\"rev\":1}").unwrap();
+        write_atomic(&d, "{\"rev\":2}").unwrap();
+        assert_eq!(read(&d).as_deref(), Some("{\"rev\":2}"));
+        assert_eq!(fs::read_to_string(bak_path_in(&d)).ok().as_deref(), Some("{\"rev\":1}"));
+        // Truncate primary → recovers from .bak
+        fs::write(path_in(&d), "").unwrap();
+        assert_eq!(read(&d).as_deref(), Some("{\"rev\":1}"));
+        // Delete primary → recovers from .bak
+        fs::remove_file(path_in(&d)).unwrap();
+        assert_eq!(read(&d).as_deref(), Some("{\"rev\":1}"));
         let _ = fs::remove_dir_all(&d);
     }
 }

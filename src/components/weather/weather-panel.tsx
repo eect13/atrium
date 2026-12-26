@@ -275,7 +275,7 @@ function HoursStrip({
 }) {
   if (!hours.length) return null;
   return (
-    <div className="grid grid-flow-col auto-cols-fr gap-1 overflow-x-auto border-y border-border/35 py-2">
+    <div className="grid grid-flow-col auto-cols-fr gap-1 overflow-x-auto border-y border-border/45 py-2">
       {hours.map((h, idx) => (
         <div
           key={h.t}
@@ -326,12 +326,14 @@ function DaysStrip({
   count,
   unit = "c",
   accent = true,
+  compact = false,
 }: {
   daily: NonNullable<WeatherPayload["daily"]>;
   fallback: number;
   count: number;
   unit?: "c" | "f";
   accent?: boolean;
+  compact?: boolean;
 }) {
   const days = daily.time
     .slice(0, count)
@@ -349,12 +351,12 @@ function DaysStrip({
   const maxHi = Math.max(...days.map((d) => d.hi));
 
   return (
-    <div className="divide-y divide-border/30">
+    <div className="divide-y divide-border/45">
       {days.map(({ t, i, hi, lo }) => {
         const daySky = wmo(daily.weather_code?.[i] ?? fallback);
         const DayIcon = WMO_ICON[daySky.kind];
         return (
-          <div key={t} className="flex items-center gap-2.5 py-1.5 text-xs">
+          <div key={t} className={cn("flex items-center gap-2.5 text-xs", compact ? "py-1" : "py-1.5")}>
             <span className={cn("w-11 shrink-0 font-mono text-[11px] uppercase", i === 0 ? "font-medium text-foreground" : "text-muted-foreground")}>
               {i === 0
                 ? "Today"
@@ -432,9 +434,19 @@ export function WeatherGlance({
   if (!hasPin) {
     if (!prompt) return null;
     return (
-      <div className="space-y-2">
+      <div
+        className={cn(
+          "flex h-full min-h-24 flex-col justify-center gap-2",
+          align === "left" ? "items-start text-left" : "items-center text-center",
+        )}
+      >
         <p className="text-sm text-muted-foreground">No place pinned yet.</p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-4 gap-y-1",
+            align === "left" ? "justify-start" : "justify-center",
+          )}
+        >
           <button
             type="button"
             data-no-drag
@@ -481,9 +493,19 @@ export function WeatherGlance({
   const hasCachedData = isValidWeatherData(payload);
   if (!hasCachedData || !payload?.current || !payload.daily) {
     return (
-      <div className="space-y-2">
+      <div
+        className={cn(
+          "flex h-full min-h-24 flex-col justify-center gap-2",
+          align === "left" ? "items-start text-left" : "items-center text-center",
+        )}
+      >
         <p className="text-sm text-muted-foreground">Weather unavailable.</p>
-        <div className="flex flex-wrap items-center gap-3">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-3",
+            align === "left" ? "justify-start" : "justify-center",
+          )}
+        >
           <button
             type="button"
             className="min-h-11 text-sm underline"
@@ -589,26 +611,26 @@ export function WeatherGlance({
       </div>
       {showDetails ? (
         <div className="hidden grid-cols-2 gap-1.5 text-center text-xs @[220px]:grid @[260px]:grid-cols-4">
-          <div className="rounded-xl bg-foreground/[0.04] px-2 py-2">
+          <div className={cn("rounded-xl bg-foreground/[0.04]", compact ? "px-1.5 py-1" : "px-2 py-2")}>
             <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Feels</span>
             <span className="mt-0.5 block font-mono text-xs font-medium tabular-nums text-foreground">
               {convertTemp(current.apparent_temperature ?? current.temperature_2m, unit)}°
             </span>
           </div>
-          <div className="rounded-xl bg-foreground/[0.04] px-2 py-2">
+          <div className={cn("rounded-xl bg-foreground/[0.04]", compact ? "px-1.5 py-1" : "px-2 py-2")}>
             <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Wind</span>
             <span className="mt-0.5 block font-mono text-xs font-medium tabular-nums text-foreground">
               {Math.round(current.wind_speed_10m)}
               <span className="text-[10px] text-muted-foreground"> km/h</span>
             </span>
           </div>
-          <div className="rounded-xl bg-foreground/[0.04] px-2 py-2">
+          <div className={cn("rounded-xl bg-foreground/[0.04]", compact ? "px-1.5 py-1" : "px-2 py-2")}>
             <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Hum</span>
             <span className="mt-0.5 block font-mono text-xs font-medium tabular-nums text-foreground">
               {current.relative_humidity_2m != null ? `${Math.round(current.relative_humidity_2m)}%` : "—"}
             </span>
           </div>
-          <div className="rounded-xl bg-foreground/[0.04] px-2 py-2">
+          <div className={cn("rounded-xl bg-foreground/[0.04]", compact ? "px-1.5 py-1" : "px-2 py-2")}>
             <span className="block font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">Rain</span>
             <span
               className={cn(
@@ -626,9 +648,9 @@ export function WeatherGlance({
           <HoursStrip hours={hours} unit={unit} accent={accent} />
         </div>
       ) : null}
-      {showDays && !compact ? (
+      {showDays ? (
         <div className="hidden @[240px]:block">
-          <DaysStrip daily={daily} fallback={current.weather_code} count={days} unit={unit} accent={accent} />
+          <DaysStrip daily={daily} fallback={current.weather_code} count={days} unit={unit} accent={accent} compact={compact} />
         </div>
       ) : null}
     </div>
@@ -892,7 +914,7 @@ export function WeatherBoard() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <section className="widget-glass rounded-2xl p-4">
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">7-day forecast</p>
-          <div className="mt-2 divide-y divide-border/35">
+          <div className="mt-2 divide-y divide-border/45">
             {days7.map(({ t, i, hi, lo }) => {
               const daySky = wmo(daily.weather_code?.[i] ?? current.weather_code);
               const DayIcon = WMO_ICON[daySky.kind];

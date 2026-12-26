@@ -934,7 +934,10 @@ function fallbackAssemble(env, sdk) {
   copyApksToDeploy(sdk, env, signed);
 }
 
-console.log("Atrium — Android APK (Tauri, not a PWA)\n");
+const gitSha = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8", windowsHide: true }).stdout?.trim() || "unknown";
+const gitDirty = Boolean(spawnSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8", windowsHide: true }).stdout?.trim());
+console.log(`Atrium — Android APK (Tauri, not a PWA) (git ${gitSha}${gitDirty ? ", dirty" : ""})\n`);
+if (gitDirty) console.warn("⚠ Working tree has uncommitted changes — consider committing before shipping this APK.\n");
 
 prependCargoBin();
 if (!which("node")) fail("Node.js 22+ is required.", "Install from https://nodejs.org");

@@ -2,7 +2,7 @@
 
 Local-first personal command center for **Windows Desktop** (Tauri 2) and **Android** (arm64 APK). Clock, tape currency, and market books are independent settings. All personal data stays on your device (`atrium.v1`, mirrored atomically to local app data on desktop).
 
-**Version 1.4.0** · [Live Web Preview](https://eect13.github.io/atrium/) · [Download Windows & Android](https://github.com/eect13/atrium/releases/latest)
+**Version 1.4.1** · [Live Web Preview](https://eect13.github.io/atrium/) · [Download Windows & Android](https://github.com/eect13/atrium/releases/latest)
 
 ## Look
 
@@ -65,6 +65,6 @@ npm run build        # Production SPA bundle -> dist/
 
 ### Packaging & Local Preview
 - **Local Web Preview**: double-click `preview-web.bat` → opens `http://127.0.0.1:4173`
-- **Windows NSIS installer**: run `build-windows.bat` (or `npm run build:windows`) → `releases/Atrium-1.4.0-windows-x64-setup.exe`
-- **Android arm64 APK**: run `build-android.bat` (or `npm run build:android`) → `releases/Atrium-1.4.0-android-arm64.apk`
+- **Windows NSIS installer**: run `build-windows.bat` (or `npm run build:windows`) → `releases/Atrium-1.4.1-windows-x64-setup.exe`
+- **Android arm64 APK**: run `build-android.bat` (or `npm run build:android`) → `releases/Atrium-1.4.1-android-arm64.apk`
 - **Both installers**: run `build-all.bat` (or `npm run build:all`) → writes both into `releases/`

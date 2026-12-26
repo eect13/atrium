@@ -40,7 +40,10 @@ if (!existsSync(join(ROOT, "node_modules"))) {
 }
 
 const npx = WIN ? "npx.cmd" : "npx";
-console.log("\nAtrium — Windows NSIS via Tauri 2\n");
+const gitSha = spawnSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT, encoding: "utf8", windowsHide: true }).stdout?.trim() || "unknown";
+const gitDirty = Boolean(spawnSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8", windowsHide: true }).stdout?.trim());
+console.log(`\nAtrium — Windows NSIS via Tauri 2 (git ${gitSha}${gitDirty ? ", dirty" : ""})\n`);
+if (gitDirty) console.warn("⚠ Working tree has uncommitted changes — consider committing before shipping this installer.\n");
 if (run(npx, ["tauri", "build", "--bundles", "nsis"], env) !== 0) fail("tauri build failed");
 
 const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;

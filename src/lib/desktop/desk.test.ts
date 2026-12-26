@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrangeNoteBox, boxOffscreen, keyBox, normalizeWinBox, noteBoardExtent, packNoteSeat, placePopover, resizeFrom, restoreBox, snapDesk } from "./desk.ts";
+import { arrangeNoteBox, boxOffscreen, cascadeBox, keyBox, normalizeWinBox, noteBoardExtent, packNoteSeat, placePopover, resizeFrom, restoreBox, snapDesk } from "./desk.ts";
 
 const box = { x: 100, y: 80, w: 200, h: 160 };
 
@@ -109,4 +109,13 @@ test("keyBox moves on arrows and resizes from the se corner on Shift+arrows", ()
   assert.deepEqual(keyBox(box, "ArrowDown", true), { x: 260, y: 88, w: 320, h: 376 });
   assert.deepEqual(keyBox({ x: 0, y: 0, w: 220, h: 140 }, "ArrowLeft", true, 220, 140), { x: 0, y: 0, w: 220, h: 140 });
   assert.equal(keyBox(box, "Enter", false), null);
+});
+
+test("cascadeBox offsets colliding float origins without moving clear ones", () => {
+  const start = { x: 260, y: 80, w: 320, h: 240 };
+  assert.deepEqual(cascadeBox(start, []), start);
+  const shifted = cascadeBox(start, [{ x: 260, y: 80 }]);
+  assert.ok(shifted.x > start.x || shifted.y > start.y);
+  const shiftedTwice = cascadeBox(start, [{ x: 260, y: 80 }, { x: shifted.x, y: shifted.y }]);
+  assert.ok(Math.hypot(shiftedTwice.x - shifted.x, shiftedTwice.y - shifted.y) >= 20);
 });

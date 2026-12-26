@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(:root:not(.light), :root:not(.light) *));
 
 @theme {
   --color-background: #0c0c0d;
@@ -22,9 +23,9 @@
   --color-ink: #161513;
   --color-sidebar: #101012;
 
-  --font-sans: "Figtree", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Newsreader", "Times New Roman", serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: Georgia, "Cambria", "Times New Roman", serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
 
   --radius-xs: 4px;
   --radius-sm: 8px;

@@ -73,7 +73,9 @@ export function DesktopLayer({
       raise: s.raise,
     })),
   );
-  const deskSnap = widgetLook(dashPrefs).deskSnap;
+  const look = widgetLook(dashPrefs);
+  const deskSnap = look.deskSnap;
+  const deskShadowOn = look.deskShadowOn;
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [inkId, setInkId] = useState<string | null>(null);
   const inkRedo = useInkRedo();
@@ -216,6 +218,7 @@ export function DesktopLayer({
                 ...snapRows,
                 { label: "Ghost mode", checked: Boolean(win.ghost), onSelect: () => updateWindow(win.id, { ghost: !win.ghost }) },
                 { label: "Frame", checked: Boolean(win.frame), onSelect: () => updateWindow(win.id, { frame: !win.frame }) },
+                { label: "Shadow", checked: deskShadowOn, onSelect: () => setWidgetLook({ deskShadowOn: !deskShadowOn }) },
               ],
             })}
           >

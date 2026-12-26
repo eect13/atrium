@@ -195,6 +195,19 @@ export function restoreBox(saved: DeskBox | undefined, size: { w: number; h: num
   return fitBox(saved.x, saved.y, saved.w || size.w, saved.h || size.h);
 }
 
+/** Step a newly spawned float clear of existing float origins so sequential opens never stack identically. */
+export function cascadeBox(box: DeskBox, existing: readonly { x: number; y: number }[]): DeskBox {
+  let cur = box;
+  for (let i = 0; i < 12; i += 1) {
+    const collides = existing.some((o) => Math.abs(o.x - cur.x) < 20 && Math.abs(o.y - cur.y) < 20);
+    if (!collides) break;
+    const next = fitBox(cur.x + 28, cur.y + 24, cur.w, cur.h);
+    if (next.x === cur.x && next.y === cur.y) break;
+    cur = next;
+  }
+  return cur;
+}
+
 /** True when clamp would move the box — title bar / close would not stay on-screen. */
 export function boxOffscreen(x: number, y: number, w: number, h: number) {
   if (typeof window === "undefined") return false;

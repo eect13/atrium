@@ -120,9 +120,8 @@ test("capabilities: window permissions are desktop-only (Tauri 2 platforms)", ()
 });
 
 test("44px: Retry prices, Use starter sources, Notes swatches", () => {
-  const w = src("components/widgets/widgets.tsx");
-  assert.match(w, /className="mt-2 inline-flex min-h-11 items-center text-xs underline" onClick=\{\(\) => void markets\.refetch\(\)\}/);
-  assert.match(w, /className="inline-flex min-h-11 items-center text-sm text-foreground underline-offset-2 hover:underline"/);
+  assert.match(src("components/widgets/finance-widget.tsx"), /className="mt-2 inline-flex min-h-11 items-center text-xs underline" onClick=\{\(\) => void markets\.refetch\(\)\}/);
+  assert.match(src("components/widgets/news-widget.tsx"), /className="inline-flex min-h-11 items-center text-sm text-foreground underline-offset-2 hover:underline"/);
   assert.match(src("components/finance/finance-markets.tsx"), /min-h-11 items-center px-5 text-xs underline/);
   // Card 228 B12: each swatch is named by its colour ("Add white note"); still 44px.
   assert.match(src("components/notes/notes-view.tsx"), /aria-label=\{`Add \$\{NOTE_COLOR_NAMES\[i\] \?\? "colour"\} note`\}[\s\S]{0,120}className="size-11 /);

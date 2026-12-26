@@ -434,7 +434,7 @@ export function CalendarTiles() {
                   aria-label={`${c.day}${hasDots ? ", has events" : ""}`}
                   className={cn(
                     "relative mx-auto flex flex-col items-center justify-center rounded-full font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    tight ? "size-6" : "size-7",
+                    tight || compact ? "size-6" : "size-7",
                     c.out && "text-muted-foreground opacity-45",
                     isToday
                       ? "bg-foreground font-semibold text-background"
@@ -467,7 +467,13 @@ export function CalendarTiles() {
   /** Clean single-line period anchor (D/W/M/List/‹› controls now live inside TitleBar's dedicated autohide bar).
    *  In pure Today plaque mode (no events), omit the redundant anchor completely for a pure centered plaque. */
   const topSpine = isPureDayPlaque ? null : (
-    <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-2",
+        compact ? "mb-1" : "mb-1 @[240px]:mb-2",
+        opts.align === "center" ? "justify-center" : "justify-between",
+      )}
+    >
       <button
         type="button"
         data-no-drag
@@ -531,7 +537,14 @@ export function CalendarTiles() {
   }
 
   const quickCapture = (
-    <form onSubmit={submitQuickEvent} data-no-drag className="mt-2 flex shrink-0 items-center gap-1.5 border-t border-border/40 pt-1.5">
+    <form
+      onSubmit={submitQuickEvent}
+      data-no-drag
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 border-t border-border/45",
+        compact ? "mt-1 pt-1" : "mt-1 pt-1 @[240px]:mt-2 @[240px]:pt-1.5",
+      )}
+    >
       <Plus className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <input
         type="text"
@@ -579,7 +592,14 @@ export function CalendarTiles() {
           </div>
         ) : mode === "day" ? (
           /* Big Day hero + today's live timeline agenda */
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 @[240px]:flex-row @[240px]:items-stretch @[240px]:justify-start @[240px]:gap-4">
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col items-center justify-center gap-2",
+              opts.align === "center"
+                ? "@[240px]:justify-center"
+                : "@[240px]:flex-row @[240px]:items-stretch @[240px]:justify-start @[240px]:gap-4",
+            )}
+          >
             <button
               type="button"
               data-no-drag
@@ -590,20 +610,30 @@ export function CalendarTiles() {
               <span className="font-mono text-[10px] font-medium tracking-[0.16em] text-muted-foreground">
                 {MONTHS[cp.month - 1]}
               </span>
-              <span className="text-[54px] font-light leading-none tracking-tighter tabular-nums @[260px]:text-[74px]">
+              <span
+                className={cn(
+                  "font-light leading-none tracking-tighter tabular-nums",
+                  compact ? "text-[42px] @[260px]:text-[54px]" : "text-[54px] @[260px]:text-[74px]",
+                )}
+              >
                 {cp.day}
               </span>
               <span className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
                 {DAYS[cp.weekdayIndex]}
               </span>
             </button>
-            <div className="scroll-auto min-h-0 w-full min-w-0 flex-1 border-t border-border/45 pt-2 @[240px]:w-auto @[240px]:border-l @[240px]:border-t-0 @[240px]:pl-4 @[240px]:pt-0">
+            <div
+              className={cn(
+                "scroll-auto min-h-0 w-full min-w-0 flex-1 border-t border-border/45 pt-2",
+                opts.align !== "center" && "@[240px]:w-auto @[240px]:border-l @[240px]:border-t-0 @[240px]:pl-4 @[240px]:pt-0",
+              )}
+            >
               {dayList(8)}
             </div>
           </div>
         ) : mode === "week" ? (
           <div className="flex min-h-0 flex-1 flex-col gap-2">
-            <div className={cn("grid shrink-0 grid-cols-7 gap-1 border-y border-border/45 py-1.5 text-center", !showSchedule && "my-auto")} role="group" aria-label="Week days">
+            <div className={cn("grid shrink-0 grid-cols-7 gap-1 border-y border-border/45 text-center", compact ? "py-1" : "py-1.5", !showSchedule && "my-auto")} role="group" aria-label="Week days">
               {weekDays.map((w, i) => {
                 const isToday = w.key === today;
                 const isSel = w.key === selectedDay;
@@ -641,7 +671,7 @@ export function CalendarTiles() {
           showSchedule ? (
             <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto @[460px]:grid @[460px]:grid-cols-[minmax(0,13.5rem)_minmax(0,1fr)] @[460px]:items-start @[460px]:gap-4 @[460px]:space-y-0">
               {monthGrid("w-full", true)}
-              <div className="min-w-0 border-t border-border/50 pt-2 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-4 @[460px]:pt-0">
+              <div className="min-w-0 border-t border-border/45 pt-2 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-4 @[460px]:pt-0">
                 {dayList(4)}
               </div>
             </div>
@@ -665,27 +695,32 @@ export function CalendarTiles() {
             <button
               type="button"
               data-no-drag
-              className="my-auto flex w-20 shrink-0 flex-col items-center justify-center rounded-md py-0.5 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[240px]:w-24"
+              className="my-auto flex w-20 shrink-0 flex-col items-center justify-center rounded-md py-0 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @[240px]:w-24 @[240px]:py-0.5"
               aria-label={`${isSelectedToday ? "Today, " : ""}${DAYS[cp.weekdayIndex]} ${cp.day} ${monthName(cursor)}. Open calendar`}
               onClick={() => open(selectedDay, "day")}
             >
               <span className="font-mono text-[10px] font-medium tracking-[0.14em] text-muted-foreground">
                 {MONTHS[cp.month - 1]}
               </span>
-              <span className="text-[52px] font-light leading-none tracking-tighter tabular-nums @[240px]:text-[68px]">
+              <span
+                className={cn(
+                  "font-light leading-none tracking-tighter tabular-nums",
+                  compact ? "text-[42px] @[240px]:text-[52px]" : "text-[44px] @[240px]:text-[68px]",
+                )}
+              >
                 {cp.day}
               </span>
-              <span className="mt-1 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+              <span className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground @[240px]:mt-1">
                 {DAYS[cp.weekdayIndex]}
               </span>
             </button>
             <div
               className={cn(
                 "scroll-auto min-h-0 min-w-0 flex-1 border-l border-border/45 pl-4",
-                compact ? "hidden @[520px]:block" : "hidden @[240px]:block",
+                compact ? "hidden @[260px]:block" : "hidden @[240px]:block",
               )}
             >
-              {dayList(4)}
+              {dayList(compact ? 3 : 4)}
             </div>
             {monthGrid(
               cn("w-48 shrink-0 self-center border-l border-border/45 pl-4", compact ? "hidden" : "hidden @[520px]:block"),
