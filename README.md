@@ -1,35 +1,67 @@
+<div align="center">
+
+<img src="public/icon-192.png" alt="Atrium icon" width="72" height="72" />
+
 # Atrium
 
-Local-first personal command center for **Windows Desktop** (Tauri 2) and **Android** (arm64 APK). Clock, tape currency, and market books are independent settings. All personal data stays on your device (`atrium.v1`, mirrored atomically to local app data on desktop).
+**Local-first personal command center for Windows, Android, and Web.**  
+News & Feeds · Sticky Notes & Ink · Stocks & Markets · Calendar · Weather · Native System Monitor
 
-**Version 1.4.1** · [Live Web Preview](https://eect13.github.io/atrium/) · [Download Windows & Android](https://github.com/eect13/atrium/releases/latest)
+[![Version](https://img.shields.io/badge/version-1.4.1-18181b?style=flat-square)](CHANGELOG.md)
+[![Windows](https://img.shields.io/badge/Windows-NSIS%20x64-0078D4?style=flat-square)](https://github.com/eect13/atrium/releases/latest)
+[![Android](https://img.shields.io/badge/Android-arm64%20APK-3DDC84?style=flat-square)](https://github.com/eect13/atrium/releases/latest)
+[![Web Preview](https://img.shields.io/badge/Web-Live%20Preview-52525b?style=flat-square)](https://eect13.github.io/atrium/)
+[![CI](https://github.com/eect13/atrium/actions/workflows/check.yml/badge.svg)](https://github.com/eect13/atrium/actions/workflows/check.yml)
+
+[Download Latest Release](https://github.com/eect13/atrium/releases/latest) · [Live Web Preview](https://eect13.github.io/atrium/) · [Setup Guide](docs/SETUP.md) · [Changelog](CHANGELOG.md)
+
+</div>
+
+---
+
+All personal data stays on your device (`atrium.v1` with IndexedDB overflow and atomic `.json` + rolling `.bak` backup on desktop). Zero hosted accounts, zero tracking, zero external font requests.
 
 ## Look
 
-![Dashboard](docs/shots/dashboard.png)
-![System](docs/shots/system.png)
-![Markets](docs/shots/markets.png)
-![Calendar](docs/shots/calendar.png)
-![Weather](docs/shots/weather.png)
-![Notes](docs/shots/notes.png)
-![Feed](docs/shots/feed.png)
+<p align="center">
+  <img src="docs/shots/dashboard.png" alt="Atrium Dashboard" width="100%" />
+</p>
+
+| System Monitor | Feed & Topics |
+| :---: | :---: |
+| ![System](docs/shots/system.png) | ![Feed](docs/shots/feed.png) |
+| **Markets & Stocks** | **Notes & Ink** |
+| ![Markets](docs/shots/markets.png) | ![Notes](docs/shots/notes.png) |
+| **Calendar** | **Weather** |
+| ![Calendar](docs/shots/calendar.png) | ![Weather](docs/shots/weather.png) |
+
+<details>
+<summary>More screenshots — Books ledger</summary>
+
 ![Books](docs/shots/books.png)
 
-## Features
+</details>
 
-- **Command bar** (`Ctrl+K`): jump to views, search tickers (`BDO`, `AAPL`), create notes (`note: buy rice`), log expenses (`spend 500 Grab`), or add events (`Lunch Friday 1pm`).
-- **Dashboard**: 8-widget Bento grid (Weather, Calendar, Clock, Quotes, Finance, Notes, Feed, System) with a **`+ Widgets`** visibility picker, per-card hide/show, dedicated autohide top bar, preset sizing, Arrange mode, and per-module toggles in Options.
-- **Calendar**: Month / Week / Day / Agenda views, pure Today plaque mode, recurring rules (`BYDAY`, `EXDATE`, `DURATION`, multi-day all-day ranges), `.ics` import/export, read-only iCal URL subscriptions, and **local-only native Google Calendar two-way sync** (OAuth 2.0 PKCE directly in Rust — no hosted server or database; refresh tokens sealed with Windows DPAPI / AndroidKeyStore).
-- **Weather**: Atmospheric Minimalist view with city or ZIP search, GPS/network location pin, hourly strip + 7-day thermal range forecast (Open-Meteo + MET Norway fallback), RealFeel, UV, US AQI, and sunrise/sunset.
-- **World Clock**: live digital/analog glass clocks, Clock-only mode, customizable city list, and DST change notices.
-- **Notes**: colored sticky notes with rich text, checklists, photos, freehand ink with undo/redo, HTML sanitization, search & color-filter bar, **Group by color** mode, top **Floating on desk** strip, and desktop floating sticky windows.
-- **Finance**: Markets (PSEi 30, global indices, **26 FX pairs** including `CNY/PHP` and `USD/CNY` with live 1D `%` & sparks, **19 crypto assets** with `BTC/USD` parity across widget/tape/board, universal 50-currency + crypto converter, screener, dedicated Crypto/FX quote sheets, CFA desk & research PDF, Facts vs Rumors) and Cash Books (cash, bank, e-wallet, cards, budgets, masked balances, CSV/JSON export).
-- **Feed & Topics**: RSS reader with country packs, daily digest, topic clustering, Saved hub (.md / PDF export), widget `Latest · Topics · Saved · Digest` modes, HTML-safe RSS parsing, zero-network source monogram badges, and mute/hide curation.
-- **System**: native OS resource monitor with zero extra Rust crates or admin drivers — **Windows** (CPU + live GHz, universal multi-GPU via runtime DXGI + per-LUID PDH for **AMD, Intel & NVIDIA** + optional `nvml.dll` temp/fan/power, RAM/Commit, fixed drives + Disk R/W I/O, live `GetIfTable2` network ↓/↑, process/thread/handle counts, top 6 processes by RAM), **Linux** (DRM `gpu_busy_percent`/VRAM/hwmon temp), and **Android** (RAM/Swap, `StatFs` internal storage, battery `%` + `°C`, OS thermal status, live `TrafficStats` network, Adreno/Mali sysfs + WebGL GPU identification).
-- **Quotes**: Wikiquote MediaWiki live quotes with 7-day offline cache, author/topic search, and CC BY-SA attribution.
-- **Floating Desk (Windows)**: pop out notes or widgets into native always-on-top / behind-windows / click-through desktop windows with zero-latency native Win32 snapping & alignment guides, easy resize handles, smart close-to-tray, app-wide right-click context menu, Windows auto-start option, unlimited storage with configurable profile backup destination, tray menu, `Ctrl+Shift+A` summon/hide hotkey, and `Ctrl+Shift+F12` global unlock.
+## Highlights
 
-## Folder layout
+- **Feed & Topics**: RSS reader with country packs, daily digest, topic clustering, Saved hub (`.md` / PDF export), widget `Latest · Topics · Saved · Digest` modes, one-click **Clip to note**, HTML-safe parsing, source monogram badges, and fast multi-source mixing.
+- **Notes & Ink**: tactile colored sticky notes (8 WCAG-AAA swatches), rich text, interactive checklists, photos, freehand ink with undo/redo, live search & color filter chips, **Group by color** mode, List/Board toggle, and floating desktop sticky windows.
+- **Stocks & Markets**: **Stocks-first** default view (PSEi 30, global indices, 26 FX pairs, 19 crypto assets with `BTC/USD` parity, universal 50-currency + crypto converter, screener, dedicated Quote Sheets, and optional Cash Books ledger toggleable anytime).
+- **Command Bar (`Ctrl+K`)**: jump to any view, open a ticker Quote Sheet directly (`BTC`, `AAPL`), create notes (`note: buy rice`), log expenses (`spend 500 Grab`), or quick-add events (`Lunch Friday 1pm`).
+- **Dashboard & Floating Desk (Windows)**: modular 8-widget Bento grid with `+ Widgets`, `Arrange` drag/resize, compact mode, shadow customization, light/dark themes, native Win32 snapping & alignment guides, cascading floats, tray menu, `Ctrl+Shift+A` summon/hide, and `Ctrl+Shift+F12` global unlock.
+- **Weather**: Atmospheric Minimalist forecast with city/ZIP search, city-local timezones, day/night sky icons & ambient washes, hourly strip, 7-day thermal range bars, UV, US AQI, and sunrise/sunset.
+- **Calendar**: Month / Week / Day / Agenda views, pure Today plaque, recurring rules (`BYDAY`, `EXDATE`, `DURATION`), `.ics` import/export, iCal subscriptions, and local-only native Google Calendar two-way sync (OAuth 2.0 PKCE directly in Rust; tokens sealed via Windows DPAPI / AndroidKeyStore).
+- **System Monitor**: native OS telemetry with zero extra drivers — **Windows** (CPU/GHz, multi-GPU via DXGI + PDH + optional `nvml.dll`, RAM/Commit, fixed drives & Disk R/W I/O, network ↓/↑, top processes), **Linux** (DRM/hwmon), and **Android** (RAM/Swap, storage, battery/thermal, network, GPU).
+- **World Clock & Quotes**: optional digital/analog clocks with DST notices and Wikiquote offline-cached quotes.
+
+## What's New in 1.4.1
+
+- **100% offline typography**: removed Google Fonts requests and switched to crisp local system stacks (`Segoe UI Variable` / `Georgia` / `Cascadia Mono`).
+- **Security & recovery**: DNS-rebinding SSRF guard in Rust `fetch_text`, redirect validation in the Vite local proxy, rolling `atrium.v1.json.bak` recovery, and web IndexedDB revision tracking.
+- **Multi-source Feed speed**: 135× faster `mixStories`, inverted token index, per-URL 5-min feed cache, `AbortSignal` cancellation, and progressive rendering.
+- **Compact & Gestalt parity**: fixed Tailwind v4 light/dark variant resolution, Weather day/night moon & indigo wash, System widget Bento bar baselines, Notes Ink toolbar & footer hygiene, one-click Feed **Clip to note**, Stocks-first Finance default, cascading floats, and real-browser E2E smoke tests (`npm run test:e2e`).
+
+## Project Structure
 
 ```text
 Atrium/
@@ -37,7 +69,7 @@ Atrium/
 │   ├── components/         # Feature-grouped UI (shell, floats, widgets, calendar, finance, feed, notes, weather, clock, quotes, system, options, ui)
 │   └── lib/                # Domain-grouped logic (core, state, desktop, calendar, finance, feed, weather, clock, quotes, notes, system, export, __tests__)
 ├── src-tauri/              # Rust backend (net, gcal OAuth PKCE, state_file, backup, snap, startup, sysmon, desk, android/MainActivity.kt)
-├── scripts/                # Build, test, and packaging scripts
+├── scripts/                # Build, test, E2E smoke (e2e-smoke.mjs), and packaging scripts
 ├── docs/                   # Setup guide & screenshots
 ├── releases/               # Built Windows (.exe) and Android (.apk) installers (git-ignored)
 ├── preview-web.bat         # One-click local web preview (http://127.0.0.1:4173)
@@ -60,11 +92,11 @@ npm run desktop      # Tauri desktop dev window
 npm run typecheck    # TypeScript strict check
 npm run lint         # ESLint check
 npm test             # Full src + scripts test suite
+npm run test:e2e     # Zero-dependency headless Chrome/Edge CDP smoke suite
 npm run build        # Production SPA bundle -> dist/
 ```
 
-### Packaging & Local Preview
-- **Local Web Preview**: double-click `preview-web.bat` → opens `http://127.0.0.1:4173`
-- **Windows NSIS installer**: run `build-windows.bat` (or `npm run build:windows`) → `releases/Atrium-1.4.1-windows-x64-setup.exe`
-- **Android arm64 APK**: run `build-android.bat` (or `npm run build:android`) → `releases/Atrium-1.4.1-android-arm64.apk`
-- **Both installers**: run `build-all.bat` (or `npm run build:all`) → writes both into `releases/`
+### Packaging
+- **Windows NSIS installer**: `npm run build:windows` (or `build-windows.bat`) → `releases/Atrium-1.4.1-windows-x64-setup.exe`
+- **Android arm64 APK**: `npm run build:android` (or `build-android.bat`) → `releases/Atrium-1.4.1-android-arm64.apk`
+- **Both installers**: `npm run build:all` (or `build-all.bat`) → writes both into `releases/`

@@ -58,7 +58,7 @@ function ResourceRing({
         </span>
       </div>
       <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{label}</span>
-      {sub ? <span className="font-mono text-[10px] tabular-nums text-muted-foreground/75">{sub}</span> : null}
+      <span className="min-h-3.5 font-mono text-[10px] tabular-nums text-muted-foreground/75">{sub ?? ""}</span>
     </div>
   );
 }
@@ -141,7 +141,7 @@ export function SystemBody() {
       <div className="@container flex h-full min-h-0 flex-col justify-between gap-2">
         <div
           className={cn(
-            "my-auto flex flex-wrap items-center",
+            "my-auto flex flex-wrap items-start",
             compact ? "gap-2.5" : "gap-4",
             opts.align === "left" ? "justify-start" : "justify-around",
           )}
@@ -194,8 +194,8 @@ export function SystemBody() {
       <div className={cn("@container flex h-full min-h-0 flex-col justify-between", compact ? "gap-1.5" : "gap-2", centered && "text-center")}>
         <div
           className={cn(
-            "my-auto grid grid-cols-1 gap-x-5",
-            compact ? "gap-y-1.5" : "gap-y-2.5",
+            "my-auto grid grid-cols-1",
+            compact ? "gap-1.5" : "gap-2",
             rows.length >= 4
               ? "@[520px]:grid-cols-2 @[840px]:grid-cols-4"
               : rows.length === 3
@@ -206,7 +206,13 @@ export function SystemBody() {
           )}
         >
           {rows.map((r) => (
-            <div key={r.label} className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+            <div
+              key={r.label}
+              className={cn(
+                "flex items-center gap-2.5 rounded-lg border border-border/30 bg-foreground/[0.03] font-mono text-[11px] tabular-nums",
+                compact ? "px-2 py-1" : "px-2.5 py-1.5",
+              )}
+            >
               <span className="w-12 shrink-0 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
                 {r.label}
               </span>
@@ -289,8 +295,8 @@ export function SystemBody() {
     <div className={cn("@container flex h-full min-h-0 flex-col justify-between", compact ? "gap-1.5" : "gap-2", centered && "text-center")}>
       <div
         className={cn(
-          "my-auto grid grid-cols-1 gap-x-5",
-          compact ? "gap-y-1.5" : "gap-y-2.5",
+          "my-auto grid grid-cols-1",
+          compact ? "gap-2.5" : "gap-3",
           rows.length >= 4
             ? "@[520px]:grid-cols-2 @[840px]:grid-cols-4"
             : rows.length === 3
@@ -301,7 +307,13 @@ export function SystemBody() {
         )}
       >
         {rows.map((r) => (
-          <div key={r.label} className="min-w-0 space-y-1">
+          <div
+            key={r.label}
+            className={cn(
+              "min-w-0 rounded-xl border border-border/30 bg-foreground/[0.035]",
+              compact ? "space-y-1.5 px-2.5 py-2" : "space-y-2 px-3.5 py-3",
+            )}
+          >
             <div className={cn("flex items-baseline gap-2", centered ? "justify-center" : "justify-between")}>
               <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
                 {r.label}
@@ -313,7 +325,7 @@ export function SystemBody() {
                 </span>
               </span>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className={cn("flex items-center gap-2.5", compact ? "h-4" : "h-5")}>
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                 <div
                   className={cn("h-full rounded-full transition-[width] duration-300", sysBarClass(r.tone))}
