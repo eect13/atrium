@@ -181,7 +181,7 @@ export function TitleBar({
                   ? "min-h-6 min-w-6 size-6 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                   : undefined
               }
-              menuClassName="w-60"
+              menuClassName="w-72 max-w-[calc(100vw-16px)]"
               open={contextPoint ? true : undefined}
               anchorPoint={contextPoint}
               onOpenChange={(next) => {

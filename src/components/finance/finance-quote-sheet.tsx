@@ -469,13 +469,13 @@ export function QuoteSheet({
               ["CET1", note.metrics.cet1],
               ["PSEi wt", note.metrics.wt],
               [note.metrics.weekLabel, note.metrics.week],
-              ["Vol", note.metrics.vol],
+              ["Vol", note.metrics.vol !== "—" ? note.metrics.vol : note.volume !== "—" && note.volume !== "-" ? note.volume : "—"],
               ["52w chg", note.metrics.ch1y],
               ["SMA50", note.metrics.sma50],
               ["RSI", note.metrics.rsi],
             ] as const
           )
-            .filter(([k, v]) => v !== "—" || (k !== "ROE" && k !== "NIM" && k !== "NPL" && k !== "CET1" && k !== "RSI" && k !== "52w chg" && k !== "SMA50"))
+            .filter(([k, v]) => v !== "—" || (k !== "ROE" && k !== "NIM" && k !== "NPL" && k !== "CET1" && k !== "RSI" && k !== "52w chg" && k !== "SMA50" && k !== "Vol"))
             .map(([k, v]) => (
             <div key={k}>
               <p className="text-xs uppercase tracking-widest text-muted-foreground">

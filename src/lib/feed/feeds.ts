@@ -56,7 +56,7 @@ export const NEWS_CATALOG: { id: string; name: string; url: string; category: Ne
   { id: "pna", name: "PNA", url: "https://news.google.com/rss/search?q=site:pna.gov.ph&hl=en-PH&gl=PH&ceid=PH:en", category: "Philippines" },
   { id: "tribune", name: "Daily Tribune", url: "https://tribune.net.ph/rss.xml", category: "Philippines" },
   { id: "sunstar", name: "SunStar", url: "https://news.google.com/rss/search?q=site:sunstar.com.ph&hl=en-PH&gl=PH&ceid=PH:en", category: "Philippines" },
-  { id: "inq-biz", name: "Inquirer Business", url: "https://business.inquirer.net/feed", category: "Business" },
+  { id: "inq-biz", name: "Inquirer Business", url: gFeed("site:business.inquirer.net when:7d", "PH"), category: "Business" },
   { id: "philstar-biz", name: "Philstar Business", url: "https://www.philstar.com/rss/business", category: "Business" },
   { id: "philstar-sports", name: "Philstar Sports", url: "https://www.philstar.com/rss/sports", category: "Sports" },
   { id: "inq-sports", name: "Inquirer Sports", url: "https://sports.inquirer.net/feed", category: "Sports" },

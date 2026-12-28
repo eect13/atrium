@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "rea
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
-import { Bookmark, BookmarkCheck, EyeOff, Rss, Search } from "lucide-react";
+import { Bookmark, BookmarkCheck, EyeOff, NotebookPen, Rss, Search } from "lucide-react";
 import { FloatBtn } from "@/components/floats/desk-chrome";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { groupItems } from "@/lib/core/menu-groups";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { onExternalAnchorClick } from "@/lib/core/http";
-import { uid } from "@/lib/core/format";
+import { NOTE_COLORS, uid } from "@/lib/core/format";
 import { stripHtmlText, tagStory } from "@/lib/feed/headline";
 import { FEED_ALL, feedDigest, feedSummary, interestStock, interestSuggestions, storiesFor, storyKey, withHub, withoutHub, type StockRef } from "@/lib/feed/feed";
 import { fetchRelatedStories, stockNewsKey } from "@/lib/finance/research";
@@ -146,6 +146,34 @@ export function FeedView({
       }),
     );
     toast("Saved", { action: { label: "Undo", onClick: () => updateFeed((f) => withoutHub(f, id)) } });
+  }
+
+  function clipStoryToNote(n: NewsItem) {
+    const st = useAtrium.getState();
+    const topY = st.notes.filter((note) => !note.pinned).reduce((m, note) => Math.min(m, note.y), 0) - 10;
+    const z = st.notes.reduce((m, note) => Math.max(m, note.z), 1) + 1;
+    st.addNote({
+      id: uid(),
+      title: n.title,
+      text: [n.src, n.link].filter(Boolean).join("\n"),
+      color: NOTE_COLORS[0]!,
+      x: 0,
+      y: topY,
+      z,
+      w: 280,
+      h: 240,
+      pinned: false,
+    });
+    toast("Clipped to Notes", {
+      action: {
+        label: "Open",
+        onClick: () => {
+          const cur = useAtrium.getState();
+          if (!cur.modules.notes) cur.toggleModule("notes");
+          cur.setView("notes");
+        },
+      },
+    });
   }
 
   function hideStory(n: NewsItem) {
@@ -351,8 +379,10 @@ export function FeedView({
                     <h4 className={`font-display mt-2 font-medium leading-snug tracking-tight hover:underline ${roomy ? "text-2xl" : "text-xl"}`}>{hero.title}</h4>
                     {(() => {
                       const d = stripHtmlText(hero.desc);
-                      const t = hero.title.trim().toLowerCase();
-                      return d && !d.toLowerCase().startsWith(t) && d.toLowerCase() !== t ? (
+                      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                      const dn = norm(d);
+                      const tn = norm(hero.title);
+                      return d && tn && dn !== tn && !dn.startsWith(tn) ? (
                         <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">{d}</p>
                       ) : null;
                     })()}
@@ -360,6 +390,15 @@ export function FeedView({
                   <div className="mt-3 flex items-center justify-between gap-2">
                     <SourceLine n={hero} className="min-w-0 text-xs text-muted-foreground" />
                     <div className="flex shrink-0 items-center">
+                      <button
+                        type="button"
+                        title="Clip to note"
+                        aria-label={`Clip ${hero.title} to note`}
+                        className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => clipStoryToNote(hero)}
+                      >
+                        <NotebookPen className="size-4" aria-hidden />
+                      </button>
                       <button
                         type="button"
                         aria-pressed={savedUrls.has(hero.link)}
@@ -395,6 +434,15 @@ export function FeedView({
                         <SourceLine n={n} className="mt-1 text-xs text-muted-foreground" />
                       </a>
                       <div className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          title="Clip to note"
+                          aria-label={`Clip ${n.title} to note`}
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => clipStoryToNote(n)}
+                        >
+                          <NotebookPen className="size-3.5" aria-hidden />
+                        </button>
                         <button
                           type="button"
                           aria-pressed={savedUrls.has(n.link)}
@@ -464,8 +512,10 @@ export function FeedView({
                       <h4 className="mt-2 text-sm font-medium leading-snug hover:underline">{n.title}</h4>
                       {(() => {
                         const d = stripHtmlText(n.desc);
-                        const t = n.title.trim().toLowerCase();
-                        return d && !d.toLowerCase().startsWith(t) && d.toLowerCase() !== t ? (
+                        const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                        const dn = norm(d);
+                        const tn = norm(n.title);
+                        return d && tn && dn !== tn && !dn.startsWith(tn) ? (
                           <p className="mt-2 line-clamp-3 grow text-xs text-muted-foreground">{d}</p>
                         ) : (
                           <span className="grow" />
@@ -475,6 +525,15 @@ export function FeedView({
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <SourceLine n={n} />
                       <div className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          title="Clip to note"
+                          aria-label={`Clip ${n.title} to note`}
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                          onClick={() => clipStoryToNote(n)}
+                        >
+                          <NotebookPen className="size-3.5" aria-hidden />
+                        </button>
                         <button
                           type="button"
                           aria-pressed={savedUrls.has(n.link)}

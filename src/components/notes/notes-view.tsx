@@ -194,7 +194,7 @@ export function NotesView() {
               <LayoutGrid className="size-3.5" />
               Board
             </Chip>
-            {usedColors.length > 1 ? (
+            {layout === "board" && usedColors.length > 1 ? (
               <Chip active={groupByColor} onClick={() => setGroupByColor((v) => !v)}>
                 <Layers className="size-3.5" />
                 Group
@@ -783,11 +783,13 @@ function BoardNote({
           }}
           onDone={onDoneDraw}
         />
-        <NotePhotos
-          photos={note.photos ?? []}
-          onRemove={(id) => onUpdate({ photos: (note.photos ?? []).filter((p) => p.id !== id) })}
-        />
-        <NoteEditor note={note} ink={ink} hideTitle drawing={drawing} onUpdate={onUpdate} />
+        <div className={cn(drawing && "pt-10")}>
+          <NotePhotos
+            photos={note.photos ?? []}
+            onRemove={(id) => onUpdate({ photos: (note.photos ?? []).filter((p) => p.id !== id) })}
+          />
+          <NoteEditor note={note} ink={ink} hideTitle drawing={drawing} onUpdate={onUpdate} />
+        </div>
       </div>
       <NoteFormat
         ink={ink}

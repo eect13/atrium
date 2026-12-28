@@ -294,59 +294,63 @@ export function NoteFormat({
       onPointerDown={(e) => e.stopPropagation()}
       data-no-drag
     >
-      {(
-        [
-          ["bold", Bold, "Bold"],
-          ["italic", Italic, "Italic"],
-          ["underline", Underline, "Underline"],
-          ["strikeThrough", Strikethrough, "Strikethrough"],
-        ] as const
-      ).map(([cmd, Icon, label]) => (
-        <Tip key={cmd} label={label}>
-          <button
-            type="button"
-            aria-label={label}
-            className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              ensureBody(e.currentTarget);
-              runCmd(cmd);
-            }}
-          >
-            <Icon className="size-3.5" />
-          </button>
-        </Tip>
-      ))}
-      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-current/15" />
-      <Tip label="Bullets">
-        <button
-          type="button"
-          aria-label="Bullets"
-          className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            ensureBody(e.currentTarget);
-            runBullets(e.currentTarget);
-          }}
-        >
-          <List className="size-3.5" />
-        </button>
-      </Tip>
-      <Tip label="Checklist">
-        <button
-          type="button"
-          aria-label="Checklist"
-          className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            ensureBody(e.currentTarget);
-            runChecklist(e.currentTarget);
-          }}
-        >
-          <ListTodo className="size-3.5" />
-        </button>
-      </Tip>
-      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-current/15" />
+      {!drawing ? (
+        <>
+          {(
+            [
+              ["bold", Bold, "Bold"],
+              ["italic", Italic, "Italic"],
+              ["underline", Underline, "Underline"],
+              ["strikeThrough", Strikethrough, "Strikethrough"],
+            ] as const
+          ).map(([cmd, Icon, label]) => (
+            <Tip key={cmd} label={label}>
+              <button
+                type="button"
+                aria-label={label}
+                className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  ensureBody(e.currentTarget);
+                  runCmd(cmd);
+                }}
+              >
+                <Icon className="size-3.5" />
+              </button>
+            </Tip>
+          ))}
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-current/15" />
+          <Tip label="Bullets">
+            <button
+              type="button"
+              aria-label="Bullets"
+              className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                ensureBody(e.currentTarget);
+                runBullets(e.currentTarget);
+              }}
+            >
+              <List className="size-3.5" />
+            </button>
+          </Tip>
+          <Tip label="Checklist">
+            <button
+              type="button"
+              aria-label="Checklist"
+              className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                ensureBody(e.currentTarget);
+                runChecklist(e.currentTarget);
+              }}
+            >
+              <ListTodo className="size-3.5" />
+            </button>
+          </Tip>
+          <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-current/15" />
+        </>
+      ) : null}
       <Tip label="Add picture">
         <label className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-sm hover:bg-current/10">
           <ImagePlus className="size-3.5" />
@@ -375,21 +379,21 @@ export function NoteFormat({
           </button>
         </Tip>
       ) : null}
-      {canDraw && canUndo ? (
+      {drawing && canDraw && canUndo ? (
         <Tip label="Undo stroke">
           <button type="button" aria-label="Undo stroke" className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10" onClick={onUndo}>
             <Undo2 className="size-3.5" />
           </button>
         </Tip>
       ) : null}
-      {canDraw && canRedo ? (
+      {drawing && canDraw && canRedo ? (
         <Tip label="Redo stroke">
           <button type="button" aria-label="Redo stroke" className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10" onClick={() => onRedo?.()}>
             <Redo2 className="size-3.5" />
           </button>
         </Tip>
       ) : null}
-      {canDraw && canUndo ? (
+      {drawing && canDraw && canUndo ? (
         <Tip label="Clear drawing">
           <button type="button" aria-label="Clear drawing" className="flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-current/10" onClick={onClear}>
             <Eraser className="size-3.5" />

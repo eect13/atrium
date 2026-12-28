@@ -10,9 +10,11 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  CloudMoon,
   Droplets,
   Gauge,
   LocateFixed,
+  Moon,
   Sun,
   Sunrise,
   Sunset,
@@ -56,9 +58,18 @@ const WMO_ICON: Record<WmoKind, typeof Sun> = {
   storm: CloudLightning,
 };
 
+function skyIcon(kind: WmoKind, night = false): typeof Sun {
+  if (night && kind === "sun") return Moon;
+  if (night && kind === "partly") return CloudMoon;
+  return WMO_ICON[kind];
+}
+
 /** Restrained Apple Weather / Mercury atmospheric sky icon & ambient wash palette. */
-function skyIconClass(kind: WmoKind, accent = true): string {
+function skyIconClass(kind: WmoKind, accent = true, night = false): string {
   if (!accent) return "text-muted-foreground";
+  if (night && (kind === "sun" || kind === "partly")) {
+    return "text-indigo-500 dark:text-indigo-200";
+  }
   switch (kind) {
     case "sun":
       return "text-amber-500 dark:text-amber-300";
@@ -76,7 +87,10 @@ function skyIconClass(kind: WmoKind, accent = true): string {
   }
 }
 
-export function skyAmbientWash(kind: WmoKind): string {
+export function skyAmbientWash(kind: WmoKind, night = false): string {
+  if (night && (kind === "sun" || kind === "partly")) {
+    return "radial-gradient(ellipse 80% 65% at 88% -8%, rgb(129 140 248 / 0.13), transparent 68%)";
+  }
   switch (kind) {
     case "sun":
       return "radial-gradient(ellipse 80% 65% at 88% -8%, rgb(251 191 36 / 0.14), transparent 68%)";
@@ -97,15 +111,19 @@ export function skyAmbientWash(kind: WmoKind): string {
 /** Subtle atmospheric sky wash placed on the outer Weather card glass (never inside scroll container). */
 export function WeatherCardWash() {
   const weather = useWeather();
+  const profile = useAtrium((s) => s.profile);
   const accent = useAtrium((s) => s.dashPrefs.widgets.weather?.accentDots !== false);
   const code = weather.data?.current?.weather_code;
   if (!accent || code == null) return null;
   const sky = wmo(code);
+  const weatherTz = weather.data?.timezone || (typeof profile.lon === "number" ? approxTzForLon(profile.lon) : deskZone().tz);
+  const { hour } = nowInZone(weatherTz);
+  const isNight = hour < 6 || hour >= 18;
   return (
     <div
       aria-hidden
       className="pointer-events-none absolute inset-0 rounded-[inherit] transition-opacity duration-500"
-      style={{ background: skyAmbientWash(sky.kind) }}
+      style={{ background: skyAmbientWash(sky.kind, isNight) }}
     />
   );
 }
@@ -531,9 +549,10 @@ export function WeatherGlance({
   const daily = payload.daily;
   const current = payload.current;
   const sky = wmo(current.weather_code);
-  const Icon = WMO_ICON[sky.kind];
   const weatherTz = payload.timezone || (typeof profile.lon === "number" ? approxTzForLon(profile.lon) : deskZone().tz);
   const { dateKey: nowKey, hour: nowHour } = nowInZone(weatherTz);
+  const isNight = nowHour < 6 || nowHour >= 18;
+  const Icon = skyIcon(sky.kind, isNight);
   const hours = sliceForecastHours(payload.hourly, hourCount, nowKey, nowHour);
   const rainLine = rainSoon(hours);
   const todayHi = daily.temperature_2m_max?.[0] != null ? convertTemp(daily.temperature_2m_max[0], unit) : null;
@@ -570,13 +589,13 @@ export function WeatherGlance({
             title={`Click to switch to °${unit === "c" ? "F" : "C"}`}
             aria-label={`${convertTemp(current.temperature_2m, unit)} degrees ${unit === "c" ? "Celsius" : "Fahrenheit"}. Click to toggle unit`}
             className={cn(
-              "inline-flex items-start gap-0.5 rounded-md pr-1 font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex items-baseline gap-0.5 rounded-md pr-1 font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               compact ? "text-[34px] @[240px]:text-[40px]" : "text-[44px] @[240px]:text-[52px]",
             )}
             onClick={onToggleUnit}
           >
             <span>{convertTemp(current.temperature_2m, unit)}°</span>
-            <span className="mt-1 font-mono text-[11px] font-normal uppercase text-muted-foreground">{unit.toUpperCase()}</span>
+            <span className="font-mono text-xs font-normal uppercase leading-none text-muted-foreground">{unit.toUpperCase()}</span>
           </button>
           <div className="min-w-0">
             <p
@@ -607,7 +626,7 @@ export function WeatherGlance({
             ) : null}
           </div>
         </div>
-        <Icon className={cn("size-9 shrink-0 @[240px]:size-10", skyIconClass(sky.kind, accent))} strokeWidth={1.6} aria-hidden />
+        <Icon className={cn("size-9 shrink-0 @[240px]:size-10", skyIconClass(sky.kind, accent, isNight))} strokeWidth={1.6} aria-hidden />
       </div>
       {showDetails ? (
         <div className="hidden grid-cols-2 gap-1.5 text-center text-xs @[220px]:grid @[260px]:grid-cols-4">
@@ -739,10 +758,11 @@ export function WeatherBoard() {
   const daily = payload.daily;
   const current = payload.current;
   const sky = wmo(current.weather_code);
-  const Icon = WMO_ICON[sky.kind];
   const z = deskZone();
   const weatherTz = payload.timezone || (typeof profile.lon === "number" ? approxTzForLon(profile.lon) : z.tz);
   const { dateKey: nowKey, hour: nowHour } = nowInZone(weatherTz);
+  const isNight = nowHour < 6 || nowHour >= 18;
+  const Icon = skyIcon(sky.kind, isNight);
   const hours = sliceForecastHours(payload.hourly, 12, nowKey, nowHour);
   const rainLine = rainSoon(hours);
   const uvNow = hours[0]?.uv ?? current.uv_index ?? daily.uv_index_max?.[0];
@@ -832,7 +852,7 @@ export function WeatherBoard() {
       {/* Priority 1: Atmospheric Hero Glass Card */}
       <section className="widget-glass relative overflow-hidden rounded-2xl p-6">
         {accent ? (
-          <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: skyAmbientWash(sky.kind) }} />
+          <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: skyAmbientWash(sky.kind, isNight) }} />
         ) : null}
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
@@ -869,7 +889,7 @@ export function WeatherBoard() {
               </p>
             ) : null}
           </div>
-          <Icon className={cn("size-16 shrink-0 sm:size-20", skyIconClass(sky.kind, accent))} strokeWidth={1.4} aria-hidden />
+          <Icon className={cn("size-16 shrink-0 sm:size-20", skyIconClass(sky.kind, accent, isNight))} strokeWidth={1.4} aria-hidden />
         </div>
       </section>
 
