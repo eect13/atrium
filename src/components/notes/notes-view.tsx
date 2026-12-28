@@ -727,7 +727,7 @@ function BoardNote({
       data-note-id={note.id}
       onContextMenu={onContextMenu}
       className={cn(
-        "flex h-72 flex-col overflow-hidden rounded-lg shadow-[var(--shadow-border)] transition-shadow",
+        "group/note flex h-72 flex-col overflow-hidden rounded-lg shadow-[var(--shadow-border)] transition-shadow",
         dragging && "opacity-70",
         dropTarget && "ring-2 ring-foreground/45",
       )}

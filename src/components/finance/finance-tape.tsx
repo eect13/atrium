@@ -42,7 +42,7 @@ export function PseHeatmap({
       <CardHeader className="space-y-0">
         <CardTitle>Heat</CardTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          PSEi 30 by weight. Color is session change — not a broker book. {up} up · {down} down
+          PSEi 30 by weight · session change. {up} up · {down} down
           {flat ? ` · ${flat} unchanged` : ""}.
         </p>
       </CardHeader>
@@ -123,7 +123,7 @@ export function MoversStrip({
     <Card className="mb-4">
       <CardHeader className="space-y-0">
         <CardTitle>Movers</CardTitle>
-        <p className="mt-1 text-xs text-muted-foreground">Session leaders. Delayed, not a level-2 book.</p>
+        <p className="mt-1 text-xs text-muted-foreground">Session leaders · delayed quotes.</p>
       </CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-3">
         {col("Gainers", gainers, "No gainers on this tape.")}
@@ -158,7 +158,7 @@ export function PeerStrip({
   return (
     <div className="rounded-lg bg-muted p-4">
       <p className="text-xs uppercase tracking-widest text-muted-foreground">{title}</p>
-      <p className="mt-1 text-xs text-muted-foreground">Relative value vs the names already on this desk. Not a target.</p>
+      <p className="mt-1 text-xs text-muted-foreground">Relative value across tracked peers.</p>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full min-w-80 text-left text-sm">
           <thead>
@@ -248,7 +248,7 @@ export function IndexCompare({
               {home.label ?? home.symbol} vs {peer.label ?? peer.symbol}
             </CardTitle>
             <p className="mt-1 text-xs text-muted-foreground">
-              Pick both sides. Nasdaq against Nifty, or any other pair. Delayed lasts — not a pairs trade.
+              Compare any two indices · delayed quotes.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -291,11 +291,11 @@ export function IndexCompare({
         {link ? (
           <p className="col-span-full text-xs text-muted-foreground">
             Spark r {link.r.toFixed(2)} · β {link.beta.toFixed(2)} vs {peer.label ?? peer.symbol}
-            {rangeLabel ? ` (${rangeLabel}, ${link.n} pts)` : ` · ${link.n} pts`}. Delayed path, not a hedge.
+            {rangeLabel ? ` (${rangeLabel}, ${link.n} pts)` : ` · ${link.n} pts`}.
           </p>
         ) : !pending ? (
           <p className="col-span-full text-xs text-muted-foreground">
-            Correlation waits on a real spark of both indices — session wobble is not a link.
+            Awaiting spark history for both indices.
           </p>
         ) : null}
       </CardContent>
@@ -323,7 +323,7 @@ export function SleeveRotation({
       <CardHeader className="space-y-0">
         <CardTitle>Rotation</CardTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          PSEi 30 sleeves. Banks are BDO, BPI, MBT, CBC — not every PSE lender. Open a sleeve for every name. Delayed, not a rotation trade.
+          PSEi 30 sleeves · select a sleeve to view constituents.
         </p>
         {take ? <p className="mt-1 text-xs text-muted-foreground">{take}</p> : null}
       </CardHeader>
@@ -475,7 +475,7 @@ export function DigestCard({
       <CardHeader className="space-y-0">
         <CardTitle>Daily digest</CardTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          {market} headlines. Last {Math.min(10, Math.max(days.length, 1))} runs on this desk. RSS, not an AI brief.
+          {market} headlines · last {Math.min(10, Math.max(days.length, 1))} runs.
         </p>
       </CardHeader>
       <CardContent>

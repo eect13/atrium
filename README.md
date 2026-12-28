@@ -7,7 +7,7 @@
 **Local-first personal command center for Windows, Android, and Web.**  
 News & Feeds · Sticky Notes & Ink · Stocks & Markets · Calendar · Weather · Native System Monitor
 
-[![Version](https://img.shields.io/badge/version-1.4.1-18181b?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.2-18181b?style=flat-square)](CHANGELOG.md)
 [![Windows](https://img.shields.io/badge/Windows-NSIS%20x64-0078D4?style=flat-square)](https://github.com/eect13/atrium/releases/latest)
 [![Android](https://img.shields.io/badge/Android-arm64%20APK-3DDC84?style=flat-square)](https://github.com/eect13/atrium/releases/latest)
 [![Web Preview](https://img.shields.io/badge/Web-Live%20Preview-52525b?style=flat-square)](https://eect13.github.io/atrium/)
@@ -54,12 +54,12 @@ All personal data stays on your device (`atrium.v1` with IndexedDB overflow and 
 - **System Monitor**: native OS telemetry with zero extra drivers — **Windows** (CPU/GHz, multi-GPU via DXGI + PDH + optional `nvml.dll`, RAM/Commit, fixed drives & Disk R/W I/O, network ↓/↑, top processes), **Linux** (DRM/hwmon), and **Android** (RAM/Swap, storage, battery/thermal, network, GPU).
 - **World Clock & Quotes**: optional digital/analog clocks with DST notices and Wikiquote offline-cached quotes.
 
-## What's New in 1.4.1
+## What's New in 1.4.2
 
-- **100% offline typography**: removed Google Fonts requests and switched to crisp local system stacks (`Segoe UI Variable` / `Georgia` / `Cascadia Mono`).
-- **Security & recovery**: DNS-rebinding SSRF guard in Rust `fetch_text`, redirect validation in the Vite local proxy, rolling `atrium.v1.json.bak` recovery, and web IndexedDB revision tracking.
-- **Multi-source Feed speed**: 135× faster `mixStories`, inverted token index, per-URL 5-min feed cache, `AbortSignal` cancellation, and progressive rendering.
-- **Compact & Gestalt parity**: fixed Tailwind v4 light/dark variant resolution, Weather day/night moon & indigo wash, System widget Bento bar baselines, Notes Ink toolbar & footer hygiene, one-click Feed **Clip to note**, Stocks-first Finance default, cascading floats, and real-browser E2E smoke tests (`npm run test:e2e`).
+- **Typography & calm surfaces**: unified sans numerals and mono uppercase eyebrows across Clock, Calendar, Weather, and Clock view; flat Weather cards with cap-height `°C`/`°F` alignment; hover-softened Notes formatting bar; monochrome Calendar today ring; balanced Options `General` layout.
+- **Compact mode zero-clipping**: clean `196px` 1-row Compact Weather, Feed, and Calendar layouts with zero mid-row slicing.
+- **Feed & Finance upgrades**: in-flow Feed headline actions, live time-of-day 3-column `DigestHero`, stories above the fold, single `"Saved"` heading, unified 4-dropdown Finance Screener with PH-only PSE session screening, 4-char monograms (`SMPH`, `AAPL`), non-bleeding Quote Sheet header, and Dashboard Finance **Session Movers** + **Market Pulse**.
+- **Offline-first & secure core (1.4.1)**: zero external Google Fonts requests, DNS-rebinding SSRF guard in Rust, redirect validation in Vite proxy, rolling `.bak` state recovery, fast multi-source Feed mixing, and real-browser CDP E2E smoke tests (`npm run test:e2e`).
 
 ## Project Structure
 
@@ -97,6 +97,6 @@ npm run build        # Production SPA bundle -> dist/
 ```
 
 ### Packaging
-- **Windows NSIS installer**: `npm run build:windows` (or `build-windows.bat`) → `releases/Atrium-1.4.1-windows-x64-setup.exe`
-- **Android arm64 APK**: `npm run build:android` (or `build-android.bat`) → `releases/Atrium-1.4.1-android-arm64.apk`
+- **Windows NSIS installer**: `npm run build:windows` (or `build-windows.bat`) → `releases/Atrium-1.4.2-windows-x64-setup.exe`
+- **Android arm64 APK**: `npm run build:android` (or `build-android.bat`) → `releases/Atrium-1.4.2-android-arm64.apk`
 - **Both installers**: `npm run build:all` (or `build-all.bat`) → writes both into `releases/`

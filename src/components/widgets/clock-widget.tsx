@@ -121,7 +121,7 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
               title={`Click to switch to ${hour24 ? "12-hour" : "24-hour"} clock`}
               aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle 12 or 24 hour format`}
               className={cn(
-                "max-w-full truncate rounded-md font-sans font-semibold leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "max-w-full truncate rounded-md font-sans font-medium leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 seconds
                   ? look.compact
                     ? "text-[28px] @[220px]:text-[34px] @[320px]:text-[44px]"
@@ -191,7 +191,7 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
               title={`Click to switch to ${hour24 ? "12-hour" : "24-hour"} clock`}
               aria-label={`${formatZoneTime(now, main, { hour24, seconds, locale })}. Click to toggle 12 or 24 hour format`}
               className={cn(
-                "max-w-full truncate rounded-md font-sans font-semibold leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "max-w-full truncate rounded-md font-sans font-medium leading-none tabular-nums tracking-tight transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 seconds
                   ? look.compact
                     ? "text-[30px] @[360px]:text-[44px] @[420px]:text-[56px]"
@@ -211,7 +211,7 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
                 {clockGreeting(now, main)}, {profile.name.trim()}
               </p>
             ) : null}
-            <p className="min-w-0 text-[11px] leading-snug text-muted-foreground/80">
+            <p className="min-w-0 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
               <span className="block truncate">{preview ? formatZoneDate(now, main, locale) : `${formatZoneDate(now, main, locale)} · ${cityFromTz(main)}`}</span>
             </p>
             {analog ? (
@@ -219,7 +219,7 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
                 type="button"
                 data-no-drag
                 title={`Click to switch to ${hour24 ? "12-hour" : "24-hour"} clock`}
-                className="mt-0.5 block font-mono text-sm font-semibold tabular-nums text-foreground hover:opacity-80"
+                className="mt-0.5 block font-sans text-sm font-medium tabular-nums tracking-tight text-foreground hover:opacity-80"
                 onClick={() => updateClock((p) => ({ ...p, hour24: !p.hour24 }))}
               >
                 {formatZoneTime(now, main, { hour24, seconds, locale })}
@@ -248,7 +248,7 @@ export function ClockBody({ preview = false }: { preview?: boolean }) {
                       {ch ? <span className="text-foreground"> · {ch}</span> : null}
                     </span>
                   </span>
-                  <span className={cn("whitespace-nowrap font-mono tabular-nums", look.compact ? "text-[16px]" : "text-[20px]")}>{formatZoneTime(now, z, { hour24, locale })}</span>
+                  <span className={cn("whitespace-nowrap font-sans font-medium tabular-nums tracking-tight", look.compact ? "text-[16px]" : "text-[20px]")}>{formatZoneTime(now, z, { hour24, locale })}</span>
                 </div>
               </li>
             );

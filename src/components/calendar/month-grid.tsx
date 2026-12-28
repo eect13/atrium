@@ -78,7 +78,11 @@ export function MonthGrid({ cursor, rows, phoneRows, outside, cats, now = new Da
                     <div
                       aria-hidden="true"
                       style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
-                      className={cn("h-full min-h-0 rounded-md border", out ? "border-dashed" : "bg-card", isToday ? "border-[var(--today-accent)] ring-1 ring-[var(--today-accent)]" : "border-border")}
+                      className={cn(
+                        "h-full min-h-0 rounded-md border",
+                        out ? "border-border/30 bg-muted/20" : "border-border/55 bg-card",
+                        isToday && "border-foreground/55 ring-1 ring-foreground/25",
+                      )}
                     />
                     <button
                       type="button"
@@ -135,7 +139,11 @@ export function MonthGrid({ cursor, rows, phoneRows, outside, cats, now = new Da
                     <div
                       aria-hidden="true"
                       style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
-                      className={cn("h-full min-h-0 rounded-md border", out ? "border-dashed" : "bg-card", isToday ? "border-[var(--today-accent)] ring-1 ring-[var(--today-accent)]" : "border-border")}
+                      className={cn(
+                        "h-full min-h-0 rounded-md border",
+                        out ? "border-border/30 bg-muted/20" : "border-border/55 bg-card",
+                        isToday && "border-foreground/55 ring-1 ring-foreground/25",
+                      )}
                     />
                     {cell.shown.map((e, n) => (
                       <span key={e.id} aria-hidden className="mx-1 block h-1.5 self-center rounded-full bg-[var(--tag-bg)]" style={{ gridColumn: i + 1, gridRow: 2 + cell.slots[n]!, ...eventCatTagStyle(cats, e.cat, e.color) }} />

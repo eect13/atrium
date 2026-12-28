@@ -12,10 +12,12 @@ import { openInAtrium } from "@/lib/desktop/open-in-atrium";
 export function WeatherBody() {
   const profile = useAtrium((s) => s.profile);
   const dashPrefs = useAtrium((s) => s.dashPrefs);
+  const dashRow = useAtrium((s) => s.dashRow);
   const setView = useAtrium((s) => s.setView);
   const setWidgetOpt = useAtrium((s) => s.setWidgetOpt);
   const opts = widgetOpts(dashPrefs, "weather");
   const compact = widgetLook(dashPrefs).compact;
+  const tallCard = (dashRow.weather ?? (compact ? 1 : 2)) === 2;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const dayOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -88,13 +90,13 @@ export function WeatherBody() {
                 type="button"
                 data-no-drag
                 title={cityLabel}
-                className="truncate font-medium text-foreground/90 transition-colors hover:text-foreground hover:underline"
+                className="truncate font-medium uppercase text-foreground/90 transition-colors hover:text-foreground hover:underline"
                 onClick={() => void openInAtrium("weather", setView)}
               >
                 {shortCity}
               </button>
             ) : (
-              <span title={cityLabel} className="truncate font-medium text-foreground/90">{shortCity}</span>
+              <span title={cityLabel} className="truncate font-medium uppercase text-foreground/90">{shortCity}</span>
             )}
             <span aria-hidden className="opacity-45">·</span>
             <span className="shrink-0">{dateLabel}</span>
@@ -104,8 +106,8 @@ export function WeatherBody() {
           hours={compact ? 4 : 6}
           days={compact ? 4 : 7}
           showDetails={opts.details}
-          showHourly={opts.hourly}
-          showDays={opts.forecast}
+          showHourly={opts.hourly && (!compact || tallCard)}
+          showDays={opts.forecast && (!compact || tallCard)}
           unit={opts.tempUnit}
           accent={opts.accentDots !== false}
           onToggleUnit={() => setWidgetOpt("weather", "tempUnit", opts.tempUnit === "f" ? "c" : "f")}

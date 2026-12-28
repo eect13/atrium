@@ -582,7 +582,7 @@ export function CalendarTiles() {
               <span className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-muted-foreground">
                 {MONTHS[cp.month - 1]} {cp.year}
               </span>
-              <span className="mt-1 text-[72px] font-light leading-[0.95] tracking-tighter tabular-nums @[280px]:text-[92px]">
+              <span className="mt-1 text-[72px] font-normal leading-[0.95] tracking-tighter tabular-nums @[280px]:text-[92px]">
                 {cp.day}
               </span>
               <span className="mt-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
@@ -612,13 +612,13 @@ export function CalendarTiles() {
               </span>
               <span
                 className={cn(
-                  "font-light leading-none tracking-tighter tabular-nums",
-                  compact ? "text-[42px] @[260px]:text-[54px]" : "text-[54px] @[260px]:text-[74px]",
+                  "font-normal leading-none tracking-tighter tabular-nums",
+                  compact ? "text-[34px] @[260px]:text-[40px]" : "text-[54px] @[260px]:text-[74px]",
                 )}
               >
                 {cp.day}
               </span>
-              <span className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+              <span className={cn("font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", compact ? "mt-0.5" : "mt-1.5")}>
                 {DAYS[cp.weekdayIndex]}
               </span>
             </button>
@@ -704,13 +704,13 @@ export function CalendarTiles() {
               </span>
               <span
                 className={cn(
-                  "font-light leading-none tracking-tighter tabular-nums",
-                  compact ? "text-[42px] @[240px]:text-[52px]" : "text-[44px] @[240px]:text-[68px]",
+                  "font-normal leading-none tracking-tighter tabular-nums",
+                  compact ? "text-[34px] @[240px]:text-[40px]" : "text-[44px] @[240px]:text-[68px]",
                 )}
               >
                 {cp.day}
               </span>
-              <span className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground @[240px]:mt-1">
+              <span className={cn("font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground", compact ? "mt-0.5" : "mt-0.5 @[240px]:mt-1")}>
                 {DAYS[cp.weekdayIndex]}
               </span>
             </button>

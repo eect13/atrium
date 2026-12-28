@@ -150,17 +150,17 @@ export function ClockView() {
         className="widget-glass mb-4 rounded-2xl p-[18px_20px]"
         aria-label="Local time"
       >
-        <p className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground">
+        <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
           Local · {localTz}
         </p>
-        <p className="mt-1.5 font-display text-5xl font-medium tabular-nums tracking-tight sm:text-[56px] sm:leading-none">
+        <p className="mt-1.5 font-sans text-5xl font-medium tabular-nums tracking-tight sm:text-[56px] sm:leading-none">
           {localTime}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">{localMeta}</p>
       </section>
 
       <div className="mb-2.5 flex items-baseline justify-between gap-2">
-        <h3 className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+        <h3 className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
           World clocks
         </h3>
       </div>
@@ -274,7 +274,7 @@ export function ClockView() {
                   <p className="text-[15px] font-semibold">{city}</p>
                   <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{z}</p>
                   <div className="mt-2 flex items-baseline gap-2.5">
-                    <span className="font-display text-[22px] font-medium tabular-nums">
+                    <span className="font-sans text-[22px] font-medium tabular-nums tracking-tight">
                       {formatZoneTime(now, z, { hour24, locale })}
                     </span>
                     <span className="text-xs tabular-nums text-muted-foreground">

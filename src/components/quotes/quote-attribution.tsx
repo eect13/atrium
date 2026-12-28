@@ -65,7 +65,10 @@ export function QuoteAttribution({
             </a>
           </>
         ) : (
-          <span className="shrink-0">Built-in</span>
+          <>
+            <span aria-hidden className="shrink-0 opacity-45">·</span>
+            <span className="shrink-0">Built-in</span>
+          </>
         )}
       </div>
     );

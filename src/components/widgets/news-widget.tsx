@@ -72,11 +72,12 @@ export function NewsPeek({
   missed?: string[];
 }) {
   const queryClient = useQueryClient();
-  const { setView, setFeedPane, dashPrefs, feeds, enableStarterFeeds, feedPrefs, updateFeed, watch } = useAtrium(
+  const { setView, setFeedPane, dashPrefs, dashRow, feeds, enableStarterFeeds, feedPrefs, updateFeed, watch } = useAtrium(
     useShallow((s) => ({
       setView: s.setView,
       setFeedPane: s.setFeedPane,
       dashPrefs: s.dashPrefs,
+      dashRow: s.dashRow,
       feeds: s.feeds,
       enableStarterFeeds: s.enableStarterFeeds,
       feedPrefs: s.feedPrefs,
@@ -86,6 +87,7 @@ export function NewsPeek({
   );
   const opts = widgetOpts(dashPrefs, "news");
   const dense = widgetLook(dashPrefs).compact;
+  const tallCard = (dashRow.news ?? (dense ? 1 : 1)) === 2;
   const singleLine = opts.compact;
   const tightRow = dense || singleLine;
   const mode = opts.mode ?? "latest";
@@ -154,7 +156,7 @@ export function NewsPeek({
 
   // Saved mode works even when RSS sources are off or offline.
   if (mode === "saved") {
-    const saved = feedPrefs.hub.slice(0, 8);
+    const saved = feedPrefs.hub.slice(0, dense && !tallCard ? (singleLine ? 3 : 2) : 8);
     if (!saved.length) {
       return (
         <div className="flex h-full min-h-24 flex-col items-center justify-center gap-1.5 text-center">
@@ -208,7 +210,7 @@ export function NewsPeek({
                   </span>
                 </a>
                 {showActions ? (
-                  <div className="absolute right-0 top-1.5 z-[2] flex items-center gap-0.5 rounded-md bg-card/95 p-0.5 opacity-0 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 group-hover/item:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none">
+                  <div className="flex shrink-0 items-center gap-0.5 self-start opacity-0 transition-opacity focus-within:opacity-100 group-hover/item:opacity-100 [@media(hover:none)]:opacity-100">
                     <button
                       type="button"
                       data-no-drag
@@ -354,8 +356,8 @@ export function NewsPeek({
                 {showActions ? (
                   <div
                     className={cn(
-                      "absolute right-0 top-1.5 z-[2] flex items-center gap-0.5 rounded-md bg-card/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none",
-                      isSaved ? "opacity-90" : "opacity-0 group-hover/item:opacity-100",
+                      "flex shrink-0 items-center gap-0.5 self-start transition-opacity focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+                      isSaved ? "opacity-85" : "opacity-0 group-hover/item:opacity-100",
                     )}
                   >
                     <button
@@ -472,8 +474,8 @@ export function NewsPeek({
                   {showActions ? (
                     <div
                       className={cn(
-                        "absolute right-0 top-1.5 z-[2] flex shrink-0 items-center gap-0.5 rounded-md bg-card/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none",
-                        isSaved ? "opacity-90" : "opacity-0 group-hover/item:opacity-100",
+                        "flex shrink-0 items-center gap-0.5 self-start transition-opacity focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+                        isSaved ? "opacity-85" : "opacity-0 group-hover/item:opacity-100",
                       )}
                       data-no-drag
                     >
@@ -530,11 +532,11 @@ export function NewsPeek({
     );
   }
 
-  const shown = headlines.slice(0, 6);
+  const shown = headlines.slice(0, dense && !tallCard ? (singleLine ? 3 : 2) : 6);
   const lastRowStart = shown.length - (shown.length % 2 === 0 ? 2 : 1);
 
   return (
-    <div className={cn("@container", newsCentered && "text-center")}>
+    <div className={cn("@container flex h-full min-h-0 flex-col", newsCentered && "text-center")}>
       <div className="divide-y divide-border/45 @[460px]:grid @[460px]:grid-cols-2 @[460px]:gap-x-5 @[460px]:divide-y-0">
         {shown.map((n, idx) => {
           const age = storyAge(n.date);
@@ -590,8 +592,8 @@ export function NewsPeek({
               {showActions ? (
                 <div
                   className={cn(
-                    "absolute right-0 top-1.5 z-[2] flex shrink-0 items-center gap-0.5 rounded-md bg-card/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity focus-within:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:bg-transparent [@media(hover:none)]:p-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none",
-                    isPinned || isSaved ? "opacity-90" : "opacity-0 group-hover/item:opacity-100",
+                    "flex shrink-0 items-center gap-0.5 self-start transition-opacity focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+                    isPinned || isSaved ? "opacity-85" : "opacity-0 group-hover/item:opacity-100",
                   )}
                   data-no-drag
                 >

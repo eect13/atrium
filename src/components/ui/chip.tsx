@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/core/utils";
 
-/** Shared native <select> look (border-input boundary, 44px). Used by Finance and Calendar. */
+/** Shared native <select> look (consistent rounded-lg card chrome, 44px touch target). */
 export const FIELD_SELECT =
-  "h-11 w-full rounded-md border border-input bg-muted px-3 py-0 text-sm leading-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  "h-11 w-full rounded-lg border border-border bg-card px-3 py-2.5 text-xs font-medium leading-5 text-foreground shadow-xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export function Chip({
   active,

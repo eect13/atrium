@@ -346,7 +346,7 @@ html.light {
       grid-auto-rows: 272px;
     }
     .dash-grid[data-compact] {
-      grid-auto-rows: 184px;
+      grid-auto-rows: 196px;
     }
   }
 

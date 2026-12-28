@@ -82,10 +82,13 @@ export function ChangePill({ value }: { value?: number }) {
 }
 
 export function TickMark({ label }: { label: string }) {
-  const letters = label.replace(/[^A-Za-z0-9]/g, "").slice(0, 3) || "?";
+  const letters = label.replace(/[^A-Za-z0-9]/g, "").slice(0, 4) || "?";
   return (
     <span
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[0.65rem] font-medium tracking-tight text-foreground"
+      className={cn(
+        "inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-mono font-medium text-foreground",
+        letters.length >= 4 ? "text-[9.5px] tracking-tighter" : "text-[10.5px] tracking-tight",
+      )}
       aria-hidden
     >
       {letters}

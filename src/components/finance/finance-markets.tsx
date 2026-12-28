@@ -135,6 +135,7 @@ export function FinanceMarkets() {
   const [addNeedle, setAddNeedle] = useState("");
   const [fxFilter, setFxFilter] = useState<"all" | "php" | "usd" | "quote">("all");
   const [cryptoGroup, setCryptoGroup] = useState<CryptoGroup>("all");
+  const [moreScreens, setMoreScreens] = useState(false);
   const queryClient = useQueryClient();
 
   const tab = normalizeTab(marketPrefs.tab);
@@ -148,6 +149,10 @@ export function FinanceMarkets() {
   const hasPse = books.some((m) => m.pseHome);
   const market = books[0] ?? deskMarket(region);
   const foreignBooks = useMemo(() => books.filter((m) => !m.pseHome), [books]);
+  const phOnly = hasPse && foreignBooks.length === 0;
+  const activeScreenId = marketPrefs.screen ?? "day_gainers";
+  const phSessionScreen =
+    phOnly && (activeScreenId === "day_gainers" || activeScreenId === "day_losers" || activeScreenId === "most_actives");
   const sortUse = !hasPse && sort === "wt" && (tab === "all" || tab === "blue") ? "chg" : sort;
 
   function goTab(next: typeof tab) {
@@ -385,10 +390,23 @@ export function FinanceMarkets() {
             for (const r of kindBoardRows(tab, quotes, WATCH_CATALOG, watching)) out.push(r);
           } else if (tab === "screen") {
             const usdPer = usdPerFromFx(markets.data?.fx);
-            if (pseScreenOn) {
-              const sleeve = stockBoardRows("blue", quotes, WATCH_CATALOG, watching, liveBlue);
+            if (pseScreenOn || phSessionScreen) {
+              const baseRows = pseScreenOn
+                ? stockBoardRows("blue", quotes, WATCH_CATALOG, watching, liveBlue)
+                : stockBoardRows("all", quotes, WATCH_CATALOG, watching, liveBlue);
+              const rankedRows = pseScreenOn
+                ? baseRows
+                : activeScreenId === "day_gainers"
+                  ? baseRows
+                      .filter((r) => (r.q?.change ?? 0) > 0)
+                      .toSorted((a, b) => (b.q?.change ?? -Infinity) - (a.q?.change ?? -Infinity))
+                  : activeScreenId === "day_losers"
+                    ? baseRows
+                        .filter((r) => (r.q?.change ?? 0) < 0)
+                        .toSorted((a, b) => (a.q?.change ?? Infinity) - (b.q?.change ?? Infinity))
+                    : baseRows.toSorted((a, b) => (b.q?.volume ?? 0) - (a.q?.volume ?? 0));
               const screened = applyScreenFilters(
-                sleeve.map((r) => ({
+                rankedRows.map((r) => ({
                   row: r,
                   pe: r.q?.pe,
                   marketCap: r.q?.marketCap,
@@ -444,7 +462,7 @@ export function FinanceMarkets() {
     const filtered = withSpark.filter((r) => matchQuery(query, r.item));
     const sorted = sortRows(filtered, sortUse, sortDir, { cryptoUsdt: marketPrefs.cryptoUsdt });
     return query.trim() ? rankByQuery(sorted, query) : sorted;
-  }, [tab, fxFilter, cryptoGroup, quoteCcy, watch, watching, quotes, query, sortUse, sortDir, marketPrefs.cryptoUsdt, marketPrefs.screenPe, marketPrefs.screenCap, marketPrefs.screenVol, marketPrefs.screenYld, liveBlue, range, remoteSparks, markets.data?.screen, markets.data?.home, markets.data?.fx, pseScreenOn, hasPse, foreignBooks]);
+  }, [tab, fxFilter, cryptoGroup, quoteCcy, watch, watching, quotes, query, sortUse, sortDir, marketPrefs.cryptoUsdt, marketPrefs.screenPe, marketPrefs.screenCap, marketPrefs.screenVol, marketPrefs.screenYld, liveBlue, range, remoteSparks, markets.data?.screen, markets.data?.home, markets.data?.fx, pseScreenOn, phSessionScreen, activeScreenId, hasPse, foreignBooks]);
 
   useEffect(() => {
     if (!boardFocus) return;
@@ -513,7 +531,14 @@ export function FinanceMarkets() {
   });
   const screenRawCount = pseScreenOn
     ? stockBoardRows("blue", quotes, WATCH_CATALOG, watching, liveBlue).length
-    : (markets.data?.screen?.length ?? 0);
+    : phSessionScreen
+      ? (() => {
+          const all = stockBoardRows("all", quotes, WATCH_CATALOG, watching, liveBlue);
+          if (activeScreenId === "day_gainers") return all.filter((r) => (r.q?.change ?? 0) > 0).length;
+          if (activeScreenId === "day_losers") return all.filter((r) => (r.q?.change ?? 0) < 0).length;
+          return all.length;
+        })()
+      : (markets.data?.screen?.length ?? 0);
   const rowH = compact ? "min-h-11" : "min-h-11 sm:min-h-14";
   const totalValue = positions.reduce((s, p) => s + p.value, 0);
   const pnlParts = positions.map((p) => p.pnl).filter((n): n is number => n != null);
@@ -635,33 +660,52 @@ export function FinanceMarkets() {
 
   return (
     <div>
-      <div className="relative mb-3">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          className="h-11 pl-9 pr-11"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="BDO, AAPL, BTC USD, CNY/PHP, Gold…"
-          aria-label="Search markets"
-        />
-        {query.trim() ? (
-          <button
-            type="button"
-            className="absolute right-1.5 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
-            aria-label="Clear search"
-            onClick={() => setQuery("")}
-          >
-            <X className="size-4" />
-          </button>
-        ) : null}
+      <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative min-w-[200px] flex-1 sm:max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="h-10 pl-9 pr-10"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="BDO, AAPL, BTC USD, CNY/PHP, Gold…"
+            aria-label="Search markets"
+          />
+          {query.trim() ? (
+            <button
+              type="button"
+              className="absolute right-1.5 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+              onClick={() => setQuery("")}
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
+        </div>
+        <div className="scroll-auto flex flex-nowrap gap-1.5 overflow-x-auto sm:ml-auto">
+          {DESK_REGIONS.map((r) => {
+            const on = marketIds.includes(r.id);
+            return (
+              <Chip
+                key={r.id}
+                active={on}
+                onClick={() => {
+                  const next = toggleMarket(marketIds, r.id);
+                  setProfile({ markets: next });
+                }}
+              >
+                {r.id}
+              </Chip>
+            );
+          })}
+        </div>
       </div>
       {query.trim() ? (
-        <p className="mb-3 text-xs text-muted-foreground">
+        <p className="mb-2 text-xs text-muted-foreground">
           {rows.length === 1 ? "1 market" : `${rows.length} markets`} matching “{query.trim()}”
         </p>
       ) : null}
 
-      <div className="scroll-auto mb-3 flex flex-nowrap gap-2 overflow-x-auto pb-1">
+      <div className="scroll-auto mb-2 flex flex-nowrap gap-2 overflow-x-auto pb-0.5">
         {PRIMARY_TABS.map((t) => (
           <Chip key={t.id} active={tab === t.id || (t.id === "all" && hasPse && (tab === "blue" || tab === "reit" || tab === "div"))} onClick={() => goTab(t.id)}>
             {t.short ? (
@@ -738,155 +782,113 @@ export function FinanceMarkets() {
           ))}
         </div>
       ) : null}
-      <div className="scroll-auto mb-3 flex flex-nowrap gap-2 overflow-x-auto pb-1">
-        {DESK_REGIONS.map((r) => {
-          const on = marketIds.includes(r.id);
-          return (
-            <Chip
-              key={r.id}
-              active={on}
-              onClick={() => {
-                const next = toggleMarket(marketIds, r.id);
-                setProfile({ markets: next });
-              }}
-            >
-              {r.id}
-            </Chip>
-          );
-        })}
-      </div>
       {tab === "all" && !query.trim() ? (
         <p className="mb-3 text-xs text-muted-foreground">
           {books.map((b) => b.name).join(" · ")}. Watcher holds any name you add — country chips only change All.
         </p>
       ) : null}
       {tab === "screen" ? (
-        <>
-          <div className="scroll-auto mb-2 flex flex-nowrap gap-2 overflow-x-auto pb-1">
-            {PSE_SCREENS.map((s) => (
-              <Chip
-                key={s.id}
-                active={marketPrefs.screen === s.id}
-                onClick={() => setMarketPrefs({ screen: s.id, sort: "wt", sortDir: -1 })}
-              >
-                {s.label}
-              </Chip>
-            ))}
-            {SESSION_SCREENS.map((s) => (
-              <Chip
-                key={s.id}
-                active={(marketPrefs.screen ?? "day_gainers") === s.id}
-                onClick={() => setMarketPrefs({ screen: s.id })}
-              >
-                {s.label}
-              </Chip>
-            ))}
-          </div>
-          <div className="scroll-auto mb-2 flex flex-nowrap gap-2 overflow-x-auto pb-1">
-            {[...STYLE_SCREENS, ...SECTOR_SCREENS].map((s) => (
-              <Chip
-                key={s.id}
-                active={marketPrefs.screen === s.id}
-                onClick={() => setMarketPrefs({ screen: s.id })}
-              >
-                {s.label}
-              </Chip>
-            ))}
-          </div>
-          <div className="mb-3 grid grid-cols-2 gap-2 sm:hidden">
-            <select
-              aria-label="PE filter"
-              className={cn(FIELD_SELECT, "h-11")}
-              value={marketPrefs.screenPe ?? "any"}
-              onChange={(e) => setMarketPrefs({ screenPe: e.target.value as (typeof SCREEN_PES)[number]["id"] })}
-            >
-              {SCREEN_PES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Market cap filter"
-              className={cn(FIELD_SELECT, "h-11")}
-              value={marketPrefs.screenCap ?? "any"}
-              onChange={(e) => setMarketPrefs({ screenCap: e.target.value as (typeof SCREEN_CAPS)[number]["id"] })}
-            >
-              {SCREEN_CAPS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Volume filter"
-              className={cn(FIELD_SELECT, "h-11")}
-              value={marketPrefs.screenVol ?? "any"}
-              onChange={(e) => setMarketPrefs({ screenVol: e.target.value as (typeof SCREEN_VOLS)[number]["id"] })}
-            >
-              {SCREEN_VOLS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Yield filter"
-              className={cn(FIELD_SELECT, "h-11")}
-              value={marketPrefs.screenYld ?? "any"}
-              onChange={(e) => setMarketPrefs({ screenYld: e.target.value as (typeof SCREEN_YLDS)[number]["id"] })}
-            >
-              {SCREEN_YLDS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="mb-3 hidden flex-wrap items-center gap-1.5 sm:flex">
-            {SCREEN_PES.map((s) => (
-              <Chip key={s.id} active={(marketPrefs.screenPe ?? "any") === s.id} onClick={() => setMarketPrefs({ screenPe: s.id })}>
-                {s.label}
-              </Chip>
-            ))}
-            {SCREEN_CAPS.map((s) => (
-              <Chip key={`c-${s.id}`} active={(marketPrefs.screenCap ?? "any") === s.id} onClick={() => setMarketPrefs({ screenCap: s.id })}>
-                {s.label}
-              </Chip>
-            ))}
-            {SCREEN_VOLS.map((s) => (
-              <Chip key={`v-${s.id}`} active={(marketPrefs.screenVol ?? "any") === s.id} onClick={() => setMarketPrefs({ screenVol: s.id })}>
-                {s.label}
-              </Chip>
-            ))}
-            {SCREEN_YLDS.map((s) => (
-              <Chip key={`y-${s.id}`} active={(marketPrefs.screenYld ?? "any") === s.id} onClick={() => setMarketPrefs({ screenYld: s.id })}>
-                {s.label}
-              </Chip>
-            ))}
-          </div>
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <p>
-              {quotesPending && !screenRawCount && !pseScreenOn
-                ? "Waiting on the list"
-                : `${rows.length} of ${screenRawCount}${screenFilterOn ? " matching filters" : " on this list"}`}
-            </p>
-            {screenFilterOn ? (
-              <button
-                type="button"
-                className="underline hover:text-foreground"
-                onClick={() =>
-                  setMarketPrefs({ screenPe: "any", screenCap: "any", screenVol: "any", screenYld: "any" })
-                }
-              >
-                Clear filters
-              </button>
-            ) : null}
-          </div>
-        </>
+        (() => {
+          const secondaryActive = [...STYLE_SCREENS, ...SECTOR_SCREENS].some((s) => s.id === marketPrefs.screen);
+          const showMore = moreScreens || secondaryActive;
+          return (
+            <>
+              <div className="scroll-auto mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+                {PSE_SCREENS.map((s) => (
+                  <Chip
+                    key={s.id}
+                    active={marketPrefs.screen === s.id}
+                    onClick={() => setMarketPrefs({ screen: s.id, sort: "wt", sortDir: -1 })}
+                  >
+                    {s.label}
+                  </Chip>
+                ))}
+                {SESSION_SCREENS.map((s) => (
+                  <Chip
+                    key={s.id}
+                    active={(marketPrefs.screen ?? "day_gainers") === s.id}
+                    onClick={() => setMarketPrefs({ screen: s.id })}
+                  >
+                    {s.label}
+                  </Chip>
+                ))}
+                <Chip
+                  active={showMore}
+                  onClick={() => setMoreScreens((v) => !v)}
+                  className="border-dashed"
+                >
+                  {showMore ? "Less screens" : "More screens"}
+                </Chip>
+              </div>
+              {showMore ? (
+                <div className="scroll-auto mb-2 flex flex-nowrap gap-1.5 overflow-x-auto pb-1">
+                  {[...STYLE_SCREENS, ...SECTOR_SCREENS].map((s) => (
+                    <Chip
+                      key={s.id}
+                      active={marketPrefs.screen === s.id}
+                      onClick={() => setMarketPrefs({ screen: s.id })}
+                    >
+                      {s.label}
+                    </Chip>
+                  ))}
+                </div>
+              ) : null}
+              <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <select
+                  aria-label="PE filter"
+                  className={cn(FIELD_SELECT, "h-10 py-2")}
+                  value={marketPrefs.screenPe ?? "any"}
+                  onChange={(e) => setMarketPrefs({ screenPe: e.target.value as (typeof SCREEN_PES)[number]["id"] })}
+                >
+                  {SCREEN_PES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Market cap filter"
+                  className={cn(FIELD_SELECT, "h-10 py-2")}
+                  value={marketPrefs.screenCap ?? "any"}
+                  onChange={(e) => setMarketPrefs({ screenCap: e.target.value as (typeof SCREEN_CAPS)[number]["id"] })}
+                >
+                  {SCREEN_CAPS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Volume filter"
+                  className={cn(FIELD_SELECT, "h-10 py-2")}
+                  value={marketPrefs.screenVol ?? "any"}
+                  onChange={(e) => setMarketPrefs({ screenVol: e.target.value as (typeof SCREEN_VOLS)[number]["id"] })}
+                >
+                  {SCREEN_VOLS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Yield filter"
+                  className={cn(FIELD_SELECT, "h-10 py-2")}
+                  value={marketPrefs.screenYld ?? "any"}
+                  onChange={(e) => setMarketPrefs({ screenYld: e.target.value as (typeof SCREEN_YLDS)[number]["id"] })}
+                >
+                  {SCREEN_YLDS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          );
+        })()
       ) : null}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <div className="scroll-auto flex max-w-full flex-nowrap gap-2 overflow-x-auto sm:flex-wrap">
           {(tab === "screen" ? [...BOARD_SORTS, ...SCREEN_SORTS] : BOARD_SORTS)
             .filter((s) => s.id !== "wt" || (hasPse && (tab === "all" || tab === "blue" || tab === "reit" || tab === "div" || tab === "screen")))
@@ -906,57 +908,58 @@ export function FinanceMarkets() {
             ))}
           </div>
         ) : null}
-        <div className="grow" />
-        <select
-          aria-label="Quote currency"
-          className={cn(FIELD_SELECT, "h-11 w-24")}
-          value={quoteCcy}
-          onChange={(e) => setQuoteCcy(e.target.value as (typeof QUOTE_CCY)[number])}
-        >
-          {QUOTE_CCY.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground disabled:opacity-60 sm:h-11 sm:w-auto sm:px-3"
-          onClick={() => {
-            void fetchPseIndex({ data: { fresh: true } }).then((snap) => {
-              queryClient.setQueryData(["pse-index"], snap);
-            });
-            void markets.refetch();
-            void sparkQ.refetch();
-          }}
-          disabled={markets.isFetching && !markets.data}
-          aria-label={markets.isFetching && !markets.data ? "Updating prices" : "Live, refresh prices"}
-        >
-          <RefreshCw className={cn("size-3.5", markets.isFetching && "animate-spin")} />
-          <span className="hidden sm:inline">{markets.isFetching && !markets.data ? "Updating…" : "Live"}</span>
-        </button>
-        <button
-          type="button"
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground"
-          aria-label="Add to watcher"
-          onClick={() => {
-            setAddQuery("");
-            setAddOpen(true);
-          }}
-        >
-          <Plus className="size-4" />
-        </button>
-        <button
-          type="button"
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground"
-          aria-label="Board view"
-          onClick={() => setViewOpen(true)}
-        >
-          <SlidersHorizontal className="size-4" />
-        </button>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <select
+            aria-label="Quote currency"
+            className={cn(FIELD_SELECT, "h-11 w-24")}
+            value={quoteCcy}
+            onChange={(e) => setQuoteCcy(e.target.value as (typeof QUOTE_CCY)[number])}
+          >
+            {QUOTE_CCY.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border text-xs text-muted-foreground hover:text-foreground disabled:opacity-60 sm:h-11 sm:w-auto sm:px-3"
+            onClick={() => {
+              void fetchPseIndex({ data: { fresh: true } }).then((snap) => {
+                queryClient.setQueryData(["pse-index"], snap);
+              });
+              void markets.refetch();
+              void sparkQ.refetch();
+            }}
+            disabled={markets.isFetching && !markets.data}
+            aria-label={markets.isFetching && !markets.data ? "Updating prices" : "Live, refresh prices"}
+          >
+            <RefreshCw className={cn("size-3.5", markets.isFetching && "animate-spin")} />
+            <span className="hidden sm:inline">{markets.isFetching && !markets.data ? "Updating…" : "Live"}</span>
+          </button>
+          <button
+            type="button"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground"
+            aria-label="Add to watcher"
+            onClick={() => {
+              setAddQuery("");
+              setAddOpen(true);
+            }}
+          >
+            <Plus className="size-4" />
+          </button>
+          <button
+            type="button"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground"
+            aria-label="Board view"
+            onClick={() => setViewOpen(true)}
+          >
+            <SlidersHorizontal className="size-4" />
+          </button>
+        </div>
       </div>
 
-      {bannerQ ? (
+      {tab !== "screen" && bannerQ ? (
         <button
           type="button"
           className="mb-4 flex w-full items-center gap-3 rounded-md bg-card px-4 py-3 text-left shadow-[var(--shadow-border)]"
@@ -984,14 +987,14 @@ export function FinanceMarkets() {
             />
           ) : null}
         </button>
-      ) : quotesPending ? (
+      ) : tab !== "screen" && quotesPending ? (
         <div className="mb-4 rounded-md bg-card px-4 py-3 shadow-[var(--shadow-border)]">
           <Skeleton className="h-3 w-10" />
           <Skeleton className="mt-2 h-7 w-28" />
         </div>
       ) : null}
 
-      {marketPrefs.showTape ? (
+      {tab !== "screen" && marketPrefs.showTape ? (
         <div className="mb-4 flex gap-3 overflow-x-auto pb-1" aria-busy={quotesPending || undefined}>
           {tape.length ? (
             tape.map((q) => {
@@ -1164,8 +1167,31 @@ export function FinanceMarkets() {
       ) : null}
 
       <Card className="mb-4">
-        <CardHeader className="flex-row items-center justify-between space-y-0">
-          <CardTitle>{query.trim() ? "Search" : (BOARD_TABS.find((t) => t.id === tab)?.label ?? "Board")}</CardTitle>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <CardTitle>{query.trim() ? "Search" : (BOARD_TABS.find((t) => t.id === tab)?.label ?? "Board")}</CardTitle>
+            {tab === "screen" ? (
+              <span className="text-xs text-muted-foreground">
+                {quotesPending && !screenRawCount && !pseScreenOn && !phSessionScreen
+                  ? "Waiting on the list"
+                  : `${rows.length} of ${screenRawCount}${screenFilterOn ? " matching filters" : " on this list"}${phOnly && !pseScreenOn && !phSessionScreen ? " · US screen (Yahoo)" : ""}`}
+                {screenFilterOn ? (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      className="underline hover:text-foreground"
+                      onClick={() =>
+                        setMarketPrefs({ screenPe: "any", screenCap: "any", screenVol: "any", screenYld: "any" })
+                      }
+                    >
+                      Clear filters
+                    </button>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
+          </div>
           {markets.data?.asOf || markets.dataUpdatedAt ? (
             <p className="text-xs tabular-nums text-muted-foreground">
               {markets.dataUpdatedAt
@@ -1273,11 +1299,11 @@ export function FinanceMarkets() {
           <p className="mt-3 px-5 text-xs text-muted-foreground">
             {tab === "screen"
               ? pseScreenOn
-                ? "Official PSEi 30 on the public-tape seed. PE / P/B / yield are not Yahoo US. Delayed, not a full-market screen, not for trading."
-                : "Yahoo list of up to 100 names, then PE, cap, volume, and yield on this desk. Delayed, not a full-market screen, not for trading."
+                ? "Official PSEi 30 seed · delayed quotes."
+                : "Up to 100 names · delayed quotes."
               : tab === "cmdty"
-                ? "Last from Yahoo Finance. Delayed, not for trading. Commodities stay in dollars unless you turn on peso convert."
-                : `Spark range is on the board — ${SPARK_RANGES.find((r) => r.id === range)?.label ?? "3M"} default. Coins use Binance/CoinGecko, FX uses Open ER-API & Frankfurter, PSE names use this desk's tape. PSEi last from Yahoo. Not for trading.`}
+                ? "Delayed quotes from Yahoo Finance (USD unless peso convert is on)."
+                : `${SPARK_RANGES.find((r) => r.id === range)?.label ?? "3M"} spark range · Crypto (Binance/CoinGecko), FX (Open ER-API/Frankfurter), PSE tape.`}
           </p>
           {markets.data?.gaps?.length ? (
             <p className="mt-2 px-5 text-xs text-muted-foreground">
@@ -1302,10 +1328,11 @@ export function FinanceMarkets() {
       ) : null}
 
       <Dialog open={Boolean(open)} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent className="overflow-hidden p-0">
+          <DialogHeader className="mb-0 shrink-0 border-b border-border/45 bg-card px-6 pb-3 pt-5">
             <DialogTitle>{open ? pairLabel(open.item, open.q, marketPrefs.cryptoUsdt) : "Quote"}</DialogTitle>
           </DialogHeader>
+          <div className="scroll-auto min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
           {open ? (
             <QuoteSheet
               key={open.key}
@@ -1344,6 +1371,7 @@ export function FinanceMarkets() {
               }}
             />
           ) : null}
+          </div>
         </DialogContent>
       </Dialog>
 

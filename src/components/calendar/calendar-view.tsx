@@ -552,7 +552,7 @@ export function CalendarView() {
                   <div
                     aria-hidden="true"
                     style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
-                    className={`min-h-48 rounded-lg border bg-card ${isToday ? "border-[var(--today-accent)]" : "border-border"}`}
+                    className={`min-h-48 rounded-lg border bg-card ${isToday ? "border-foreground/55 ring-1 ring-foreground/25" : "border-border/55"}`}
                   />
                   <button
                     type="button"
@@ -591,7 +591,7 @@ export function CalendarView() {
               return (
                 <div
                   key={key}
-                  className={`rounded-lg border bg-card p-3 ${sameDay(date, new Date()) ? "border-[var(--today-accent)]" : "border-border"}`}
+                  className={`rounded-lg border bg-card p-3 ${sameDay(date, new Date()) ? "border-foreground/55 ring-1 ring-foreground/25" : "border-border/55"}`}
                 >
                   <button type="button" className={`min-h-11 w-full rounded-sm text-left text-xs text-muted-foreground ${FOCUS}`} onClick={() => tapDay(key)}>
                     {weekdays[i]} {manilaParts(date).day}

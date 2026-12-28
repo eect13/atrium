@@ -232,7 +232,7 @@ export function FeedView({
   const latest = (
     <>
       {/* Latest topbar: interest chips · hooks (Sources / Digest / Curate). */}
-      <header className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-3 border-b border-border pb-3 lg:flex-nowrap">
+      <header className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border pb-2.5 lg:flex-nowrap">
         <div className="order-last w-full min-w-0 lg:order-none lg:w-auto lg:flex-1">{chips}</div>
         <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
           <div className="hidden items-center gap-2 md:flex">
@@ -272,8 +272,8 @@ export function FeedView({
         </p>
       ) : null}
 
-      <div className="grid gap-4 lg:items-start">
-        <div className="min-w-0 space-y-4">
+      <div className="grid gap-3 lg:items-start">
+        <div className="min-w-0 space-y-3">
           {!onCount && !items.length ? (
             <section className="rounded-xl bg-card p-5 shadow-[var(--shadow-border)]">
               <p className={EYEBROW}>Daily digest</p>
@@ -307,28 +307,28 @@ export function FeedView({
           )}
 
           <section aria-labelledby="feed-stories">
-            <div className="mb-2 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
               <h3 id="feed-stories" className={EYEBROW}>
                 Stories
               </h3>
+              {onCount || items.length ? (
+                <form className="relative min-w-[180px] flex-1 sm:max-w-xs" onSubmit={(e) => e.preventDefault()}>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={newsQuery}
+                    onChange={(e) => setNewsQuery(e.target.value)}
+                    placeholder="Search sources & topics"
+                    className="h-9 pl-9"
+                    aria-label="Search sources and topics"
+                    autoComplete="off"
+                  />
+                </form>
+              ) : null}
               <div className="grow" />
-              <Button variant="ghost" size="sm" className="min-h-11" onClick={onRefresh} disabled={loading || !onCount}>
+              <Button variant="ghost" size="sm" className="min-h-9" onClick={onRefresh} disabled={loading || !onCount}>
                 {loading && onCount ? "Refreshing…" : "Refresh"}
               </Button>
             </div>
-            {onCount || items.length ? (
-              <form className="relative mb-3" onSubmit={(e) => e.preventDefault()}>
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={newsQuery}
-                  onChange={(e) => setNewsQuery(e.target.value)}
-                  placeholder="Search sources & topics"
-                  className="h-11 pl-9"
-                  aria-label="Search sources and topics"
-                  autoComplete="off"
-                />
-              </form>
-            ) : null}
             {(() => {
               const qn = newsQuery.trim().toLowerCase();
               if (!qn) return null;

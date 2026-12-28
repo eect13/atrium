@@ -252,10 +252,12 @@ export function FeedTopics({ items, sourcesOn, onAddSources }: { items: NewsItem
               </li>
             ))}
           </ul>
-          <button type="button" className={cn("mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground", FOCUS)} onClick={() => setFollow(true)}>
-            <Plus className="size-4" aria-hidden />
-            Follow a topic
-          </button>
+          {prefs.interests.length > 0 ? (
+            <button type="button" className={cn("mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground", FOCUS)} onClick={() => setFollow(true)}>
+              <Plus className="size-4" aria-hidden />
+              Follow a topic
+            </button>
+          ) : null}
         </nav>
         <div className="min-w-0">{page}</div>
       </div>
@@ -287,7 +289,7 @@ export function FeedSaved() {
           ))}
         </div>
       ) : null}
-      <Hub prefs={prefs} items={shown} update={updateFeed} onAdd={() => setAdd(true)} layout="rail" title={active ? `Saved · ${active}` : "Saved"} />
+      <Hub prefs={prefs} items={shown} update={updateFeed} onAdd={() => setAdd(true)} layout="rail" title={active ? active : "Saved"} hideTitle={!active} />
       <HubAddDialog open={add} setOpen={setAdd} update={updateFeed} />
     </div>
   );

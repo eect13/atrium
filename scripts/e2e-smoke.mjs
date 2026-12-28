@@ -292,11 +292,11 @@ async function main() {
 
     // Check 1: Version stamp + zero external Google Fonts
     const verInfo = await cdp.eval(`(() => ({
-      hasVer: document.body.innerText.includes("V1.4.1") || document.body.innerText.includes("1.4.1"),
+      hasVer: document.body.innerText.includes("V1.4.2") || document.body.innerText.includes("1.4.2"),
       isDark: !document.documentElement.classList.contains("light"),
       cardCount: document.querySelectorAll("[data-dash]").length,
     }))()`);
-    record("Version 1.4.1 rendered on Dashboard", Boolean(verInfo?.hasVer && verInfo?.cardCount >= 6), `cards=${verInfo?.cardCount}`);
+    record("Version 1.4.2 rendered on Dashboard", Boolean(verInfo?.hasVer && verInfo?.cardCount >= 6), `cards=${verInfo?.cardCount}`);
 
     const fontRequests = requestedUrls.filter((u) => u.includes("fonts.googleapis.com") || u.includes("fonts.gstatic.com"));
     record("Zero external Google Fonts requests", fontRequests.length === 0, fontRequests.length ? fontRequests.join(", ") : "0 requests");

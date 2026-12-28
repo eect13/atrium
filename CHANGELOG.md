@@ -2,6 +2,20 @@
 
 All notable changes to Atrium. Versions match `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src/lib/core/version.ts`.
 
+## 1.4.2 — 2026-12-29
+
+Anti-AI-Slop design polish, Clock & widget typography unification, zero-clipping Compact layouts, Feed above-the-fold density, and Finance Screener / Quote Sheet refinements.
+
+### Typography, Weather & Compact Parity
+- **Clock & widget typography unification**: standardized numeric displays (`font-sans font-medium tabular-nums`) across the Clock widget, Clock view, Weather hero, and Calendar day numerals (`font-normal`), with matching mono uppercase eyebrows (including `MANILA`).
+- **Weather polish**: removed corner ambient glow wash for a flatter, calmer card surface and aligned the `°C` / `°F` unit near cap-height clear of rain copy.
+- **Compact mode zero-clipping**: raised compact grid row height to `196px`, gated 1-row Compact Weather strips cleanly (re-enabling automatically when resized to 2 rows), bounded 1-row Compact Feed rows without breaking the `Compact headlines` toggle, and tightened Calendar day-hero spacing (`15.35px` clearance above `+ Add event...`).
+
+### Feed, Finance & Cross-App Polish
+- **Feed polish**: converted headline action buttons to in-flow flex siblings (zero overlap), added a live time-of-day 3-column `DigestHero`, compacted `SummaryBlock` and the `Stories` search toolbar to pull stories above the fold, removed duplicate `"Saved"` heading, and deduplicated the Topics sidebar `+ Follow a topic` button.
+- **Finance Screener & Quote Sheet**: unified 4-dropdown fundamental filter bar with vertically centered `FIELD_SELECT` text, tucked secondary screens behind `More screens`, added PH-only local PSE session screening (`Gainers` / `Losers` / `Active`), expanded ticker monograms to 4 letters (`SMPH`, `AAPL`), pulled the first Screener row above `y < 600px`, fixed the non-bleeding Quote Sheet header, trimmed repetitive copy, and balanced the 2-ticker Dashboard Finance card with **Session Movers** (`Gainers` / `Losers`) and **Market Pulse**.
+- **System, Notes, Calendar, Options & Quotes**: hid dead CPU/GPU placeholders in System Web preview for a clean 2-col live telemetry grid, softened the resting `NoteFormat` bar on Board notes, calmed Calendar Month/Week borders with a monochrome today ring, rebalanced Options `General & profile` to single-column `max-w-3xl`, and added the `·` separator on inline Quotes attribution.
+
 ## 1.4.1 — 2026-12-26
 
 Security, offline typography, storage safety, widget modularization, compact/Gestalt parity, multi-source Feed performance, and real-browser E2E smoke testing.

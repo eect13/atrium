@@ -287,8 +287,12 @@ export function NoteFormat({
   return (
     <div
       className={cn(
-        "relative z-[4] flex flex-nowrap items-center gap-0.5 overflow-x-auto border-t border-current/15 px-1.5 py-0.5",
-        !docked && "note-format-autohide shrink-0",
+        "relative z-[4] flex flex-nowrap items-center gap-0.5 overflow-x-auto border-t border-current/15 px-1.5 py-0.5 transition-opacity duration-150",
+        docked
+          ? drawing
+            ? "opacity-100"
+            : "opacity-30 group-hover/note:opacity-100 group-focus-within/note:opacity-100 [@media(hover:none)]:opacity-100"
+          : "note-format-autohide shrink-0",
       )}
       style={{ color: ink }}
       onPointerDown={(e) => e.stopPropagation()}

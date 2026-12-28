@@ -740,10 +740,9 @@ export function OptionsView() {
           })}
         </aside>
 
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <div className={cn("grid min-w-0 grid-cols-1 items-start gap-4", activeCategory !== "general" && "xl:grid-cols-2")}>
       {activeCategory === "general" ? (
-        <>
-          <div className="space-y-4">
+        <div className="max-w-3xl space-y-4">
       <Card id="opt-appearance" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Appearance</CardTitle>
@@ -786,16 +785,13 @@ export function OptionsView() {
           </CardContent>
         </Card>
       ) : null}
-          </div>
-          <div className="space-y-4">
       <Card id="opt-profile" className="scroll-mt-4">
         <CardHeader>
           <CardTitle>Profile</CardTitle>
         </CardHeader>
         <ProfileFields profile={profile} setProfile={setProfile} />
       </Card>
-          </div>
-        </>
+        </div>
       ) : null}
 
       {activeCategory === "workspace" ? (

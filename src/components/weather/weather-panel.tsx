@@ -108,24 +108,9 @@ export function skyAmbientWash(kind: WmoKind, night = false): string {
   }
 }
 
-/** Subtle atmospheric sky wash placed on the outer Weather card glass (never inside scroll container). */
+/** Atmospheric glow wash intentionally disabled for a flatter, calmer surface across Light and Dark modes. */
 export function WeatherCardWash() {
-  const weather = useWeather();
-  const profile = useAtrium((s) => s.profile);
-  const accent = useAtrium((s) => s.dashPrefs.widgets.weather?.accentDots !== false);
-  const code = weather.data?.current?.weather_code;
-  if (!accent || code == null) return null;
-  const sky = wmo(code);
-  const weatherTz = weather.data?.timezone || (typeof profile.lon === "number" ? approxTzForLon(profile.lon) : deskZone().tz);
-  const { hour } = nowInZone(weatherTz);
-  const isNight = hour < 6 || hour >= 18;
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-0 rounded-[inherit] transition-opacity duration-500"
-      style={{ background: skyAmbientWash(sky.kind, isNight) }}
-    />
-  );
+  return null;
 }
 
 /** Smooth Apple Weather / Mercury warm-to-cool thermal range bar. */
@@ -286,19 +271,22 @@ function HoursStrip({
   hours,
   unit = "c",
   accent = true,
+  compact = false,
 }: {
   hours: { t: string; temp: number; rain?: number; mm?: number }[];
   unit?: "c" | "f";
   accent?: boolean;
+  compact?: boolean;
 }) {
   if (!hours.length) return null;
   return (
-    <div className="grid grid-flow-col auto-cols-fr gap-1 overflow-x-auto border-y border-border/45 py-2">
+    <div className={cn("grid grid-flow-col auto-cols-fr gap-1 overflow-x-auto border-y border-border/45", compact ? "py-1" : "py-2")}>
       {hours.map((h, idx) => (
         <div
           key={h.t}
           className={cn(
-            "min-w-10 rounded-lg px-1 py-1.5 text-center transition-colors",
+            "min-w-10 rounded-lg px-1 text-center transition-colors",
+            compact ? "py-1" : "py-1.5",
             idx === 0 ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
           )}
         >
@@ -564,7 +552,7 @@ export function WeatherGlance({
   const cachedOffline = weather.isError && hasCachedData;
 
   return (
-    <div className={cn("@container flex flex-col", compact ? "gap-2" : "gap-3.5")}>
+    <div className={cn("@container flex flex-col", compact ? "gap-1.5" : "gap-3.5")}>
       <div
         className={
           centered
@@ -589,13 +577,13 @@ export function WeatherGlance({
             title={`Click to switch to °${unit === "c" ? "F" : "C"}`}
             aria-label={`${convertTemp(current.temperature_2m, unit)} degrees ${unit === "c" ? "Celsius" : "Fahrenheit"}. Click to toggle unit`}
             className={cn(
-              "inline-flex items-baseline gap-0.5 rounded-md pr-1 font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              compact ? "text-[34px] @[240px]:text-[40px]" : "text-[44px] @[240px]:text-[52px]",
+              "inline-flex shrink-0 items-start rounded-md font-sans font-medium leading-none tracking-tighter tabular-nums transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              compact ? "text-[30px] @[240px]:text-[36px]" : "text-[44px] @[240px]:text-[52px]",
             )}
             onClick={onToggleUnit}
           >
             <span>{convertTemp(current.temperature_2m, unit)}°</span>
-            <span className="font-mono text-xs font-normal uppercase leading-none text-muted-foreground">{unit.toUpperCase()}</span>
+            <span className={cn("ml-0.5 font-mono font-medium uppercase leading-none text-muted-foreground", compact ? "mt-1 text-[10px]" : "mt-1.5 text-xs")}>{unit.toUpperCase()}</span>
           </button>
           <div className="min-w-0">
             <p
@@ -664,7 +652,7 @@ export function WeatherGlance({
       ) : null}
       {showHourly ? (
         <div className="hidden @[220px]:block">
-          <HoursStrip hours={hours} unit={unit} accent={accent} />
+          <HoursStrip hours={hours} unit={unit} accent={accent} compact={compact} />
         </div>
       ) : null}
       {showDays ? (
@@ -849,11 +837,8 @@ export function WeatherBoard() {
           </button>
         </div>
       ) : null}
-      {/* Priority 1: Atmospheric Hero Glass Card */}
+      {/* Priority 1: Hero Card */}
       <section className="widget-glass relative overflow-hidden rounded-2xl p-6">
-        {accent ? (
-          <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: skyAmbientWash(sky.kind, isNight) }} />
-        ) : null}
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
             <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-muted-foreground">

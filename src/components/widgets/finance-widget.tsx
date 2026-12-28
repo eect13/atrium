@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, EyeOff, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { isoMonth, maskedMoney, moneyShort, moneyQuote, pct, relativeDesk } from "@/lib/core/format";
 import { onExternalAnchorClick } from "@/lib/core/http";
@@ -363,6 +363,42 @@ export function FinancePeek() {
   const dualOverview = booksOn && marketsOn && mode === "overview";
   const finCentered = finOpts.align === "center";
   const emptyMarketsOnly = !booksOn && marketsOn && !peekWatch.length && mode !== "both";
+  const watchedKeys = new Set(
+    peekWatch.flatMap((w) => [w.symbol.toUpperCase(), w.id.toUpperCase(), w.label.toUpperCase()]),
+  );
+  const pulseItems =
+    !booksOn && marketsOn && mode === "overview" && peekWatch.length > 0 && !compact
+      ? (
+          [
+            { id: "^PSEI.PS", label: "PSEi" },
+            { id: "USDPHP", label: "USD/PHP" },
+            { id: "bitcoin", label: "BTC" },
+            { id: "ethereum", label: "ETH" },
+            { id: "^GSPC", label: "S&P 500" },
+          ] as const
+        )
+          .filter((p) => {
+            const q = quotes[p.id];
+            return Boolean(
+              q &&
+                Number.isFinite(q.price) &&
+                !watchedKeys.has(p.id.toUpperCase()) &&
+                !watchedKeys.has(p.label.toUpperCase()) &&
+                !watchedKeys.has((q.label || "").toUpperCase()),
+            );
+          })
+          .slice(0, 4)
+      : [];
+  const topGainers = (markets.data?.movers?.gainers ?? []).slice(0, 3);
+  const topLosers = (markets.data?.movers?.losers ?? []).slice(0, 3);
+  const showSessionMovers =
+    !booksOn &&
+    marketsOn &&
+    mode === "overview" &&
+    peekWatch.length > 0 &&
+    peekWatch.length <= 4 &&
+    !compact &&
+    (topGainers.length > 0 || topLosers.length > 0);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
@@ -405,7 +441,7 @@ export function FinancePeek() {
           </div>
         </div>
       ) : (
-        <div className={cn(dualOverview && "@[460px]:grid @[460px]:grid-cols-2 @[460px]:items-start @[460px]:gap-5")}>
+        <div className={cn("flex h-full min-h-0 flex-1 flex-col", dualOverview && "@[460px]:grid @[460px]:grid-cols-2 @[460px]:items-start @[460px]:gap-5")}>
           {booksOn ? (
             <div className={cn(finCentered && "text-center")}>
               <div className={cn("flex items-center gap-2", finCentered ? "justify-center" : "justify-between")}>
@@ -450,8 +486,112 @@ export function FinancePeek() {
             </div>
           ) : null}
           {marketsOn ? (
-            <div className={cn(booksOn && "mt-3 border-t border-border/45 pt-1 @[460px]:mt-0 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-5 @[460px]:pt-0")}>
+            <div className={cn("flex min-h-0 flex-1 flex-col", booksOn && "mt-3 border-t border-border/45 pt-1 @[460px]:mt-0 @[460px]:border-l @[460px]:border-t-0 @[460px]:pl-5 @[460px]:pt-0")}>
               {watchListBlock}
+              {showSessionMovers ? (
+                <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border/45 pt-2.5 @[420px]:grid-cols-2">
+                  {(
+                    [
+                      { title: "Gainers", rows: topGainers },
+                      { title: "Losers", rows: topLosers },
+                    ] as const
+                  )
+                    .filter((g) => g.rows.length > 0)
+                    .map((g) => (
+                      <div key={g.title} className="min-w-0">
+                        <p className={cn("mb-1.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", finCentered && "text-center")}>
+                          {g.title}
+                        </p>
+                        <div className="divide-y divide-border/35">
+                          {g.rows.map((q) => {
+                            const shown = displayLast(q, { cryptoUsdt: marketPrefs.cryptoUsdt });
+                            const up = (q.change ?? 0) >= 0;
+                            return (
+                              <button
+                                key={q.id}
+                                type="button"
+                                data-no-drag
+                                onClick={() => {
+                                  setMarketPrefs({ home: "markets", tab: "all" });
+                                  setBoardFocus(q.id);
+                                  void openInAtrium("finance", setView);
+                                }}
+                                className="flex min-h-8 w-full items-center justify-between gap-2 py-1 text-left transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <span className="truncate font-mono text-xs font-medium text-foreground">{q.label}</span>
+                                <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
+                                  <span className="text-muted-foreground">{shown ? moneyShort(shown.price, shown.ccy) : "—"}</span>
+                                  {q.change != null ? (
+                                    <span className={cn("rounded px-1 py-px", up ? "bg-ok/15 text-ok" : "bg-destructive/15 text-destructive")}>
+                                      {pct(q.change)}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              ) : null}
+              {!booksOn && mode === "overview" && peekWatch.length > 0 && !compact ? (
+                <div className="mt-auto border-t border-border/45 pt-2.5">
+                  {pulseItems.length ? (
+                    <>
+                      <p className={cn("mb-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground", finCentered && "text-center")}>
+                        Market pulse
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5 @[420px]:grid-cols-4">
+                        {pulseItems.map((p) => {
+                          const q = quotes[p.id];
+                          if (!q) return null;
+                          const shown = displayLast(q, { cryptoUsdt: marketPrefs.cryptoUsdt });
+                          const up = (q.change ?? 0) >= 0;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              data-no-drag
+                              onClick={() => {
+                                setMarketPrefs({ home: "markets", tab: "all" });
+                                setBoardFocus(q.id);
+                                void openInAtrium("finance", setView);
+                              }}
+                              className="flex flex-col items-start rounded-lg border border-border/35 bg-foreground/[0.03] px-2.5 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">{p.label}</span>
+                              <span className="mt-0.5 font-sans text-xs font-medium tabular-nums text-foreground">
+                                {shown ? moneyShort(shown.price, shown.ccy) : "—"}
+                              </span>
+                              {q.change != null ? (
+                                <span className={cn("mt-0.5 font-mono text-[10px] tabular-nums", up ? "text-ok" : "text-destructive")}>
+                                  {pct(q.change)}
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-no-drag
+                    className={cn(
+                      "mt-2 inline-flex min-h-7 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground hover:text-foreground",
+                      finCentered && "self-center",
+                    )}
+                    onClick={() => {
+                      setMarketPrefs({ home: "markets", tab: "all" });
+                      void openInAtrium("finance", setView);
+                    }}
+                  >
+                    Open Markets
+                    <ArrowUpRight className="size-3" aria-hidden />
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

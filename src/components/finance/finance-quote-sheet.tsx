@@ -89,7 +89,7 @@ export function RelatedNews({ item }: { item: WatchItem }) {
         {issuer.aliases.length ? ` · ${issuer.aliases.join(" · ")}` : ""}
       </p>
       <p className="text-xs text-muted-foreground">
-        Daily first. Facts from the last two weeks, talk from the last 30 days. Older copy is earlier, not latest.
+        Facts (14d) and talk (30d), newest first.
         {quiet ? " Nothing new in that window, so this is the 10 latest relevant stories." : ""}
       </p>
       {news.isPending && !facts.length && !rumors.length && !earlier.length ? (
@@ -489,8 +489,8 @@ export function QuoteSheet({
           <p className="mt-3 text-xs text-muted-foreground">
             <MetricTip term="IndexLink" label="Index link" className="mr-1.5 text-foreground/80" />
             {nameLink
-              ? `Spark r ${nameLink.r.toFixed(2)} · β ${nameLink.beta.toFixed(2)} vs ${indexLabel ?? "the home index"} (${sparkLabel}, ${nameLink.n} pts). Delayed path, not a hedge.`
-              : `Waits on a real spark vs ${indexLabel ?? "the home index"} — session wobble is not a beta.`}
+              ? `Spark r ${nameLink.r.toFixed(2)} · β ${nameLink.beta.toFixed(2)} vs ${indexLabel ?? "the home index"} (${sparkLabel}, ${nameLink.n} pts).`
+              : `Awaiting spark history vs ${indexLabel ?? "the home index"}.`}
           </p>
         ) : null}
         {(
@@ -549,7 +549,7 @@ export function QuoteSheet({
             return (
               <p className="mt-1 text-xs text-muted-foreground">
                 {box.label} {moneyQuote(box.low, shown?.ccy ?? sheetRow.q?.ccy ?? "PHP")} – {moneyQuote(box.high, shown?.ccy ?? sheetRow.q?.ccy ?? "PHP")}
-                {box.kind === "spark" ? " · spark range, not 52w" : ""}
+                {box.kind === "spark" ? " · spark range" : ""}
               </p>
             );
           })()}

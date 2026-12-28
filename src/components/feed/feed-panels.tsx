@@ -84,34 +84,37 @@ export function DigestHero({
   const steer = prefs.interests.length
     ? "Lines drawn from interests you defined."
     : "Top lines from the sources you turned on. Add an interest to steer the digest.";
+  const nowPart = partOfDay(`${String(new Date().getHours()).padStart(2, "0")}:00`);
   return (
-    <section aria-labelledby="feed-digest" className={`${CARD} p-5`}>
-      <div className="flex items-start justify-between gap-3">
-        <p className={EYEBROW}>Daily digest</p>
+    <section aria-labelledby="feed-digest" className={`${CARD} px-4 py-3.5`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <p className={EYEBROW}>Daily digest</p>
+          <h3 id="feed-digest" className="font-display text-lg font-medium tracking-tight md:text-xl">
+            {prefs.digestOn ? `Your ${nowPart} brief` : "Digest is off"}
+          </h3>
+        </div>
         <button
           type="button"
           onClick={onSettings}
-          className="hit-area min-h-9 shrink-0 rounded-full bg-muted px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="hit-area min-h-8 shrink-0 rounded-full bg-muted px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`Digest settings, ${digestLabel(prefs)}`}
         >
           {digestLabel(prefs)}
         </button>
       </div>
-      <h3 id="feed-digest" className="font-display mt-1 text-2xl font-medium tracking-tight md:text-3xl">
-        {prefs.digestOn ? `Your ${partOfDay(prefs.digestTime)} brief` : "Digest is off"}
-      </h3>
       {prefs.digestOn ? (
         <>
-          <p className="mt-2 max-w-prose text-sm text-muted-foreground">{steer}</p>
+          <p className="mt-0.5 max-w-prose text-xs text-muted-foreground">{steer}</p>
           {lines.length ? (
-            <ol className="mt-4 divide-y divide-border">
+            <ol className="mt-2.5 grid gap-3 divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">
               {lines.map((l, i) => (
-                <li key={storyKey(l.story, i)} className="py-3 first:pt-0 last:pb-0">
+                <li key={storyKey(l.story, i)} className="pt-2 first:pt-0 md:pt-0 md:pl-3 md:first:pl-0">
                   <a href={l.story.link} target="_blank" rel="noopener noreferrer" onClick={onExternalAnchorClick} className="block">
-                    <span className="text-sm font-medium leading-snug">
+                    <span className="line-clamp-2 text-sm font-medium leading-snug">
                       {i + 1}. {l.story.title}
                     </span>
-                    <span className="mt-1 block text-xs text-muted-foreground">
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">
                       {l.label} · {l.story.src}
                       {storyAge(l.story.date) ? ` · ${storyAge(l.story.date)}` : ""}
                     </span>
@@ -120,11 +123,11 @@ export function DigestHero({
               ))}
             </ol>
           ) : (
-            <p className="mt-4 text-sm text-muted-foreground">{loading ? "Gathering lines…" : "Empty until sources are on."}</p>
+            <p className="mt-3 text-sm text-muted-foreground">{loading ? "Gathering lines…" : "Empty until sources are on."}</p>
           )}
         </>
       ) : (
-        <Button className="mt-3" variant="outline" onClick={onSettings}>
+        <Button className="mt-2.5" variant="outline" onClick={onSettings}>
           Digest settings
         </Button>
       )}
@@ -146,13 +149,18 @@ export function SummaryBlock({
   stock?: string;
 }) {
   return (
-    <section aria-labelledby="feed-summary" className="rounded-xl bg-muted p-4">
-      <p id="feed-summary" className={EYEBROW}>
-        Summary{interest !== "All" ? ` · ${interest}` : ""}
-        {stock ? ` · only stories about ${stock}` : ""}
-      </p>
-      <p className="mt-1.5 text-sm leading-relaxed">{summary.line}</p>
-      <p className="mt-1.5 text-xs text-muted-foreground">
+    <section
+      aria-labelledby="feed-summary"
+      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-xl bg-muted px-4 py-2.5"
+    >
+      <div className="min-w-0 flex-1 text-sm leading-snug">
+        <span id="feed-summary" className={`${EYEBROW} mr-2`}>
+          Summary{interest !== "All" ? ` · ${interest}` : ""}
+          {stock ? ` · only stories about ${stock}` : ""}
+        </span>
+        <span>{summary.line}</span>
+      </div>
+      <p className="shrink-0 text-xs text-muted-foreground">
         Updated from {sourcesOn} {sourcesOn === 1 ? "source" : "sources"} you enabled
         {summary.newest && storyAge(summary.newest) ? ` · newest ${storyAge(summary.newest)}` : ""}
       </p>
@@ -255,13 +263,13 @@ function HubCard({
 }
 
 /** B · resource hub. `rail` = desktop 320px column; `strip` = phone horizontal scroller. */
-export function Hub({ prefs, items, update, onAdd, layout, title = "Saved" }: { prefs: FeedPrefs; items?: HubItem[]; update: Update; onAdd: () => void; layout: "rail" | "strip"; title?: string }) {
+export function Hub({ prefs, items, update, onAdd, layout, title = "Saved", hideTitle = false }: { prefs: FeedPrefs; items?: HubItem[]; update: Update; onAdd: () => void; layout: "rail" | "strip"; title?: string; hideTitle?: boolean }) {
   /** Feed › Saved passes the topic-filtered list; Export follows what is shown. */
   const hub = items ?? prefs.hub;
 
   const head = (
     <div className="mb-2 flex flex-wrap items-center gap-2">
-      <h3 className={EYEBROW}>{title}</h3>
+      {!hideTitle ? <h3 className={EYEBROW}>{title}</h3> : null}
       <div className="grow" />
       {hub.length ? (
         <OverflowMenu
@@ -465,7 +473,7 @@ export function DigestFields({ prefs, update }: { prefs: FeedPrefs; update: Upda
     <div className="space-y-1">
       <OptionsSwitchRow
         title="Daily digest hero"
-        hint='Top block on Feed with lines from your interests, then the top of the feed. Off shows "Digest is off".'
+        hint="Show a short daily brief above your stories."
       >
         <Switch
           checked={prefs.digestOn}

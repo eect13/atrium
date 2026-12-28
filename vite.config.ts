@@ -43,10 +43,10 @@ async function handleLocalProxy(req: IncomingMessage, res: ServerResponse, next:
       upstream = await fetch(current, {
         headers: {
           "user-agent": isAtriumDeskRssHost
-            ? "AtriumDesk/1.4.1 (https://github.com/eect13/atrium/issues) Node.js/22 undici"
+            ? "AtriumDesk/1.4.2 (https://github.com/eect13/atrium/issues) Node.js/22 undici"
             : isPoliteApiHost
-              ? "Atrium/1.4.1 (+https://github.com/eect13/atrium)"
-              : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4.1",
+              ? "Atrium/1.4.2 (+https://github.com/eect13/atrium)"
+              : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Atrium/1.4.2",
           accept: "application/rss+xml, application/xml, application/json, text/xml, text/plain, */*",
         },
         signal: AbortSignal.timeout(12_000),

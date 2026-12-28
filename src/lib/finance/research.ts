@@ -173,7 +173,7 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
       else if (pos <= 0.1) technical.push("Last is near the 52-week low. A failed breakdown is a bounce.");
       else technical.push(`${Math.round(pos * 100)}% of the 52-week range.`);
     } else {
-      technical.push(`${Math.round(Math.min(1, Math.max(0, pos)) * 100)}% of the ${box.label} spark range — not a 52-week box.`);
+      technical.push(`${Math.round(Math.min(1, Math.max(0, pos)) * 100)}% of the ${box.label} spark range.`);
     }
   }
   technical.push("Desk note only. No broker, no target, no stop.");
@@ -215,7 +215,7 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
   if (q?.kind === "stock") {
     next.push(
       inSleeve(BLUECHIPS, code, ticker)
-        ? "PSEi name. Liquidity is usually the story, not a thin float."
+        ? "PSEi constituent — typically liquid on the main board."
         : "Off the PSEi. Treat size and float as unknown until you check the tape.",
     );
   } else if (q?.kind === "crypto") {
@@ -231,7 +231,7 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
     next.push(
       code === PSEI_SYMBOL
         ? "Yahoo still publishes the PSEi index. The 30 names last on this desk — Yahoo dropped .PS listings."
-        : "Yahoo last, delayed. Index levels are native units, not a peso conversion.",
+        : "Yahoo last, delayed (native index units).",
     );
   } else if (q?.kind === "cmdty") {
     next.push("Yahoo futures last, delayed. Treat the session box as the only tape this desk has.");
@@ -243,8 +243,8 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
   const freshness = rawFiling ? filingFreshness(rawFiling, asOf) : undefined;
   const filing = bank ? liveBankFiling(code, asOf) ?? liveBankFiling(ticker, asOf) : undefined;
   const cfaMethod = bank
-    ? "Residual income / P/B and tape. Last-reported bank ratios, not a live print. Not a DCF, not a target."
-    : "Relative value and tape. Not a DCF, not a target.";
+    ? "Residual income / P/B and tape. Last-reported bank ratios. Not a DCF."
+    : "Relative value and tape. Not a DCF.";
   const issuerLine = issuerDisplay({
     label: ticker,
     symbol: code,
@@ -320,7 +320,7 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
     else tape.push(`Volume ${r.toFixed(1)}× typical on the public tape.`);
   }
   if (q?.weekChange != null && Number.isFinite(q.weekChange)) {
-    tape.push(`52-week change ${q.weekChange.toFixed(1)}% on the public tape — a return, not a high/low box.`);
+    tape.push(`52-week change ${q.weekChange.toFixed(1)}% on the public tape.`);
   }
   if (last != null && q?.sma50 && q.sma50 > 0) {
     // StockAnalysis SMA50 for PSE names is in PHP; compare in PHP so USD display doesn't distort %.
@@ -354,13 +354,13 @@ export function buildResearch(row: BoardRow, asOf = new Date(), opts?: { sparkLa
     /* index take already on the sheet */
   } else if (q?.kind === "stock" && q.pe == null && !(q.pb && q.pb > 0)) {
     if (!gap.some((l) => /tape and levels only/i.test(l))) {
-      gap.push("Yahoo dropped .PS fundamentals. Public multiples are still empty on this tape. Last-reported bank ratios are filings, not a live print. Not a DCF, not a target.");
+      gap.push("Yahoo dropped .PS fundamentals. Public multiples are still empty on this tape. Last-reported bank ratios are filings. Not a DCF.");
     }
   } else if (q?.kind === "stock") {
     gap.push(
       q.pe || (q.pb && q.pb > 0)
-        ? "Multiples from the public tape (not Yahoo .PS). Bank ratios are last reported. Not a DCF, not a target."
-        : "Relative value and tape only. Not a DCF, not a target.",
+        ? "Multiples from the public tape (not Yahoo .PS). Bank ratios are last reported. Not a DCF."
+        : "Relative value and tape only. Not a DCF.",
     );
   }
 

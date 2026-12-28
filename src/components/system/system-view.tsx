@@ -126,8 +126,9 @@ export function SystemView() {
         </div>
       ) : stats ? (
         <>
-          <div className={cn("grid gap-4 md:grid-cols-2", stats.gpu ? "xl:grid-cols-4" : "lg:grid-cols-3")}>
-            {/* CPU */}
+          <div className={cn("grid gap-4 md:grid-cols-2", stats.native ? (stats.gpu ? "xl:grid-cols-4" : "lg:grid-cols-3") : "")}>
+            {/* CPU (native OS only — skip dead browser placeholder cards) */}
+            {stats.native ? (
             <section className="widget-glass flex flex-col justify-between rounded-[18px] p-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -165,9 +166,10 @@ export function SystemView() {
                 </div>
               </div>
             </section>
+            ) : null}
 
-            {/* GPU (NVIDIA NVML / AMD & Intel DXGI+PDH / Linux DRM / Android sysfs + WebGL) */}
-            {stats.gpu ? (
+            {/* GPU (native OS only — WebGL adapter name is shown cleanly in the summary bar below) */}
+            {stats.native && stats.gpu ? (
               <section className="widget-glass flex flex-col justify-between rounded-[18px] p-5">
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -392,16 +394,22 @@ export function SystemView() {
                   </p>
                 </div>
               ) : null}
+              {!stats.native && stats.gpu ? (
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Graphics</p>
+                  <p className="mt-0.5 text-sm font-medium">{stats.gpu.name}</p>
+                </div>
+              ) : null}
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Source</p>
                 <p className="mt-0.5 text-sm font-medium">
                   {stats.platform === "windows" && stats.native
                     ? "Native Windows telemetry"
                     : stats.platform === "android" && stats.native
-                      ? "Native Android telemetry (RAM, storage, battery, network)"
+                      ? "Native Android telemetry"
                       : stats.native
                         ? "Native OS telemetry"
-                        : "Browser estimate (open the desktop app for live CPU, GPU, drives & network)"}
+                        : `Browser preview · ${stats.cpuCores} cores`}
                 </p>
               </div>
             </div>
