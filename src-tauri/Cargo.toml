@@ -34,7 +34,7 @@ jni = "0.21"
 tauri-plugin-single-instance = "2"
 # Ctrl+Shift+F12 = Unlock all desktop widgets (registered from Rust).
 # Stay on 2.3.x to match tauri 2.11.5 in Cargo.lock.
-tauri-plugin-global-shortcut = ">=2.3.1, <2.4"
+tauri-plugin-global-shortcut = ">=2.3.1, <2.5"
 
 [features]
 default = ["custom-protocol"]
